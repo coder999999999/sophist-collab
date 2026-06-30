@@ -183,3 +183,9 @@ Thumbs.db
 ehthumbs.db
 desktop.ini
 $RECYCLE.BIN/
+
+# =============================================================================
+# Claude Code local state — never commit
+# =============================================================================
+.claude/worktrees/
+.claude/settings.local.json
