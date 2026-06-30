@@ -56,6 +56,25 @@ class LookupRequest:
     trigger_text: str  # short quote/phrase that triggered this
 
 
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """A soft 'you could ask / mention / clarify' nudge, anchored to a
+    real utterance and grounded in a quote."""
+
+    kind: str  # "ask_about" | "mention" | "clarify"
+    text: str  # the suggestion itself, phrased as "you could ..."
+    anchor_utterance_id: str
+    quote: str  # short exact quote that grounds the suggestion
+
+    def to_payload(self) -> dict:
+        return {
+            "kind": self.kind,
+            "text": self.text,
+            "anchor_utterance_id": self.anchor_utterance_id,
+            "quote": self.quote,
+        }
+
+
 _SUMMARY_SYSTEM = """You are a quiet co-pilot listening to a live conversation.
 Your job: produce a tight recap so the user can catch up if they zone out.
 
@@ -117,6 +136,44 @@ _LOOKUP_SCHEMA_HINT = """Schema:
       "trigger_text": "<short quote ≤80 chars>"
     }
   ]
+}"""
+
+
+_SUGGESTION_SYSTEM = """You are a quiet co-pilot helping a user
+participate in a live conversation. Your job is to surface, at most ONCE
+per round, something the user could contribute — a question they could
+ask, something they could mention, or a clarification worth raising.
+
+Hard rules:
+- Default to EMPTY. If nothing is genuinely worth nudging the user on
+  right now, return {"suggestion": null}. Most rounds are empty.
+- Phrase the text as "You could ask…", "You could mention…", or "You
+  might want to clarify…". Never imperative ("say this"). The user is
+  doing the talking; you are a co-pilot, not a coach.
+- The suggestion MUST quote (exact phrase, ≤80 chars) something
+  recently said in the transcript. Quote-don't-paraphrase is enforced.
+- Use the goal to bias toward what would actually help. If the goal
+  says "1:1 with manager — surface my recent work", a "you could
+  mention X" is preferred over an open-ended question.
+- Anchor to the utterance whose quote you're using — its id from
+  the transcript.
+- Output ONLY valid JSON matching the schema. Empty (suggestion=null)
+  is fine and expected on most rounds.
+
+Suggestion kinds:
+- "ask_about"  — a question for someone in the conversation
+- "mention"    — bring up something relevant the user knows
+- "clarify"    — flag ambiguity worth resolving before moving on
+"""
+
+_SUGGESTION_SCHEMA_HINT = """Schema:
+{
+  "suggestion": {
+    "kind": "ask_about" | "mention" | "clarify",
+    "text": "<You could ... — ≤180 chars>",
+    "anchor_utterance_id": "<id from transcript>",
+    "quote": "<short exact quote ≤80 chars>"
+  } | null
 }"""
 
 
@@ -229,6 +286,84 @@ class CollabLLM:
                 continue
         return out
 
+    async def evaluate_suggestion(
+        self,
+        buffer: list[BufferedLine],
+        goal: Goal,
+        recent_lookups: list[dict[str, Any]],
+    ) -> Suggestion | None:
+        """Ask the LLM whether anything in the buffer warrants a soft
+        nudge. Returns 0 or 1 Suggestion. None on empty/error.
+
+        `recent_lookups` is a list of recent COLLAB_LOOKUP payloads —
+        passed as context so the LLM doesn't suggest looking up what
+        was just looked up.
+        """
+        if not buffer:
+            return None
+        valid_ids = {l.id for l in buffer}
+        transcript = "\n".join(f"[{l.id}] {l.speaker}: {l.text}" for l in buffer)
+        goal_line = goal.text or "(no goal set)"
+        lookup_lines = ""
+        if recent_lookups:
+            lookup_lines = "\nRecent lookups already surfaced (don't re-suggest):\n"
+            for lk in recent_lookups[-5:]:
+                title = lk.get("title") or lk.get("query") or "?"
+                src = lk.get("source") or "?"
+                lookup_lines += f"- [{src}] {title}\n"
+        user_msg = (
+            f"Goal: {goal_line}\n"
+            f"{lookup_lines}\n"
+            f"Recent transcript (with ids):\n{transcript}\n\n"
+            f"{_SUGGESTION_SCHEMA_HINT}"
+        )
+        try:
+            raw = await self._chat_json(
+                system=_SUGGESTION_SYSTEM,
+                user=user_msg,
+            )
+        except Exception:
+            logger.exception("collab.llm.suggestion_request_failed")
+            return None
+        if raw is None:
+            return None
+        item = raw.get("suggestion")
+        if not item or not isinstance(item, dict):
+            return None
+        try:
+            kind = str(item.get("kind") or "").strip().lower()
+            if kind not in ("ask_about", "mention", "clarify"):
+                logger.debug("collab.suggestion.bad_kind", kind=kind)
+                return None
+            text = str(item.get("text") or "").strip()[:240]
+            if not text:
+                return None
+            quote = str(item.get("quote") or "").strip()[:120]
+            anchor = str(item.get("anchor_utterance_id") or "").strip()
+            if anchor not in valid_ids:
+                # Rebind hallucinated anchors to the most recent line so
+                # the card still has somewhere to land.
+                anchor = buffer[-1].id
+            # Lightweight quote-doesn't-paraphrase check: the quote should
+            # appear (case-insensitively, whitespace-collapsed) somewhere
+            # in the buffer. If it doesn't, skip — fabricated quotes are
+            # exactly the failure mode we promised not to ship.
+            if quote and not _quote_present(quote, buffer):
+                logger.info(
+                    "collab.suggestion.fabricated_quote_skipped",
+                    quote=quote[:60],
+                )
+                return None
+            return Suggestion(
+                kind=kind,
+                text=text,
+                anchor_utterance_id=anchor,
+                quote=quote,
+            )
+        except Exception:
+            logger.exception("collab.llm.suggestion_parse_failed", item=item)
+            return None
+
     async def _chat_json(self, *, system: str, user: str) -> dict[str, Any] | None:
         """Call /api/chat with format=json. Returns the parsed dict or None."""
         cfg = self._config
@@ -269,3 +404,18 @@ class CollabLLM:
                 preview=content[:300],
             )
             return None
+
+
+def _quote_present(quote: str, buffer: list[BufferedLine]) -> bool:
+    """Case-insensitive, whitespace-collapsed substring match against the
+    buffer's text. Used to reject suggestions that fabricate the supporting
+    quote — the principle is quote-don't-paraphrase, and an unverifiable
+    quote breaks the trust contract with the user."""
+    norm_quote = " ".join(quote.lower().split())
+    if not norm_quote:
+        return True  # empty quote is fine — the suggestion just won't have one
+    for line in buffer:
+        norm_text = " ".join(line.text.lower().split())
+        if norm_quote in norm_text:
+            return True
+    return False

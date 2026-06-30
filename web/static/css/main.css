@@ -308,6 +308,88 @@ body {
 }
 .lookup-link:hover { text-decoration: underline; }
 
+/* ── Inline suggestion pill ────────────────────────────────────────────── */
+
+.suggestion-pill {
+  margin: 2px 0 4px 112px;
+  padding: 7px 12px;
+  background: linear-gradient(180deg, rgba(155, 157, 220, 0.08), rgba(155, 157, 220, 0.03));
+  border: 1px solid rgba(155, 157, 220, 0.25);
+  border-left: 3px solid #b39ddb;
+  border-radius: 8px;
+  max-width: 700px;
+  font-size: 12px;
+  font-style: italic;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--fg);
+}
+.suggestion-ask_about { border-left-color: #b39ddb; }
+.suggestion-mention   { border-left-color: var(--live); }
+.suggestion-clarify   { border-left-color: var(--warn); }
+
+.suggestion-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(155, 157, 220, 0.18);
+  color: #b39ddb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 11px;
+}
+.suggestion-mention .suggestion-icon {
+  background: rgba(133, 212, 161, 0.18);
+  color: var(--live);
+}
+.suggestion-clarify .suggestion-icon {
+  background: rgba(232, 168, 124, 0.18);
+  color: var(--warn);
+}
+
+.suggestion-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.suggestion-tag {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+.suggestion-text {
+  color: var(--fg);
+  line-height: 1.5;
+}
+.suggestion-quote {
+  font-style: normal;
+  color: var(--fg-faint);
+  font-size: 11px;
+  width: 100%;
+}
+.suggestion-dismiss {
+  background: transparent;
+  border: none;
+  color: var(--fg-faint);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.suggestion-dismiss:hover { background: var(--bg-soft); color: var(--fg); }
+
 /* ── Modal ──────────────────────────────────────────────────────────────── */
 
 .modal {

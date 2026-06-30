@@ -301,6 +301,9 @@ function handleEvent(ev) {
     case "collab.lookup":
       renderLookup(ev.data || {});
       break;
+    case "collab.suggestion":
+      renderSuggestion(ev.data || {});
+      break;
     case "collab.goal_changed":
       state.goal = ev.data || state.goal;
       renderGoal();
@@ -401,6 +404,86 @@ function buildLookupCard(p) {
 
 function looksLikeUrl(s) {
   return typeof s === "string" && /^https?:\/\//i.test(s);
+}
+
+// ── Inline suggestion pill ────────────────────────────────────────────────
+
+const SUGGESTION_KIND_LABEL = {
+  ask_about: "Ask",
+  mention: "Mention",
+  clarify: "Clarify",
+};
+const SUGGESTION_KIND_ICON = {
+  ask_about: "?",
+  mention: "→",
+  clarify: "…",
+};
+
+function renderSuggestion(payload) {
+  const anchorId = payload.anchor_utterance_id || "";
+  const anchor = anchorId
+    ? document.querySelector(`.utterance[data-utterance-id="${cssEscape(anchorId)}"]`)
+    : null;
+  const after = anchor || (state.lastRow && state.lastRow.isConnected ? state.lastRow : null);
+  const pill = buildSuggestionPill(payload);
+  if (after && after.parentNode) {
+    // Drop the pill AFTER any lookup cards already attached to this anchor,
+    // so the visual order is [utterance · lookups · suggestion].
+    let target = after;
+    while (target.nextSibling && target.nextSibling.classList?.contains("lookup-card")) {
+      target = target.nextSibling;
+    }
+    target.parentNode.insertBefore(pill, target.nextSibling);
+  } else {
+    $("spine").appendChild(pill);
+  }
+  if (state.autoScroll) {
+    requestAnimationFrame(() => pill.scrollIntoView({ block: "end", behavior: "smooth" }));
+  }
+}
+
+function buildSuggestionPill(p) {
+  const kind = (p.kind || "ask_about").toLowerCase();
+  const pill = document.createElement("article");
+  pill.className = `suggestion-pill suggestion-${kind}`;
+
+  const icon = document.createElement("span");
+  icon.className = "suggestion-icon";
+  icon.textContent = SUGGESTION_KIND_ICON[kind] || "·";
+  pill.appendChild(icon);
+
+  const body = document.createElement("div");
+  body.className = "suggestion-body";
+
+  const tag = document.createElement("span");
+  tag.className = "suggestion-tag";
+  tag.textContent = SUGGESTION_KIND_LABEL[kind] || "Note";
+  body.appendChild(tag);
+
+  const text = document.createElement("span");
+  text.className = "suggestion-text";
+  text.textContent = p.text || "";
+  body.appendChild(text);
+
+  if (p.quote) {
+    const quote = document.createElement("span");
+    quote.className = "suggestion-quote";
+    quote.textContent = `"${p.quote}"`;
+    body.appendChild(quote);
+  }
+
+  pill.appendChild(body);
+
+  const dismiss = document.createElement("button");
+  dismiss.className = "suggestion-dismiss";
+  dismiss.type = "button";
+  dismiss.title = "Dismiss";
+  dismiss.setAttribute("aria-label", "Dismiss");
+  dismiss.textContent = "✕";
+  dismiss.addEventListener("click", () => pill.remove());
+  pill.appendChild(dismiss);
+
+  return pill;
 }
 
 function sourceLinkLabel(p) {

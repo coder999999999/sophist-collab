@@ -26,6 +26,7 @@ from ..event_bus import EventBus, Topics
 from .goal import Goal, GoalStore
 from .llm import BufferedLine, CollabLLM, LookupRequest
 from .retrieval import LookupSource, build_sources
+from .suggestions import SuggestionGate
 from .summarizer import Summarizer
 from .triggers import LookupBudget, LookupDedup
 
@@ -54,9 +55,13 @@ class CollabPipeline:
         self._sources: dict[str, LookupSource] = build_sources(ctx_config.collab)
         self._budget = LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute)
         self._dedup = LookupDedup()
+        self._suggestion_gate = SuggestionGate()
         # Pipeline-side rolling buffer keyed by utterance id. Used by the
         # lookup loop (the summarizer has its own buffer for its own loop).
         self._buffer: deque[BufferedLine] = deque(maxlen=30)
+        # Last ~10 lookups, passed into the suggestion LLM call so it
+        # doesn't suggest looking up what was just looked up.
+        self._recent_lookups: deque[dict[str, Any]] = deque(maxlen=10)
         self._latest_summary: dict[str, Any] | None = None
         self._listen_task: asyncio.Task[None] | None = None
         self._lookup_task: asyncio.Task[None] | None = None
@@ -139,30 +144,37 @@ class CollabPipeline:
 
     async def _lookup_loop(self) -> None:
         """Triggered off COLLAB_SUMMARY: every time the summarizer publishes
-        a new snapshot, evaluate the buffer for lookup-worthy references
-        and route them through the source registry.
+        a new snapshot, evaluate the buffer for lookup-worthy references,
+        route them through the source registry, and (verbosity-permitting)
+        run the additive suggestion pass.
 
-        Subscribes separately from `_listen_utterances` so a stuck lookup
-        round can't starve the buffer-maintenance task.
+        Subscribes separately from `_listen_utterances` so a stuck round
+        can't starve the buffer-maintenance task.
         """
         try:
             async for _ev in self._bus.subscribe(topics=[Topics.COLLAB_SUMMARY]):
-                if not self._sources:
-                    continue
                 snapshot = list(self._buffer)
                 if len(snapshot) < 3:
                     continue
-                try:
-                    requests = await self.llm.evaluate_lookups(
-                        buffer=snapshot,
-                        goal=self.goal_store.current,
-                        enabled_sources=list(self._sources.keys()),
-                    )
-                except Exception:
-                    logger.exception("collab.pipeline.eval_failed")
-                    continue
-                for req in requests:
-                    await self._run_lookup(req)
+                goal = self.goal_store.current
+
+                # ── Lookups ────────────────────────────────────────────
+                if self._sources:
+                    try:
+                        requests = await self.llm.evaluate_lookups(
+                            buffer=snapshot,
+                            goal=goal,
+                            enabled_sources=list(self._sources.keys()),
+                        )
+                    except Exception:
+                        logger.exception("collab.pipeline.eval_failed")
+                        requests = []
+                    for req in requests:
+                        await self._run_lookup(req)
+
+                # ── Suggestion (additive layer) ────────────────────────
+                if self._suggestion_gate.should_call(goal.verbosity):
+                    await self._run_suggestion(snapshot, goal)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -202,9 +214,37 @@ class CollabPipeline:
             "ts": datetime.now(timezone.utc).isoformat(),
         }
         await self._bus.publish(Topics.COLLAB_LOOKUP, payload)
+        self._recent_lookups.append(payload)
         logger.info(
             "collab.lookup.published",
             source=top.source,
             query=req.query,
             anchor=req.anchor_utterance_id,
+        )
+
+    async def _run_suggestion(
+        self,
+        snapshot: list[BufferedLine],
+        goal: Goal,
+    ) -> None:
+        """Evaluate the additive layer. Verbosity-gating already passed."""
+        try:
+            suggestion = await self.llm.evaluate_suggestion(
+                buffer=snapshot,
+                goal=goal,
+                recent_lookups=list(self._recent_lookups),
+            )
+        except Exception:
+            logger.exception("collab.pipeline.suggestion_eval_failed")
+            return
+        if suggestion is None:
+            return
+        payload = suggestion.to_payload()
+        payload["ts"] = datetime.now(timezone.utc).isoformat()
+        await self._bus.publish(Topics.COLLAB_SUGGESTION, payload)
+        self._suggestion_gate.record_publish()
+        logger.info(
+            "collab.suggestion.published",
+            kind=suggestion.kind,
+            anchor=suggestion.anchor_utterance_id,
         )
