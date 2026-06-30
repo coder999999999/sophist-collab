@@ -1,12 +1,12 @@
 [project]
-name = "sophist"
-version = "0.2.0"
-description = "Local conversation analysis: transcribe, diarize, and analyze any audio source from a configurable viewpoint. Windows + NVIDIA only."
+name = "sophist-collab"
+version = "0.0.1"
+description = "Local Windows listener that summarizes a conversation, looks things up, and suggests what you might say. Sibling product to sophist; shares infra, different brain. Windows + NVIDIA only."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "coder999999999" }]
-keywords = ["transcription", "diarization", "fallacy", "whisper", "ollama", "debate", "wasapi", "loopback"]
+keywords = ["transcription", "diarization", "summarization", "retrieval", "whisper", "ollama", "wasapi", "loopback", "collaboration", "meeting-assistant"]
 
 dependencies = [
     # Core

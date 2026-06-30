@@ -1,246 +1,325 @@
-# Sophist — Product Definition
+# Sophist Collab — Product Definition
 
 ## What it is
 
-Sophist is a local Windows desktop app that listens to whatever's playing
-through your speakers — Discord, Zoom, Google Meet, YouTube, anything — and
-transcribes it with speaker separation. It analyzes the conversation from a
-viewpoint you configure and streams fallacy callouts, counter-arguments,
-and talking-point suggestions into a chat-style web UI you open in your
-browser.
+A local Windows app that listens to a conversation you're in — a
+Discord call, Meet, Zoom, whatever's playing through your speakers
+— and helps you participate in real time:
 
-Runs entirely on your machine. No API keys, no cloud.
+1. **Rolling summary.** A live "what's actually being discussed"
+   pane that updates every few seconds. Catches you up if you zoned
+   out, gives you the forest view if the conversation went deep.
+2. **Lookups.** When something is referenced that you'd plausibly
+   want context on — a person, a project, a term, a claim, a date,
+   a ticket — surface a quick answer. From your local notes, from
+   the web, from whatever sources you wire in.
+3. **Soft suggestions.** Quiet "things you could say or ask"
+   prompts, not scripted lines. The user is doing the talking; this
+   is a co-pilot, not a coach.
 
-Two capture modes are supported, mutually exclusive per session:
+Runs entirely on your machine. Conversation audio never leaves the
+box. Lookups can hit the internet (that's the whole point of the
+retrieval layer) but the transcript stays local.
 
-1. **WASAPI loopback** (default) — captures system audio. Use when you're
-   physically at the machine with Discord/Zoom playing through your speakers.
-2. **Discord bot** (opt-in) — Sophist becomes a Discord bot that joins a
-   voice channel and receives per-user PCM streams from the voice gateway.
-   No diarization needed (each user is identified by their Discord user
-   ID directly). Use for headless operation, shared sessions, or when
-   you want to post analysis results back into Discord. Setup is in
-   `config/config.example.yaml` under `discord_bot:`.
+Think Cluely / Final Round / the interview-helper genre — but
+inverted. You're not being interrogated, you're collaborating, and
+the AI is a quiet co-pilot, not a tactical coach.
+
+## Relationship to the original Sophist
+
+This is the **second product** in the Sophist family. The original
+Sophist is a logical-fallacy detector built for debates —
+adversarial, persona-driven, every utterance gets a fallacy/counter-
+argument card. It lives in a separate repo at
+`C:\Users\user1\Documents\source\sophist\`.
+
+The two products **share infrastructure** (audio capture, speech-to-
+text, speaker diarization, Discord bot integration, Ollama wrapper)
+but have **completely different brains and UIs**. They were split
+into separate repos to avoid cross-contamination — if you're working
+on collab, you should never be touching fallacy patterns or persona
+prompts.
 
 ## Platform: Windows only
 
-Sophist is a Windows + NVIDIA RTX application. It uses:
+Sophist Collab is a Windows + NVIDIA RTX application. It uses:
 
-- **WASAPI loopback** for system audio capture (native to Windows, no
-  virtual audio cable needed)
+- **WASAPI loopback** for system audio capture (native to Windows,
+  no virtual audio cable needed)
 - **faster-whisper on CUDA** for transcription
 - **pyannote.audio on CUDA** for speaker diarization
 - **Ollama** for local LLM inference
 
-There is no macOS support, no Linux support, no CPU-only mode. The system
-requires a recent NVIDIA GPU (8GB+ VRAM minimum, 16GB+ recommended). If you
-want to port it later, fine, but **the current product is Windows only and
-the codebase should reflect that.**
+No macOS, no Linux, no CPU-only mode. The system requires a recent
+NVIDIA GPU (8GB+ VRAM minimum, 16GB+ recommended).
 
 ## Who it's for
 
-- People who get into arguments online and want a sharper thinking partner
-  — political debates, philosophical disagreements, work decision-making,
-  anything with structure.
-- Podcasters, debate clubs, study groups.
-- Solo users who want to analyze YouTube videos or recorded debates.
+- People in long Discord / Meet / Zoom calls — work syncs, design
+  reviews, pair-programming sessions — who want quiet shoulder-
+  surfing help without alt-tabbing.
+- People who join calls mid-stream and need to catch up without
+  asking "wait, what are we talking about."
+- People in conversations where someone keeps name-dropping
+  projects, tickets, people, or jargon they don't quite know.
+- People who'd benefit from a sidecar that occasionally surfaces
+  "you might want to mention X" without being a coach.
 
 ## Core principles
 
-1. **Local-first.** No API keys. STT, diarization, and LLM all on the host.
-2. **Works in any conversation, anywhere.** System audio capture, not a
-   Discord bot. No "invite me to your server" friction.
-3. **Persona-driven analysis.** The user sets a viewpoint via system prompt
-   ("argue from a fiscal conservative perspective", "play devil's advocate
-   against whoever's winning"). All analysis is filtered through that lens.
-4. **Adaptive by default, strict on demand.** Default behavior defends the
-   configured position but concedes obviously weak points. Strict-persona
-   toggle defends no matter what.
-5. **Hybrid analysis.** Regex catches obvious fallacies instantly. Local
-   LLM handles subtle ones and generates counter-arguments.
-6. **Speaker separation via diarization.** Mixed audio in, "Speaker_A,
-   Speaker_B, ..." labels out. User renames them in the UI.
+1. **Local-first.** STT, diarization, LLM all on the host. Lookups
+   CAN hit the internet but the conversation audio never leaves
+   the machine.
+2. **Quiet by default.** Most seconds should produce no output.
+   When something useful surfaces, it's because it was actually
+   useful — not because the app feels obligated to talk. Signal
+   over noise.
+3. **Goal-driven, not persona-driven.** The user fills in *what
+   they're doing*, not *what to argue*. Example goals:
+   - "I'm onboarding to project Atlas — flag anything I should
+     ask about."
+   - "1:1 with my manager. Surface my recent work if relevant."
+   - "Brainstorm with the design team. Look up references they
+     mention."
+   - "Customer call with Acme Corp. Tell me what I should know."
+4. **Suggestions are soft.** No "say this." Use "you could ask",
+   "you might want to mention", "they referenced X, here's what
+   it is." The user is the one talking.
+5. **Quote, don't paraphrase.** Suggestions should reference what
+   was actually said, not a fabricated rewording.
 
 ## The capture story
 
-The default path is **WASAPI loopback** — we hear whatever the OS is playing
-(Discord, Zoom, YouTube, anything) without any virtual audio cable setup.
-Run Discord and Sophist on the same machine and it just works, in any
-server, any call type, even DMs. No bot to invite, no admin permissions
-needed, no per-server setup.
+Identical to the original Sophist. WASAPI loopback by default; opt-
+in Discord bot mode for headless / per-user-stream operation. The
+`src/sophist/capture/` and `src/sophist/integrations/discord_bot/`
+trees were inherited from v1 and used verbatim.
 
-The opt-in second path is a **server-side Discord bot** that joins a voice
-channel as its own application and receives per-user PCM streams. This
-mode is useful when:
+The opt-in Discord bot path joins a voice channel as its own
+application and receives per-user PCM streams. Useful when:
 
-- You're not physically at the Sophist machine (home-server deployments).
+- You're not physically at the Sophist machine.
 - You want per-user ground-truth audio streams (zero diarization).
-- You want to post analysis results back into a Discord text channel for
-  shared sessions.
+- You want the lookup pane mirrored back into a Discord text channel.
 
-The bot mode is mutually exclusive with WASAPI mode in v1 — pick one per
-session. Setup is in `config/config.example.yaml` under `discord_bot:`.
+Bot mode is mutually exclusive with WASAPI mode per session.
 
-Why both? Originally Sophist was WASAPI-only because Discord bots can't
-join servers you don't admin and selfbots violate Discord ToS. The bot
-path keeps those constraints (you still need server admin to invite the
-bot) — it just adds an option for users who DO admin servers and want
-the cleaner per-user audio streams the voice gateway gives.
+## The UX
+
+Web UI on `localhost:8765`. Two-pane:
 
 ```
-                            YOUR PC
-┌──────────────────────────────────────────────────────────────────────┐
-│                                                                      │
-│  Discord (or Zoom, Meet, etc.) ──► your speakers                     │
-│                          │                                           │
-│                          ▼                                           │
-│              WASAPI loopback capture (pyaudiowpatch)                 │
-│                          │                                           │
-│                          ▼                                           │
-│              ┌──────────────────────────┐                            │
-│              │ Sophist capture pipeline │                            │
-│              │  - VAD chunking          │                            │
-│              │  - pyannote diarization  │                            │
-│              │  - faster-whisper STT    │                            │
-│              └─────────────┬────────────┘                            │
-│                            ▼                                         │
-│              ┌──────────────────────────┐                            │
-│              │  Analysis pipeline       │ ◄── persona                │
-│              │  - regex matcher         │                            │
-│              │  - Ollama LLM            │                            │
-│              └─────────────┬────────────┘                            │
-│                            ▼                                         │
-│              ┌──────────────────────────┐                            │
-│              │  FastAPI + WebSocket     │                            │
-│              └─────────────┬────────────┘                            │
-│                            ▼                                         │
-│              http://localhost:8765 (in your browser)                 │
-└──────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│ Sophist Collab    [⚙ goal] [🎙 source: Discord ▾] [● live]       │
+├──────────────────────────────────────────────────────────────────┤
+│  Speakers: [Alice] [Bob] [me]                                    │
+├──────────────────────────────────┬───────────────────────────────┤
+│                                  │                               │
+│  ROLLING SUMMARY                 │  LOOKUPS & SUGGESTIONS        │
+│                                  │                               │
+│  Now: Alice and Bob are debating │  ─ "Atlas"                    │
+│  whether to ship the Atlas       │    Project from your notes,   │
+│  migration this sprint. Bob      │    Q3 OKR. Owner: Bob.        │
+│  thinks the rollback plan is     │                               │
+│  too thin.                       │  ─ "the Stripe webhook bug"   │
+│                                  │    Ticket #4421 closed last   │
+│  Last 30s:                       │    Friday by you.             │
+│  - Alice: "we tested rollback    │                               │
+│    on staging, it works"         │  💡 You could mention you     │
+│  - Bob: "staging traffic isn't   │     fixed the webhook issue   │
+│    realistic"                    │     — sounds relevant to      │
+│                                  │     Bob's reliability worry.  │
+│                                  │                               │
+└──────────────────────────────────┴───────────────────────────────┘
 ```
 
-## The chat-stream UX
+Left pane: continuously-refreshed summary (every ~10s of new audio,
+the LLM rewrites the "now" + the "last 30s" bullets). Right pane:
+stream of lookup cards and soft suggestions, newest on top. Each
+card has a "dismiss" / "pin" affordance.
 
-Primary interface is a web UI served on `localhost:8765`. Layout:
+No persistent chat-card stream. No fallacy tags. No counter-
+argument boxes. No persona editor.
 
-```
-┌────────────────────────────────────────────────────────────────────┐
-│ Sophist          [⚙ persona] [🎙 audio: Discord ▾] [● recording]   │
-├────────────────────────────────────────────────────────────────────┤
-│  Speakers: [Speaker_A → Alice] [Speaker_B → Bob]                   │
-├────────────────────────────────────────────────────────────────────┤
-│                                                                    │
-│  ┌─ Alice ────────────────────────────────────── 14:23:01 ─┐       │
-│  │ I just think everyone agrees regulation is the only     │       │
-│  │ way to fix this.                                        │       │
-│  │ ⚠ appeal to popularity   ⚠ false dichotomy              │       │
-│  │ ↪ Counter: "Everyone agrees" assumes the conclusion.    │       │
-│  │   And it's not regulation vs nothing — market           │       │
-│  │   mechanisms exist.                                     │       │
-│  └─────────────────────────────────────────────────────────┘       │
-│                                                                    │
-│  ┌─ Bob ──────────────────────────────────────── 14:23:18 ─┐       │
-│  │ Right, and we tried regulation in 2008 and it failed.   │       │
-│  │ 💡 Strengthen by naming specific regulations.            │       │
-│  └─────────────────────────────────────────────────────────┘       │
-│                                                                    │
-└────────────────────────────────────────────────────────────────────┘
-```
+## Goal / context system
 
-Each card shows: speaker, timestamp, text, ⚠ fallacy tags, ↪ counter-
-arguments, 💡 talking points. Top bar has the persona editor, audio source
-picker, strict-mode toggle, steelman button, pause/resume.
+One free-text box plus a couple of optional structured hints:
 
-## Persona system
+- **Goal** (free text). What you're doing in this conversation.
+- **Sources** (multi-select). Which retrieval backends to use:
+  local notes path, web search, Wikipedia, etc.
+- **Verbosity** (slider). How chatty the suggestion stream should
+  be — from "lookups only, no suggestions" to "anything potentially
+  useful."
 
-**Persona layer (user-editable):** plain text examples:
-- "Argue from a fiscal conservative perspective..."
-- "Play devil's advocate against whoever's currently winning."
-- "I'm pitching investors. Watch for objections and feed me counter-points."
+## The retrieval layer (the new thing)
 
-**Behavior layer (built-in, non-user-facing):**
-- Always quote actual transcript text.
-- Label opinions as opinions.
-- Concede weak points (unless strict mode).
-- Output structured JSON.
+This is what makes Collab a different product from the original
+Sophist. The LLM gets a tool-use interface with a small set of
+lookup functions. After each utterance batch the LLM decides
+whether anything is worth a lookup; if so, it calls a tool, the
+result gets formatted into a card and pushed to the right pane.
 
-**Strict toggle:** defend the persona no matter what.
+**v0.1 lookup sources, in priority order:**
 
-## What "done" looks like for v1
+1. **Local notes.** A configured directory of markdown
+   (Obsidian-compatible). Indexed at startup via local embeddings
+   (`bge-small-en` or similar, runs on the same GPU). Returns
+   top-k passages with source filenames.
+2. **Web search + fetch.** A pluggable search backend (DuckDuckGo
+   HTML scrape is the zero-config default; SearXNG or Brave Search
+   via API as opt-in). Top result gets fetched and summarized
+   inline.
+3. **Wikipedia.** Direct API. Cheap, fast, no key.
 
-1. User clones repo, runs `.\scripts\install.ps1`, pastes a Hugging Face
-   token. <10 minutes.
-2. User runs `uv run sophist start`. Browser opens automatically.
-3. User picks an audio source, types a persona, hits Start.
-4. User joins a Discord call (or any other audio source). Within ~5s of
-   any utterance, the UI shows it with speaker tag + analysis.
-5. User renames speakers as they go.
-6. User clicks Stop when done.
+**Out of scope for v0.1** (might be later):
+
+- Slack / Discord message search (needs per-user auth, big setup
+  tax — defer)
+- Notion / Confluence / Linear (MCP-style integrations, defer)
+- Personal email / calendar (privacy questions, defer)
+- Long-term conversation memory across sessions (defer)
+
+**Lookup triggers** (the LLM decides, but it's prompted to look
+for these):
+
+- A proper-noun person/project/company that hasn't been introduced
+  this session.
+- An acronym or jargon term used as if known.
+- A specific factual claim ("we lost 30% of users", "the deadline
+  is Friday") where you'd want to verify or recall details.
+- A reference to a doc/ticket/decision/date.
+- An explicit question someone asks that has a lookup-able answer.
+
+**Lookup budget.** Each lookup is a real cost (model time, maybe a
+network call). Cap at N per minute by default to keep the right
+pane scannable and the GPU honest.
+
+## What "done v0.1" looks like
+
+1. User runs `uv run sophist start` (or `sophist collab start`).
+2. Browser opens to the two-pane UI.
+3. User picks an audio source, types a goal, hits Start.
+4. User joins a call. Within ~15s, the rolling summary populates.
+5. Over the next few minutes, lookup cards appear on the right when
+   proper nouns / claims / unknown terms come up. Maybe one soft
+   suggestion every few minutes.
+6. User can mark cards "useful" / "not useful" — feeds back into
+   the trigger heuristic next session.
 
 ## Architecture
 
+Inherited from v1 (kept verbatim):
+
 ```
-src/sophist/
-├── cli.py              # `sophist start`, `sophist doctor`, `sophist list-devices`
-├── config.py
-├── context.py          # shared dependency container
-├── event_bus.py        # async in-memory pub/sub
-│
-├── capture/            # WASAPI loopback ONLY
-│   ├── base.py
-│   └── windows.py      # pyaudiowpatch
-│
-├── transcription/      # faster-whisper ONLY
-│   ├── base.py
-│   └── faster_whisper.py
-│
-├── diarization/        # pyannote.audio ONLY
-│   ├── base.py
-│   ├── pyannote.py
-│   └── speaker_registry.py  # Speaker_A → "Bob" mapping
-│
-├── analysis/
-│   ├── regex_matcher.py
-│   ├── llm_analyzer.py # Ollama HTTP client
-│   ├── pipeline.py
-│   └── types.py
-│
-├── persona/
-│   ├── prompt_builder.py
-│   ├── presets.py
-│   └── store.py
-│
-├── server/
-│   ├── app.py
-│   ├── routes_api.py
-│   └── routes_ws.py    # WebSocket event stream
-│
-└── patterns/
-    └── core.yaml
+src/sophist/capture/           ← WASAPI loopback
+src/sophist/transcription/     ← faster-whisper
+src/sophist/diarization/       ← pyannote + speaker_registry
+src/sophist/integrations/      ← Discord bot, Discord RPC
+src/sophist/event_bus.py
+src/sophist/context.py
+src/sophist/server/            ← reusable FastAPI/WS shell
 ```
+
+Surviving v1 analysis seeds:
+
+```
+src/sophist/analysis/synthesizer.py     ← rolling-summary loop, will become collab/summarizer.py
+src/sophist/analysis/turn_aggregator.py ← generic utterance batching
+```
+
+To be built (the collab package):
+
+```
+src/sophist/collab/
+├── __init__.py
+├── goal.py                          ← goal/context model
+├── summarizer.py                    ← rolling summary loop (lifted from analysis/synthesizer.py)
+├── retrieval/
+│   ├── base.py                      ← LookupSource interface
+│   ├── notes.py                     ← local markdown + embeddings
+│   ├── web.py                       ← search + fetch
+│   └── wikipedia.py
+├── triggers.py                      ← decide-when-to-look-up logic
+├── llm.py                           ← LLM wrapper w/ tool-use for lookups
+└── pipeline.py                      ← orchestrates utterance → summary + lookups
+```
+
+Modified from v1:
+
+```
+src/sophist/cli.py                   ← drop fallacy framing; add collab subcommand
+src/sophist/config.py                ← drop persona/patterns blocks; add collab block
+src/sophist/server/routes_api.py     ← drop /api/persona, add /api/collab/*
+src/sophist/server/routes_ws.py      ← drop analysis.* topics, add collab.* topics
+web/static/                          ← replace fallacy chat-card UI with two-pane collab UI
+```
+
+Already deleted (from v1):
+
+```
+src/sophist/analysis/regex_matcher.py
+src/sophist/analysis/llm_analyzer.py
+src/sophist/analysis/pipeline.py
+src/sophist/analysis/types.py
+src/sophist/persona/
+src/sophist/patterns/
+```
+
+## Event topics
+
+- `transcript.utterance` — `{id, speaker_label, display_name, text, ts}` (same as v1)
+- `collab.summary` — `{now, recent_bullets, ts}` — rolling summary update
+- `collab.lookup` — `{trigger_text, source, title, body, url, ts}`
+- `collab.suggestion` — `{kind, text, anchor_utterance_id, ts}`
+- `collab.goal_changed` — `{goal_text, sources, verbosity}`
+- `capture.state`, `discord_bot.*`, `discord.state`, `speaker.renamed` — same as v1
+
+The old `analysis.*` topics from v1 (fallacy_hit, counter, talking_point,
+concession, result) are gone.
 
 ## Non-goals
 
-- macOS support. Not in v1, not in v2. If someone wants to port it, fork.
-- Linux support. Same.
-- CPU-only mode. Same.
-- Sub-second realtime. Target is 3–6s end-to-end.
-- Long-term transcript storage. Ephemeral by default.
-- Multi-language. English only.
-- Sophist speaking back into the conversation. (The Discord bot mode CAN
-  post analysis results as text in a configured channel, but it never
-  speaks audio into the voice channel.)
-- Discord selfbot integration. Selfbots violate Discord ToS.
-- Cloud LLM APIs as default. Maybe as opt-in later.
+- **No fallacy detection.** That's the original Sophist's job, not
+  this product.
+- **No persona, no "argue from this view," no strict mode.** If you
+  want adversarial, use the original Sophist.
+- **No automated talking.** Sophist Collab never speaks audio back
+  into the call. The Discord bot mode can post lookups/suggestions
+  as text in a configured channel; that's opt-in, off by default.
+- **No selfbot integration.** Selfbots violate Discord ToS.
+- **No long-term memory across sessions in v0.1.** Stateless.
+- **No multi-language.** English only.
+- **No mobile, no Mac, no Linux, no CPU mode.**
+- **No cloud LLM as default.** Maybe opt-in later.
+
+## Open questions
+
+These need real conversations / experiments, not pre-emptive
+answers:
+
+1. **Trigger model.** Is "LLM decides whether to look up" good
+   enough, or do we need a cheap classifier (proper-noun NER +
+   "have we seen this token before this session" check) gating
+   it? Probably start LLM-only, add NER as an optimization later
+   if latency is bad.
+2. **Verbosity baseline.** How often is "occasional" — once a
+   minute? Once per topic change? Tune against real calls.
+3. **Self-relevance.** "Surface my recent work if relevant" is a
+   great goal but needs a source — probably git log of the user's
+   recent commits + their notes folder. v0.2.
+4. **The "you could ask" suggestions.** Easy to make these feel
+   like a bad coach. May want to default verbosity to "lookups
+   only" and require an opt-in to enable suggestions.
+5. **Discord bot mode + right-pane posting?** Mirror lookups as
+   Discord text? Probably off by default; it's noise-prone.
 
 ## Legal / ethical notes
 
-Recording voice conversations is regulated. Two-party-consent jurisdictions
-in the US (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA) and most of the EU
-require all participants to consent. Sophist captures silently — there is
-no bot to announce itself. **The user is fully responsible for disclosing
-the recording to other participants.** The first-run UI shows a consent
-reminder before listening can be started.
-
-The persona system can be used to reinforce priors. A "steelman the other
-side" button is available next to persona-driven output. We don't moralize
-beyond that.
+Recording voice conversations is regulated. Two-party-consent
+jurisdictions in the US (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA)
+and most of the EU require all participants to consent. Sophist
+Collab captures silently — there is no bot to announce itself.
+**The user is fully responsible for disclosing the recording to
+other participants.** The first-run UI shows a consent reminder
+before listening can be started.
