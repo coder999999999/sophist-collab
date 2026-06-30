@@ -29,6 +29,17 @@ class CaptureConfig(BaseModel):
     # also be changed at runtime via the speakers tab.
     mic_display_name: str = "You"
     sample_rate: int = 16000
+    # Which capture pipeline runs when the user clicks Start. Two modes are
+    # mutually exclusive in v1:
+    #   "wasapi"  — system audio + optional mic (the original path). Works
+    #               while you're physically at the machine with Discord/Zoom
+    #               playing through your speakers.
+    #   "bot"     — Discord bot joins a voice channel and receives per-user
+    #               PCM streams over the voice gateway. No WASAPI capture.
+    #               Requires `discord_bot.enabled: true` and a valid token.
+    # Can be flipped at runtime from the web UI via POST /api/capture/source
+    # (only while capture is stopped) or from Discord via /sophist start.
+    capture_source: Literal["wasapi", "bot"] = "wasapi"
 
 
 class TranscriptionConfig(BaseModel):
@@ -62,24 +73,44 @@ class DiarizationConfig(BaseModel):
     hf_token: str = ""
     # Estimated max distinct speakers. Helps stability. null = let pyannote decide.
     max_speakers: int | None = 6
-    # Cosine-similarity threshold for matching a segment to an existing speaker
-    # via per-segment embeddings. Lower = more permissive (fewer phantom
-    # speakers, more merge risk). Higher = stricter (more phantom speakers,
-    # less merge risk). 0.65 is the right default on the wespeaker embedding
-    # space for typical Discord/Zoom audio (some compression, some background
-    # noise). Raise to 0.70+ for clean studio audio; lower to 0.60 if you're
-    # still seeing same-speaker fragmentation.
-    embedding_threshold: float = Field(default=0.65, ge=0.3, le=0.95)
+    # Cosine-similarity threshold for matching a segment to an existing
+    # speaker via per-segment embeddings. This is the most sensitive knob
+    # in the system; the right value depends on your audio source.
+    #
+    #   0.50-0.55  too permissive — different speakers get merged into one
+    #              label (typical on heavily compressed Discord/Zoom audio
+    #              where unrelated voices still cosine 0.55+).
+    #   0.60-0.65  sweet spot for most real conversations. Default 0.62
+    #              splits the difference between same-speaker fragmentation
+    #              and different-speaker merging.
+    #   0.70-0.75  strict — only confident matches. Use for clean studio
+    #              audio or single-channel-per-speaker setups.
+    #
+    # Watch the dev console Speakers tab + Logs (debug) to see actual
+    # cosine scores under `speaker.matched`. Tune from there.
+    embedding_threshold: float = Field(default=0.62, ge=0.3, le=0.95)
     # Tighter threshold for short utterances (backchannels like "yeah", "right").
     # Their embeddings are noisier; require stronger evidence to match.
-    embedding_threshold_short: float = Field(default=0.85, ge=0.5, le=0.99)
+    # Slightly stricter than the main threshold so a borderline backchannel
+    # cosine doesn't get force-matched to the wrong centroid.
+    embedding_threshold_short: float = Field(default=0.78, ge=0.5, le=0.99)
     # Anything shorter than this gets the short-utterance threshold + recency
     # fallback. Tuned to the typical "yeah" / "right" / "mhm" duration.
     short_segment_seconds: float = Field(default=1.5, ge=0.5, le=3.0)
     # If a short segment fails to match a centroid above the high threshold,
     # inherit whoever spoke within the last N seconds rather than creating a
-    # new label. This catches the backchannel-fragmentation pattern.
-    recent_fallback_seconds: float = Field(default=3.0, ge=0.5, le=10.0)
+    # new label. 4s covers most natural turn-taking gaps; longer windows
+    # start bleeding backchannels into the wrong speaker on rapid turn
+    # changes.
+    recent_fallback_seconds: float = Field(default=4.0, ge=0.5, le=10.0)
+    # Stabilization: only let the EWMA centroid update on confident matches.
+    # Borderline matches (similarity between embedding_threshold and this
+    # value) get the speaker label but DON'T move the centroid. This
+    # prevents runaway centroid drift where a wrong-but-above-threshold
+    # match pulls the centroid toward the wrong identity, making subsequent
+    # wrong matches even more likely. Set equal to embedding_threshold to
+    # disable (update on every match).
+    centroid_update_threshold: float = Field(default=0.75, ge=0.3, le=0.99)
 
 
 class LLMConfig(BaseModel):
@@ -103,7 +134,19 @@ class LLMConfig(BaseModel):
     # rendering. Don't go above ~300 unless you really want longer answers.
     max_tokens: int = 200
     temperature: float = 0.4
-    context_window_lines: int = 20
+    # Ollama context window in tokens (KV cache size). Passed as
+    # `options.num_ctx` on every /api/chat request — Ollama's per-request
+    # value overrides the server default, so what we send here is what
+    # actually runs. 16384 is the sweet spot on a 24 GB 4090 for
+    # qwen2.5:14b: ~3 GB of KV cache, leaves ~8 GB for whisper + pyannote.
+    # Push to 32768 if you switch to qwen2.5:7b. Going above ~32k on a 14b
+    # quant will OOM or silently CPU-offload (which kills latency).
+    num_ctx: int = 16384
+    # Lines of prior transcript included as context per analysis call.
+    # Expanded now that the model can actually see them (num_ctx >> 2048).
+    # ~60 lines is ~3-5 minutes of dialogue, enough for the LLM to track
+    # who said what.
+    context_window_lines: int = 60
     # Don't fire the LLM unless regex flagged something OR this many new lines
     # have accumulated. Saves compute.
     min_lines_to_trigger: int = 6
@@ -158,6 +201,149 @@ class AnalysisConfig(BaseModel):
     synthesis_context_lines: int = Field(default=30, ge=5, le=100)
 
 
+class DiscordConfig(BaseModel):
+    # When true, Sophist attempts to connect to the local Discord client via
+    # its RPC IPC pipe. When Discord is running AND you're in a voice channel,
+    # Sophist will use Discord's own speaker IDs (real usernames) instead of
+    # the embedding-based diarization. Falls back gracefully to the embedding
+    # registry when Discord isn't running or you're not in a voice channel.
+    enabled: bool = False
+    # Discord application Client ID.
+    # LEAVE EMPTY (default) → Streamkit mode. Sophist uses Streamkit's
+    # allowlisted client_id (207646673902501888). The Discord authorization
+    # dialog will say "Authorize Streamkit?" — Streamkit is Discord's own
+    # official streamer-overlay tool, and reusing its client_id is the
+    # working pattern used by every Discord-overlay app on GitHub
+    # (trigg/Discover, overlayed, etc.) because the rpc.voice.read scope
+    # is allowlist-gated by Discord for new apps. Zero setup needed.
+    #
+    # SET to your own ID → custom-app mode. Use this only if Discord has
+    # explicitly approved your app for rpc.voice.read (a slow, often-
+    # rejected support process). You must also fill client_secret and have
+    # `http://localhost` registered on OAuth2 → Redirects.
+    client_id: str = ""
+    # Required only when client_id is set (custom-app mode). Treat like a
+    # password — anyone with this can impersonate your app.
+    client_secret: str = ""
+    # Required only when client_id is set. Must match a URI registered
+    # under your Discord app's "OAuth2 → Redirects". The IPC flow doesn't
+    # actually load this URL — Discord just validates the string.
+    redirect_uri: str = "http://localhost"
+    # Default behavior when capture starts:
+    #   "auto" — use Discord IDs if RPC is connected and you're in a voice
+    #            channel; fall back to embedding diarization otherwise
+    #   "on"   — force Discord IDs (utterances skip diarization even when
+    #            RPC has no current speaker — for those, label as "unknown")
+    #   "off"  — ignore Discord entirely (use embedding diarization always);
+    #            for analyzing non-Discord audio while Discord is open
+    default_mode: Literal["auto", "on", "off"] = "auto"
+    # Fallback window: when no Discord user is *currently* speaking (i.e.
+    # _speaking_starts is empty because Discord fired SPEAKING_STOP), how
+    # far back to look in the history for the most recent speaker before
+    # giving up and falling through to embedding diarization.
+    #
+    # Discord emits SPEAKING_STOP very aggressively — any pause longer
+    # than ~0.5 s mid-sentence triggers it, even though the same person is
+    # about to continue speaking. With a tight window (the old 2.5 s)
+    # every micro-pause caused the next audio chunk to fall through to
+    # embedding diarization, spawning phantom Speaker_B / Speaker_C cards
+    # even though Discord knew who was talking. 10 s covers natural
+    # speech pauses without being so generous that we attribute notification
+    # sounds or system audio to whoever last talked.
+    speaker_attribution_window_seconds: float = Field(default=10.0, ge=0.5, le=30.0)
+    # Drop SPEAKING events shorter than this duration as noise. Discord's
+    # voice-activity detector fires SPEAKING_START on tiny mic blips (a
+    # breath, a key tap, the noise gate flickering) — without filtering,
+    # those blips can win out over the actual sustained speaker when chunks
+    # overlap multiple lit-up users. 0.5 s catches accidental triggers
+    # while still admitting short legitimate utterances like "yeah", "right".
+    blip_filter_seconds: float = Field(default=0.5, ge=0.0, le=3.0)
+    # OAuth2 scopes to request during AUTHORIZE.
+    #
+    # PER DISCORD'S DOCS, `rpc.voice.read` (the scope that actually gives
+    # us SPEAKING_START / SPEAKING_STOP events) is "only available to
+    # approved partners" — i.e. allowlist-gated. Discord removed the
+    # self-serve allowlist application form years ago; the only path now
+    # is emailing developer support (weeks to months, often rejected).
+    # Without allowlisting, AUTHORIZE fails with a misleading
+    # "Missing redirect_uri" error even when no redirect_uri is sent.
+    #
+    # The plain `rpc` scope IS auto-granted to app owners. Switch to
+    # `["rpc"]` to verify the IPC plumbing works while you wait on the
+    # allowlist (or to confirm allowlist is what's actually blocking you).
+    # With `rpc` alone you won't get voice events — just confirmation that
+    # AUTHORIZE returns a code and Sophist's integration is wired right.
+    scopes: list[str] = Field(default_factory=lambda: ["rpc", "rpc.voice.read"])
+
+
+class DiscordBotConfig(BaseModel):
+    """Server-side Discord bot integration. Orthogonal to DiscordConfig (RPC):
+    the bot is a separate Discord application that joins a voice channel and
+    receives per-user audio over the voice gateway. Use this when Sophist
+    needs to operate WITHOUT the user being physically at the machine with
+    the Discord desktop client open, or when you want ground-truth per-user
+    audio streams that bypass diarization entirely.
+    """
+
+    # When true, the bot connects to Discord's gateway at startup and waits
+    # for `/sophist join` or `POST /api/discord_bot/join` to enter voice.
+    enabled: bool = False
+    # Discord bot token. Generate one at https://discord.com/developers/
+    # applications → New Application → Bot tab. Treat like a password —
+    # masked in /api/config and elided from __repr__ so tracebacks can't
+    # leak it. REQUIRED when enabled=true.
+    token: str = ""
+    # Snowflake ID of the guild the bot operates in. v1 is single-guild
+    # (slash commands register here only — instant registration vs the
+    # hour-long global propagation). REQUIRED when enabled=true.
+    guild_id: int = 0
+    # Snowflake ID of the text channel that receives analysis posts when
+    # `post_results_enabled` is true. If 0, posting is auto-disabled
+    # regardless of the toggle. Right-click a channel in Discord (with
+    # Developer Mode on) → Copy Channel ID.
+    results_text_channel_id: int = 0
+    # Default for the post-results toggle. Can be flipped at runtime via
+    # `/sophist post-results <on|off>` or the web UI.
+    post_results_enabled: bool = False
+    # Required by Discord's developer ToS for any bot that records voice.
+    # Posted to `disclosure_text_channel_id` (or the slash-command reply
+    # channel if 0) immediately after the bot joins a voice channel.
+    disclosure_message: str = (
+        "Sophist is now analyzing this voice channel for the user who "
+        "invited me. Audio is processed locally and not stored. Type "
+        "/sophist stop to end analysis."
+    )
+    # Snowflake ID of the text channel where the disclosure message lands.
+    # 0 = post as a reply to the `/sophist join` slash command instead.
+    # Recommended: same channel as `results_text_channel_id`.
+    disclosure_text_channel_id: int = 0
+    # Min interval between analysis-result posts in seconds. Throttles
+    # bursty analysis events so the channel isn't flooded. Discord's own
+    # rate limit (5 msgs / 5s per channel) is the hard wall above this.
+    min_post_interval_seconds: float = Field(default=8.0, ge=1.0, le=300.0)
+    # Min interval between conversation-synthesis posts. Synthesis is
+    # already periodic (every analysis.synthesis_interval_seconds) so the
+    # default here just defends against rare double-fires.
+    min_synthesis_interval_seconds: float = Field(default=60.0, ge=5.0, le=3600.0)
+    # The user's own Discord user ID. When set, utterances from this
+    # user_id get the `capture.mic_display_name` ("You" by default)
+    # treatment so the local user is labeled consistently with WASAPI
+    # mic-mode capture. 0 = no override (user shows as their Discord
+    # display name like everyone else in the channel).
+    self_user_id: int = 0
+
+    def __repr__(self) -> str:
+        # Never let the raw token leak via tracebacks or default reprs.
+        token_repr = "***" if self.token else "(unset)"
+        return (
+            f"DiscordBotConfig(enabled={self.enabled}, "
+            f"guild_id={self.guild_id}, "
+            f"results_text_channel_id={self.results_text_channel_id}, "
+            f"post_results_enabled={self.post_results_enabled}, "
+            f"token={token_repr})"
+        )
+
+
 class PersonaConfig(BaseModel):
     text: str = ""
     strict_mode: bool = False
@@ -185,6 +371,8 @@ class Config(BaseModel):
     llm: LLMConfig = LLMConfig()
     analysis: AnalysisConfig = AnalysisConfig()
     persona: PersonaConfig = PersonaConfig()
+    discord: DiscordConfig = DiscordConfig()
+    discord_bot: DiscordBotConfig = DiscordBotConfig()
     server: ServerConfig = ServerConfig()
     logging: LoggingConfig = LoggingConfig()
 

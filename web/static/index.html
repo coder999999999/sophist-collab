@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sophist</title>
-  <link rel="stylesheet" href="/css/main.css?v=3" />
+  <link rel="stylesheet" href="/css/main.css?v=8" />
 </head>
 <body>
   <header class="topbar">
@@ -31,9 +31,24 @@
         <input type="checkbox" id="chime-toggle" />
         <span>Chime</span>
       </label>
+      <button id="btn-discord" class="control discord-pill discord-disabled" hidden title="Discord RPC integration">
+        <span class="icon">💬</span><span id="discord-label">Discord: off</span>
+      </button>
+      <button id="btn-bot" class="control discord-pill discord-disabled" hidden title="Discord bot integration">
+        <span class="icon">🤖</span><span id="bot-label">Bot: off</span>
+      </button>
       <button id="btn-pause" class="control" title="Start / stop capture">
         <span class="icon">▶</span><span id="pause-label">Start</span>
       </button>
+      <div id="rec-indicator" class="rec-indicator rec-off" role="status" aria-live="polite" title="Recording state">
+        <span class="rec-dot"></span>
+        <span id="rec-label">NOT RECORDING</span>
+      </div>
+      <div id="capture-error" class="capture-error" role="alert" aria-live="assertive" hidden>
+        <span class="capture-error-icon">⚠</span>
+        <span id="capture-error-msg" class="capture-error-msg"></span>
+        <button id="capture-error-dismiss" class="capture-error-dismiss" title="Dismiss" aria-label="Dismiss">✕</button>
+      </div>
       <div class="status" id="status">
         <span class="status-dot" id="status-dot"></span>
         <span id="status-text">Connecting…</span>
@@ -81,6 +96,7 @@
         <button class="devconsole-tab" data-tab="config" role="tab">Config</button>
       </nav>
       <div class="devconsole-controls">
+        <a class="devconsole-link" href="/stack.html" target="_blank" rel="noopener" title="What's in the box: stack + live model names">Stack ↗</a>
         <span class="devconsole-hint">Ctrl+` toggles · Esc closes</span>
         <button class="devconsole-close" id="devconsole-close" title="Close (Esc)">✕</button>
       </div>
@@ -103,6 +119,61 @@
       </section>
     </div>
   </aside>
+
+  <!-- Discord bot control modal -->
+  <div id="bot-modal" class="modal" hidden>
+    <div class="modal-content">
+      <header class="modal-header">
+        <h2>Discord Bot</h2>
+        <button class="modal-close" id="bot-close">✕</button>
+      </header>
+      <p class="modal-help">
+        Server-side bot — joins a voice channel and captures per-user audio.
+        Setup: <code>discord_bot.enabled: true</code> + token + guild_id in
+        config.yaml.
+      </p>
+      <section class="bot-section">
+        <header class="bot-section-header">Capture source</header>
+        <div class="bot-radio-row">
+          <label class="bot-radio">
+            <input type="radio" name="capture-source" value="wasapi" />
+            <span>WASAPI loopback (system audio)</span>
+          </label>
+          <label class="bot-radio">
+            <input type="radio" name="capture-source" value="bot" />
+            <span>Discord bot (per-user streams)</span>
+          </label>
+        </div>
+        <p class="bot-help">Stop capture before switching.</p>
+      </section>
+
+      <section class="bot-section">
+        <header class="bot-section-header">Voice channel</header>
+        <div class="bot-row">
+          <span class="bot-state-label">Status:</span>
+          <span id="bot-status-text" class="bot-state-value">—</span>
+        </div>
+        <div class="bot-row">
+          <input id="bot-channel-id" type="text" placeholder="Channel ID (right-click → Copy ID)" />
+          <button id="bot-join" class="btn">Join</button>
+          <button id="bot-leave" class="btn btn-secondary">Leave</button>
+        </div>
+      </section>
+
+      <section class="bot-section">
+        <header class="bot-section-header">Members</header>
+        <ul id="bot-members" class="bot-members"></ul>
+      </section>
+
+      <section class="bot-section">
+        <header class="bot-section-header">Posting</header>
+        <label class="bot-radio">
+          <input type="checkbox" id="bot-post-toggle" />
+          <span>Post analysis results to <span id="bot-post-channel">configured channel</span></span>
+        </label>
+      </section>
+    </div>
+  </div>
 
   <!-- Persona editor modal -->
   <div id="persona-modal" class="modal" hidden>
@@ -134,6 +205,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/app.js?v=8"></script>
 </body>
 </html>

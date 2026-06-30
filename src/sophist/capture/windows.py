@@ -90,15 +90,37 @@ class WasapiCapture(AudioCapture):
         return devices
 
     def _list_input_devices_sync(self) -> list[AudioDevice]:
+        # PortAudio enumerates the same physical mic once per host API
+        # (MME, DirectSound, WASAPI, WDM-KS) — typically 3-4 indistinguishable
+        # entries per device. Only the WASAPI entry actually works under
+        # pyaudiowpatch's shared-mode open() path; the others either fail
+        # silently or capture unusable audio. Filter to WASAPI only so the
+        # user can't accidentally pick a non-working duplicate.
+        try:
+            wasapi_host_idx = self._pa.get_host_api_info_by_type(
+                self._paw.paWASAPI
+            )["index"]
+        except OSError:
+            raise RuntimeError(
+                "WASAPI host API not available. Sophist requires Windows 10+ "
+                "with WASAPI enabled."
+            ) from None
+
         try:
             default_info = self._pa.get_default_input_device_info()
-            default_idx = default_info["index"]
+            default_idx = (
+                default_info["index"]
+                if default_info.get("hostApi") == wasapi_host_idx
+                else -1
+            )
         except OSError:
             default_idx = -1
 
         devices: list[AudioDevice] = []
         for i in range(self._pa.get_device_count()):
             info = self._pa.get_device_info_by_index(i)
+            if info.get("hostApi") != wasapi_host_idx:
+                continue
             if info.get("maxInputChannels", 0) <= 0:
                 continue
             # Skip loopback duplicates — pyaudiowpatch synthesizes a loopback
@@ -119,7 +141,8 @@ class WasapiCapture(AudioCapture):
         if not devices:
             raise RuntimeError(
                 "No WASAPI input device found. Make sure your microphone is "
-                "plugged in and enabled in Windows sound settings."
+                "plugged in and enabled in Windows sound settings "
+                "(Settings → System → Sound → Input)."
             )
         return devices
 
@@ -140,13 +163,20 @@ class WasapiCapture(AudioCapture):
                         "from the device list."
                     ) from None
             else:
-                try:
-                    device_info = self._pa.get_default_input_device_info()
-                except OSError:
+                # PortAudio's default input is often the MME duplicate; that
+                # path doesn't work under pyaudiowpatch. Fall back to the
+                # first WASAPI input we enumerate.
+                wasapi_inputs = self._list_input_devices_sync()
+                preferred = next(
+                    (d for d in wasapi_inputs if d.is_default),
+                    wasapi_inputs[0] if wasapi_inputs else None,
+                )
+                if preferred is None:
                     raise RuntimeError(
                         "No default WASAPI input device. Pick a microphone "
                         "explicitly from the device list."
-                    ) from None
+                    )
+                device_info = self._pa.get_device_info_by_index(preferred.index)
         else:
             device_info = self._pa.get_device_info_by_index(device_index)
 
@@ -210,10 +240,18 @@ class WasapiCapture(AudioCapture):
             stream_callback=_callback,
         )
 
+        try:
+            host_api_name = self._pa.get_host_api_info_by_index(
+                device_info["hostApi"]
+            )["name"]
+        except (OSError, KeyError):
+            host_api_name = "unknown"
+
         logger.info(
             "capture.started",
             kind=self._kind,
             device=device_name,
+            host_api=host_api_name,
             native_rate=native_rate,
             native_channels=native_channels,
             output_rate=self._sample_rate,

@@ -245,16 +245,41 @@ class CaptureOrchestrator:
             if len(seg_audio) < 9600:
                 continue
 
-            # Per-segment voice embedding. Computed from the actual segment
-            # audio (not pyannote's per-cluster centroid), so the registry's
-            # cosine match isn't poisoned by within-chunk clustering errors.
-            try:
-                embedding = await ctx.embedder.embed(seg_audio, sample_rate)
-            except Exception:
-                logger.exception("orchestrator.embed_error")
-                embedding = None
+            # Resolve the speaker. Discord RPC wins when active and has a
+            # current speaker — we then SKIP the embedding registry entirely
+            # so the registry doesn't get polluted with phantom centroids on
+            # every chunk Discord already answered. The pollution mattered
+            # because once we have 30+ stale Speaker_X entries from chunks
+            # Discord handled, the embedding fallback finds wrong matches
+            # for the chunks where Discord legitimately doesn't know.
+            stable_label: str | None = None
+            display_override: str | None = None
+            embedding = None  # only computed if we need the registry
 
-            stable_label = ctx.speaker_registry.resolve_segment(seg, embedding)
+            if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
+                seg_duration = seg.end_seconds - seg.start_seconds
+                discord_member = ctx.discord_rpc.speaker_during(
+                    time.monotonic(),
+                    window_duration_seconds=seg_duration,
+                )
+                if discord_member is not None:
+                    stable_label = f"Discord_{discord_member.user_id}"
+                    display_override = discord_member.display
+                elif ctx.discord_rpc.mode == "on":
+                    stable_label = "Discord_unknown"
+                    display_override = "(Discord — unknown speaker)"
+
+            # Embedding-registry fallback. Runs whenever Discord didn't pin
+            # a label (Discord off / auto + no current speaker / on + a moment
+            # without an active SPEAKING_START). Only NOW do we pay the GPU
+            # cost of computing an embedding and consulting the registry.
+            if stable_label is None:
+                try:
+                    embedding = await ctx.embedder.embed(seg_audio, sample_rate)
+                except Exception:
+                    logger.exception("orchestrator.embed_error")
+                    embedding = None
+                stable_label = ctx.speaker_registry.resolve_segment(seg, embedding)
 
             t_trans = time.monotonic()
             try:
@@ -278,7 +303,7 @@ class CaptureOrchestrator:
                 continue
             emitted_texts.add(norm)
 
-            display = ctx.speaker_registry.get_display_name(stable_label)
+            display = display_override or ctx.speaker_registry.get_display_name(stable_label)
             utterance = Utterance(
                 speaker_label=stable_label,
                 display_name=display,
@@ -337,24 +362,42 @@ class CaptureOrchestrator:
         audio = np.frombuffer(chunk_bytes, dtype=np.float32).copy()
         duration_s = len(audio) / float(sample_rate)
 
-        # Embed once over the whole bypass chunk.
-        try:
-            embedding = await ctx.embedder.embed(audio, sample_rate)
-        except Exception:
-            logger.exception("orchestrator.bypass_embed_error")
-            embedding = None
+        # Resolve speaker — Discord first, embedding registry only as
+        # fallback. Same short-circuit as _process_chunk.
+        stable_label: str | None = None
+        display_override: str | None = None
 
-        # Synthetic single-segment span. Pass noisy=True so the registry
-        # uses the strict-threshold + recency-fallback path regardless of
-        # nominal duration — bypass chunks are by definition audio we
-        # didn't trust enough for full diarization, so we shouldn't let
-        # their embedding spawn a phantom speaker on a single weak match.
-        seg = SpeakerSegment(
-            speaker_label="BYPASS",
-            start_seconds=0.0,
-            end_seconds=duration_s,
-        )
-        stable_label = ctx.speaker_registry.resolve_segment(seg, embedding, noisy=True)
+        if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
+            discord_member = ctx.discord_rpc.speaker_during(
+                time.monotonic(),
+                window_duration_seconds=duration_s,
+            )
+            if discord_member is not None:
+                stable_label = f"Discord_{discord_member.user_id}"
+                display_override = discord_member.display
+            elif ctx.discord_rpc.mode == "on":
+                stable_label = "Discord_unknown"
+                display_override = "(Discord — unknown speaker)"
+
+        if stable_label is None:
+            # Embedding fallback. Pass noisy=True so the registry uses the
+            # strict-threshold + recency path regardless of nominal duration
+            # — bypass chunks are audio we didn't trust enough for full
+            # diarization, so we shouldn't let their embedding spawn a
+            # phantom speaker on a single weak match.
+            try:
+                embedding = await ctx.embedder.embed(audio, sample_rate)
+            except Exception:
+                logger.exception("orchestrator.bypass_embed_error")
+                embedding = None
+            seg = SpeakerSegment(
+                speaker_label="BYPASS",
+                start_seconds=0.0,
+                end_seconds=duration_s,
+            )
+            stable_label = ctx.speaker_registry.resolve_segment(
+                seg, embedding, noisy=True
+            )
 
         t_trans = time.monotonic()
         try:
@@ -370,7 +413,7 @@ class CaptureOrchestrator:
             # No useful text — bail without publishing.
             return
 
-        display = ctx.speaker_registry.get_display_name(stable_label)
+        display = display_override or ctx.speaker_registry.get_display_name(stable_label)
         utterance = Utterance(
             speaker_label=stable_label,
             display_name=display,
@@ -416,6 +459,7 @@ class CaptureOrchestrator:
         sample_rate = 16000
         audio = np.frombuffer(chunk_bytes, dtype=np.float32).copy()
         duration_s = len(audio) / float(sample_rate)
+        logger.info("mic.chunk_received", duration_s=round(duration_s, 2))
 
         # Seed the registry's USER centroid so the loopback diarizer matches
         # the user's own voice (e.g. via sidetone or call-app echo) to the
@@ -438,6 +482,7 @@ class CaptureOrchestrator:
             ctx.metrics.stage("transcribe").record(time.monotonic() - t_trans)
 
         text = " ".join(s.text.strip() for s in transcript_segments).strip()
+        logger.info("mic.transcribed", text_chars=len(text))
         if len(text) < 10:
             return
 
@@ -461,6 +506,7 @@ class CaptureOrchestrator:
                 "source": utterance.source,
             },
         )
+        logger.info("mic.utterance_published", id=str(utterance.id))
 
         if ctx.turn_aggregator is not None:
             await ctx.turn_aggregator.add(utterance)

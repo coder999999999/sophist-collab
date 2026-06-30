@@ -78,6 +78,12 @@ class SpeakerRegistry:
     # EWMA decay for centroid updates. Higher = newer chunks weighted more;
     # 0.3 stabilizes within a few observations while still tracking drift.
     ewma_alpha: float = 0.3
+    # Only let the centroid EWMA-update when similarity ≥ this value.
+    # Borderline matches above `threshold` but below this get the label
+    # without polluting the centroid — prevents runaway drift where a
+    # wrong-but-above-threshold match makes subsequent wrong matches even
+    # more likely. Set equal to `threshold` to disable (always update).
+    centroid_update_threshold: float = 0.75
     # Injectable monotonic clock — tests substitute a FakeClock here.
     clock: Callable[[], float] = field(default=time.monotonic)
     # Private state.
@@ -201,13 +207,23 @@ class SpeakerRegistry:
         now: float,
     ) -> None:
         centroid = self._centroids[label]
-        if embedding is not None and centroid.vector.size > 0:
+        # Borderline matches just refresh the timestamp + counter; they
+        # don't move the centroid. Anchoring on confident matches keeps the
+        # centroid faithful to the true speaker identity and stops runaway
+        # drift where a marginal cross-speaker match makes the next one
+        # even more likely.
+        should_update_vector = (
+            embedding is not None
+            and similarity >= self.centroid_update_threshold
+        )
+        if should_update_vector and centroid.vector.size > 0:
             alpha = self.ewma_alpha
             centroid.vector = (
                 (1.0 - alpha) * centroid.vector + alpha * embedding
             ).astype(np.float32, copy=False)
-        elif embedding is not None:
-            # First-time assignment (placeholder centroid existed).
+        elif embedding is not None and centroid.vector.size == 0:
+            # First-time assignment (placeholder centroid existed). Seed it
+            # regardless of confidence — we have nothing else.
             centroid.vector = embedding.astype(np.float32, copy=True)
         centroid.observations += 1
         centroid.last_seen_monotonic = now
@@ -246,6 +262,62 @@ class SpeakerRegistry:
 
     def rename(self, stable_label: str, display_name: str) -> None:
         self._display_names[stable_label] = display_name
+
+    def merge(self, src_label: str, dst_label: str) -> dict[str, str]:
+        """Fold `src_label` into `dst_label`. Used by the dev console when a
+        user manually identifies two Speaker_X labels as the same person.
+
+        Future segments matching the src centroid will instead match (or be
+        re-resolved against) the dst centroid because the src entry is
+        removed. The dst centroid absorbs the src observation count and gets
+        a small EWMA nudge from the src vector — this anchors it slightly
+        toward the merged identity without polluting it.
+
+        Returns the surviving display name so the API can echo it.
+        Raises ValueError on unknown / identical labels or attempts to merge
+        the reserved Speaker_USER.
+        """
+        if src_label == dst_label:
+            raise ValueError("Cannot merge a speaker into itself")
+        if src_label == USER_LABEL or dst_label == USER_LABEL:
+            raise ValueError(f"Cannot merge involving {USER_LABEL}")
+        if src_label not in self._centroids:
+            raise ValueError(f"Unknown speaker label: {src_label}")
+        if dst_label not in self._centroids:
+            raise ValueError(f"Unknown speaker label: {dst_label}")
+
+        src = self._centroids[src_label]
+        dst = self._centroids[dst_label]
+        if (
+            src.vector.size > 0
+            and dst.vector.size > 0
+            and src.vector.shape == dst.vector.shape
+        ):
+            alpha = self.ewma_alpha
+            dst.vector = (
+                (1.0 - alpha) * dst.vector + alpha * src.vector
+            ).astype(np.float32, copy=False)
+        elif dst.vector.size == 0 and src.vector.size > 0:
+            dst.vector = src.vector.astype(np.float32, copy=True)
+        dst.observations += src.observations
+        dst.last_seen_monotonic = max(dst.last_seen_monotonic, src.last_seen_monotonic)
+
+        del self._centroids[src_label]
+        # If the src had a custom display name and the dst didn't, inherit it
+        # so the user's earlier rename doesn't get lost in the merge.
+        src_name = self._display_names.pop(src_label, None)
+        if src_name is not None and dst_label not in self._display_names:
+            self._display_names[dst_label] = src_name
+
+        dst_display = self.get_display_name(dst_label)
+        logger.info(
+            "speaker.merged",
+            src=src_label,
+            dst=dst_label,
+            display=dst_display,
+            absorbed_observations=src.observations,
+        )
+        return {"src_label": src_label, "dst_label": dst_label, "dst_display": dst_display}
 
     def get_display_name(self, stable_label: str) -> str:
         return self._display_names.get(stable_label, stable_label)

@@ -129,6 +129,116 @@ body {
 .status-dot.paused { background: var(--accent); }
 .status-dot.error { background: var(--warn); }
 
+/* Recording indicator — at-a-glance state of the capture pipeline.
+   Separate from .status (which tracks the WebSocket connection). */
+.rec-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.rec-indicator .rec-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  flex: 0 0 8px;
+}
+.rec-indicator.rec-off {
+  background: rgba(255,255,255,0.04);
+  color: var(--text-faint);
+  border: 1px solid var(--border);
+}
+.rec-indicator.rec-off .rec-dot { background: var(--text-faint); }
+.rec-indicator.rec-on {
+  background: rgba(217, 119, 87, 0.14);
+  color: var(--warn);
+  border: 1px solid rgba(217, 119, 87, 0.45);
+}
+.rec-indicator.rec-on .rec-dot {
+  background: var(--warn);
+  animation: rec-pulse 1.4s ease-in-out infinite;
+}
+@keyframes rec-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.6); }
+  50%      { opacity: 0.55; box-shadow: 0 0 0 6px rgba(217, 119, 87, 0); }
+}
+
+/* Discord RPC mode pill — only visible when the integration is enabled
+   in config. Color encodes the current state. */
+.discord-pill {
+  position: relative;
+}
+.discord-pill .icon { font-size: 12px; }
+.discord-pill.discord-off,
+.discord-pill.discord-disabled { color: var(--text-faint); }
+.discord-pill.discord-auto.discord-inactive { color: var(--text-dim); }
+.discord-pill.discord-auto.discord-active {
+  color: #5865f2;  /* Discord brand blurple, low-saturation use only */
+  border-color: rgba(88, 101, 242, 0.45);
+  background: rgba(88, 101, 242, 0.10);
+}
+.discord-pill.discord-on {
+  color: #5865f2;
+  border-color: rgba(88, 101, 242, 0.6);
+  background: rgba(88, 101, 242, 0.15);
+}
+/* "Configured on/auto but RPC isn't actually connected" — warm warn color
+   so you don't mistake it for "this is working." Click → opens tooltip
+   explaining what to check. */
+.discord-pill.discord-pending {
+  color: var(--warn);
+  border-color: rgba(217, 119, 87, 0.45);
+  background: rgba(217, 119, 87, 0.08);
+}
+.discord-pill[disabled] { opacity: 0.5; cursor: not-allowed; }
+
+/* Capture-error toast — visible only when the backend publishes an
+   `error` event (mic open failed, device gone, etc.). Loud red so the
+   user can't mistake a silent capture failure for "nothing happening."
+   Dismissable; replaced if a newer error arrives. */
+.capture-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: rgba(220, 38, 38, 0.95);
+  border: 1px solid rgba(220, 38, 38, 1);
+  box-shadow: 0 1px 6px rgba(220, 38, 38, 0.35);
+  max-width: 380px;
+}
+.capture-error[hidden] { display: none; }
+.capture-error-icon { font-size: 13px; line-height: 1; }
+.capture-error-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+.capture-error-dismiss {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: rgba(255,255,255,0.85);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+.capture-error-dismiss:hover { background: rgba(255,255,255,0.18); color: #fff; }
+
 /* Note: the floating scoreboard panel and the top-of-page speaker chip
    bar have both been removed. Per-speaker stats (utterances, fallacies,
    avg heat, dominant tone) and speaker renaming both live in the dev
@@ -738,6 +848,63 @@ input[type="text"]:focus { outline: 1px solid var(--accent); border-color: var(-
 }
 .btn-primary:hover { background: #d8b67e; }
 
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.btn-secondary:hover { background: var(--bg-card); }
+
+/* Discord bot modal — section blocks separated by hairline borders so
+   the four areas (source / channel / members / posting) read as
+   distinct steps rather than running together. */
+.bot-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.bot-section:first-of-type { border-top: 0; padding-top: 4px; }
+.bot-section-header {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+.bot-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.bot-row input[type="text"] { min-width: 240px; }
+.bot-radio-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bot-radio {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bot-state-label { color: var(--text-dim); font-size: 12px; }
+.bot-state-value { font-size: 13px; }
+.bot-help { color: var(--text-dim); font-size: 11px; margin: 6px 0 0; }
+.bot-members {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.bot-member { padding: 2px 0; }
+.bot-members-empty { color: var(--text-dim); }
+
 /* Dev console — hidden diagnostic panel.
    Designed per docs/dev-console.md. Always present in the DOM, slides
    up via transform so the transition is smooth. */
@@ -820,6 +987,20 @@ input[type="text"]:focus { outline: 1px solid var(--accent); border-color: var(-
   font-family: var(--mono);
   font-size: 10px;
   color: var(--text-faint);
+}
+.devconsole-link {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  text-decoration: none;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  transition: color 0.12s, border-color 0.12s;
+}
+.devconsole-link:hover {
+  color: var(--accent);
+  border-color: var(--accent-dim);
 }
 .devconsole-close {
   background: transparent;

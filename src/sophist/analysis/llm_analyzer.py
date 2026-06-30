@@ -93,6 +93,7 @@ class LLMAnalyzer:
             "options": {
                 "temperature": self.config.temperature,
                 "num_predict": self.config.max_tokens,
+                "num_ctx": self.config.num_ctx,
             },
         }
 
@@ -182,6 +183,7 @@ class LLMAnalyzer:
             "options": {
                 "temperature": 0.5,
                 "num_predict": 80,
+                "num_ctx": self.config.num_ctx,
             },
         }
         try:
@@ -231,6 +233,7 @@ class LLMAnalyzer:
             "options": {
                 "temperature": 0.4,
                 "num_predict": 250,
+                "num_ctx": self.config.num_ctx,
             },
         }
         try:

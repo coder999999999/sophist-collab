@@ -32,6 +32,10 @@ dependencies = [
     "pyannote.audio>=3.3.0,<4.0.0",
     # WASAPI loopback capture
     "PyAudioWPatch>=0.2.12.7",
+    # Server-side Discord bot integration (opt-in via discord_bot.enabled).
+    # `voice` extra pulls in PyNaCl which provides libsodium for voice
+    # decryption. Opus decoding uses py-cord's bundled libopus on Windows.
+    "py-cord[voice]>=2.6.0",
 ]
 
 [project.optional-dependencies]

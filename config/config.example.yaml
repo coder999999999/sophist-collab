@@ -22,6 +22,18 @@ capture:
 
   sample_rate: 16000
 
+  # Which capture pipeline runs when you hit Start. Mutually exclusive in v1.
+  #   wasapi — system audio loopback + optional mic. The original path.
+  #            Use when you're at the machine with Discord/Zoom/etc playing
+  #            through your speakers.
+  #   bot    — Discord bot joins a voice channel and receives per-user PCM
+  #            streams via the voice gateway. No WASAPI capture. Each user
+  #            is identified by their Discord user_id directly (no
+  #            diarization needed). Requires `discord_bot.enabled: true`
+  #            plus a token + guild_id below.
+  # Flippable at runtime from the web UI or via `/sophist start` in Discord.
+  capture_source: "wasapi"
+
 transcription:
   # faster-whisper model. large-v3 is the right pick on a 24GB GPU; it
   # gives the best accuracy at ~3GB VRAM and ~10x realtime.
@@ -70,29 +82,44 @@ diarization:
   # centroids using cosine similarity in the wespeaker embedding space.
 
   # Threshold for matching a long-enough segment to an existing speaker.
-  # Lower = more permissive — fewer phantom speakers, but two different
-  # people may get force-merged into one label.
-  # Higher = stricter — same person across chunks may spawn duplicate labels.
-  # 0.65 is the default for typical compressed audio (Discord/Zoom); raise
-  # toward 0.70-0.75 for clean studio audio if different speakers are merging.
-  embedding_threshold: 0.65
+  # The most sensitive knob in the speaker pipeline. Watch the dev console
+  # Speakers tab + Logs (debug level) to see actual cosine scores under
+  # `speaker.matched` and tune from there.
+  #
+  #   0.50-0.55  too permissive — different speakers merge into one label
+  #              (common failure on heavily compressed audio).
+  #   0.60-0.65  sweet spot for most real conversations. 0.62 splits the
+  #              difference between same-speaker fragmentation and
+  #              different-speaker merging.
+  #   0.70-0.75  strict — only confident matches. Use for clean studio
+  #              audio or one-channel-per-speaker setups.
+  embedding_threshold: 0.62
 
   # Tighter threshold for short utterances (backchannels: "yeah", "right",
   # "mhm"). Their embeddings are inherently noisy and shouldn't be allowed
   # to merge into a centroid on weak evidence.
-  embedding_threshold_short: 0.85
+  embedding_threshold_short: 0.78
 
   # Anything shorter than this gets the strict threshold + the recency
   # fallback below. Tuned to typical backchannel length.
   short_segment_seconds: 1.5
 
   # When a short utterance fails the strict threshold, inherit whoever spoke
-  # within the last N seconds rather than creating a new identity. This is
-  # the fix for the "yeah/right -> Speaker_26" fragmentation pattern.
+  # within the last N seconds rather than creating a new identity.
+  # 4s covers most natural turn-taking gaps. Longer windows start bleeding
+  # backchannels into the wrong speaker on rapid turn changes.
   # Lower = more conservative (more new speakers).
   # Higher = more aggressive merging (risk: stray backchannel attributed to
   # the wrong person if speakers swap quickly).
-  recent_fallback_seconds: 3.0
+  recent_fallback_seconds: 4.0
+
+  # Stabilization: only let the centroid drift on confident matches.
+  # Matches between `embedding_threshold` and this value get the speaker
+  # label but DON'T move the centroid via EWMA. This prevents runaway
+  # drift where a borderline cross-speaker match pollutes the centroid
+  # and makes the next match even more likely to go to the wrong speaker.
+  # Set equal to `embedding_threshold` to disable (update on every match).
+  centroid_update_threshold: 0.75
 
 llm:
   endpoint: "http://localhost:11434"
@@ -115,8 +142,24 @@ llm:
   max_tokens: 200
   temperature: 0.4
 
+  # Ollama context window in tokens (KV cache size). Passed as
+  # options.num_ctx on every /api/chat request. Ollama's per-request value
+  # OVERRIDES the server default, so whatever the Ollama desktop slider is
+  # set to, this is what actually runs.
+  #
+  # VRAM budget on a 24 GB 4090:
+  #   qwen2.5:14b @ 16384 ctx  ≈  3 GB KV cache (recommended)
+  #   qwen2.5:14b @ 32768 ctx  ≈  6 GB KV cache (tight)
+  #   qwen2.5:14b @ 65536 ctx  ≈ 12 GB KV cache (won't leave room for whisper)
+  #   qwen2.5:14b @ 131072 ctx → OOM or silent CPU-offload → 10x slower
+  #
+  # If you switch to qwen2.5:7b you can go to 32768 comfortably.
+  num_ctx: 16384
+
   # Lines of prior transcript included as context per analysis call.
-  context_window_lines: 20
+  # 60 lines ≈ 3-5 min of dialogue. Bumped from 20 now that num_ctx is
+  # explicitly set large enough to actually fit them.
+  context_window_lines: 60
 
   # Don't trigger the LLM unless the regex layer flagged something OR this
   # many new lines have accumulated. Saves a lot of compute.
@@ -201,6 +244,151 @@ persona:
 
   # Persist user-saved personas across runs.
   history_path: "config/persona_history.yaml"
+
+discord:
+  # When true, Sophist connects to the local Discord client via its RPC IPC
+  # pipe and uses Discord's own speaker IDs (real usernames!) instead of the
+  # embedding-based diarization, whenever you're in a voice channel.
+  # Falls back to the embedding registry when Discord isn't running or
+  # you're not in a voice channel — so it's safe to leave on.
+  #
+  # ─── Setup (just flip enabled: true) ───
+  # By default Sophist uses "Streamkit mode" — it reuses Streamkit's own
+  # Discord application credentials, since the rpc.voice.read scope is
+  # allowlist-gated by Discord and Streamkit (Discord's own streamer
+  # overlay tool) is on that allowlist. This is the pattern every
+  # production Discord-overlay app uses (Overlayed, trigg/Discover, etc.).
+  #
+  # First time you run Sophist with discord.enabled=true, the Discord
+  # client pops a dialog asking you to authorize "Streamkit" (not Sophist
+  # — that's the trade-off). Click yes. Silent on every run after.
+  #
+  # No bot, no server invite, no admin permissions, no developer-portal
+  # signup. The RPC connection is local-only — between Sophist and your
+  # Discord client, not Discord's servers.
+  enabled: false
+
+  # ─── Custom-app mode (advanced, optional) ───
+  # If Discord has approved YOUR app for rpc.voice.read (a manual support
+  # process: https://support.discord.com/hc/en-us/requests/new), set
+  # client_id + client_secret + redirect_uri here to use your own app
+  # instead of Streamkit. The dialog will then say "Authorize <your app>"
+  # instead of "Authorize Streamkit". Most users should leave these blank.
+  client_id: ""
+  client_secret: ""
+  redirect_uri: "http://localhost"
+
+  # Default mode when capture starts. Toggle live from the top bar.
+  #   auto — use Discord IDs when connected + in a voice channel, fall
+  #          back to embedding diarization otherwise. The safe default.
+  #   on   — force Discord IDs (utterances with no current speaker get
+  #          tagged "unknown"). Use when you're certain you only want
+  #          Discord audio analyzed.
+  #   off  — ignore Discord entirely. Use when analyzing YouTube or a
+  #          podcast and Discord happens to be open.
+  default_mode: "auto"
+
+  # Fallback window for Discord speaker attribution. When no Discord user
+  # is currently speaking, look this far back in history for the most
+  # recent speaker before falling through to embedding diarization.
+  # Discord emits SPEAKING_STOP on every mid-sentence pause >0.5s, so this
+  # needs to be generous (10s default) to avoid spawning phantom Speaker_X
+  # cards for every brief gap in someone's monologue. Lower to 3-5s if
+  # notification sounds are being mis-attributed to the last speaker.
+  speaker_attribution_window_seconds: 10.0
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Discord BOT (server-side) — orthogonal to the RPC integration above.
+#
+# The RPC integration runs LOCALLY: it talks to YOUR Discord desktop client
+# over a Windows pipe. Useful when you're physically at the machine.
+#
+# The bot, in contrast, is a separate Discord application (its own user
+# account in Discord's eyes) that joins voice channels and receives
+# per-user audio streams over the voice gateway. Use when you want:
+#   - Headless / remote operation (Sophist on a home server)
+#   - Per-user PCM streams (zero diarization)
+#   - Posting analysis results back into a Discord text channel
+#
+# ── Setup ──
+# 1. https://discord.com/developers/applications → New Application
+# 2. Bot tab → Reset Token → copy into `token` below.
+# 3. Privileged Gateway Intents: enable "Server Members Intent" (so we get
+#    display names on voice events). "Message Content Intent" is NOT needed.
+# 4. OAuth2 → URL Generator → scopes: bot + applications.commands
+#    bot permissions: View Channels, Connect, Speak, Use Voice Activity,
+#    Send Messages, Embed Links, Read Message History (integer 36818432).
+#    Or use this template (replace {CLIENT_ID}):
+#      https://discord.com/api/oauth2/authorize?client_id={CLIENT_ID}&permissions=36818432&scope=bot+applications.commands
+# 5. Visit that URL in a browser → invite the bot to your server.
+# 6. Enable Developer Mode in Discord (Settings → Advanced) so you can
+#    right-click → Copy ID on your server and channels for the fields below.
+#
+# ── Legal note ──
+# Discord's developer ToS requires bots that record voice to clearly
+# disclose recording. The bot posts `disclosure_message` to a text channel
+# the first time it joins voice. Don't bypass this.
+#
+# Two-party-consent jurisdictions (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA,
+# most of the EU) require all participants to consent to recording. The
+# disclosure message is the minimum — you remain responsible for your
+# participants' consent.
+# ═══════════════════════════════════════════════════════════════════════════
+discord_bot:
+  # Master switch. When true, Sophist creates the bot at startup and
+  # connects to the gateway. The bot stays out of voice until you run
+  # /sophist join or POST /api/discord_bot/join. Leave false if you only
+  # use WASAPI capture or RPC.
+  enabled: false
+
+  # Bot token from the developer portal. Treat like a password — anyone
+  # with this can control the bot. Masked in /api/config; elided from
+  # tracebacks. REQUIRED when enabled=true.
+  token: ""
+
+  # Snowflake ID of YOUR server. v1 is single-guild — slash commands
+  # register only here (instant registration vs the hour-long global
+  # propagation). REQUIRED when enabled=true.
+  guild_id: 0
+
+  # Snowflake ID of the text channel where analysis posts land when
+  # `post_results_enabled` is true. 0 disables posting regardless of
+  # the toggle. Pick a channel NOT bridged to voice (e.g. via TTS bots)
+  # to avoid feedback loops.
+  results_text_channel_id: 0
+
+  # Default for the post-results toggle. Flippable at runtime via
+  # `/sophist post-results on|off` or the web UI.
+  post_results_enabled: false
+
+  # Required by Discord's ToS. Posted to the channel below (or as a reply
+  # to /sophist join if that channel is 0) every time the bot joins voice.
+  # Keep it specific — generic notices get ignored.
+  disclosure_message: >-
+    Sophist is now analyzing this voice channel for the user who invited
+    me. Audio is processed locally and not stored. Type /sophist stop to
+    end analysis.
+
+  # Where the disclosure message lands. 0 = reply in the slash-command
+  # context (visible to whoever ran /sophist join). Set to the same
+  # channel as `results_text_channel_id` for max visibility.
+  disclosure_text_channel_id: 0
+
+  # Min seconds between analysis-result posts. Throttles bursty analysis
+  # so the channel isn't flooded. Discord's own 5-msgs-per-5s wall sits
+  # above this; raise if you're getting rate-limited.
+  min_post_interval_seconds: 8.0
+
+  # Min seconds between conversation-synthesis posts. Synthesis is
+  # already periodic via `analysis.synthesis_interval_seconds`; this is
+  # just a defensive floor.
+  min_synthesis_interval_seconds: 60.0
+
+  # Your own Discord user ID. When set, utterances from this user_id are
+  # labeled with `capture.mic_display_name` ("You" by default) instead
+  # of your Discord nickname — matching WASAPI mic-mode behavior. 0 =
+  # treat yourself like anyone else in the channel.
+  self_user_id: 0
 
 server:
   # Localhost only by default. Change to "0.0.0.0" if you want to open the

@@ -29,7 +29,14 @@ platform-detection code or "just in case" abstractions.
 - Python 3.11+, single package at `src/sophist/`
 - `uv` for deps; lockfile is `uv.lock`
 - `pyproject.toml` is the source of truth
-- **No Discord library.** No bot. No selfbot. System audio capture only.
+- **No selfbot.** Selfbots violate Discord ToS.
+- Two capture paths, mutually exclusive per session:
+  - WASAPI loopback (default) via `pyaudiowpatch`
+  - Server-side Discord bot via `py-cord` (opt-in: `discord_bot.enabled`).
+    The bot joins a voice channel and receives per-user PCM streams,
+    bypassing diarization entirely.
+- Local Discord RPC integration via Windows named pipe IPC — pulls speaker
+  IDs from the user's local Discord client. Orthogonal to the bot.
 - Audio capture: `pyaudiowpatch` (WASAPI loopback)
 - STT: `faster-whisper` on CUDA
 - Diarization: `pyannote.audio` on CUDA
@@ -53,7 +60,9 @@ platform-detection code or "just in case" abstractions.
 - No macOS code. Not even "for future use."
 - No Linux code.
 - No CPU fallback.
-- No Discord library. Not pycord, not discord.py, none of it.
+- No selfbot. Selfbots violate Discord ToS. (A real bot via `py-cord`
+  for the opt-in `discord_bot` integration is fine — that's its own
+  Discord application, not a user account hijack.)
 - No cloud LLM as default.
 - No database. Stateless v1.
 - No multi-language support. English only.
@@ -101,6 +110,18 @@ src/sophist/
 │   ├── app.py
 │   ├── routes_api.py
 │   └── routes_ws.py
+│
+├── integrations/
+│   ├── discord_rpc.py            # local IPC integration (orthogonal to bot)
+│   └── discord_bot/              # server-side bot (opt-in)
+│       ├── __init__.py
+│       ├── client.py             # DiscordBotClient — top-level coordinator
+│       ├── voice.py              # LivePCMSink + join/leave helpers
+│       ├── audio_router.py       # 48k stereo → 16k mono + zero-frame injection
+│       ├── orchestrator.py       # BotCaptureOrchestrator — per-user pipeline
+│       ├── commands.py           # /sophist * slash commands
+│       ├── poster.py             # outbound analysis posts (default off)
+│       └── consent.py            # ToS-required disclosure logic
 │
 ├── output/
 │   └── (future)
@@ -166,8 +187,13 @@ These are the only TODOs. Do them in this order:
   `analysis.concession` — granular events
 - `persona.changed` — `{text, strict_mode}`
 - `speaker.renamed` — `{speaker_label, display_name}`
-- `capture.state` — `{state, device_name}`
+- `capture.state` — `{state, device_name, source: "wasapi"|"bot"}`
 - `error` — `{source, message}`
+- `discord.state` — RPC integration snapshot
+- `discord_bot.state` — server-side bot snapshot (connection, voice channel,
+  recording state, members)
+- `discord_bot.audio_activity` — per-user speaking indicator (throttled 2Hz)
+- `discord_bot.post` — outbound post result `{kind, success, throttled, dropped, error}`
 
 ## Persona prompt template (don't deviate)
 

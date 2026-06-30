@@ -126,6 +126,7 @@ async def _run(ctx: Context) -> None:
         threshold_short=cfg.diarization.embedding_threshold_short,
         short_segment_seconds=cfg.diarization.short_segment_seconds,
         recent_fallback_seconds=cfg.diarization.recent_fallback_seconds,
+        centroid_update_threshold=cfg.diarization.centroid_update_threshold,
     )
 
     # Two VAD instances — one per stream. silero's `model.reset_states()` is
@@ -193,6 +194,72 @@ async def _run(ctx: Context) -> None:
 
     ctx.orchestrator = CaptureOrchestrator(ctx)
 
+    # Discord RPC: optional, fails open. If the user configured Discord
+    # credentials we attempt to connect; if Discord isn't running, we log
+    # and continue — the embedding-based pipeline still works.
+    if cfg.discord.enabled:
+        from .integrations.discord_rpc import DiscordRPCClient
+        ctx.discord_rpc = DiscordRPCClient(config=cfg.discord, bus=ctx.bus)
+        try:
+            await ctx.discord_rpc.start()
+            if ctx.discord_rpc.connected:
+                console.print(
+                    f"[green]✓[/green] Discord RPC connected"
+                    f"{' · in voice channel: ' + (ctx.discord_rpc.current_channel_name or '?') if ctx.discord_rpc.current_channel_id else ' · not in a voice channel'}"
+                )
+            else:
+                console.print(
+                    "[yellow]![/yellow] Discord RPC: not connected (Discord client not running, or credentials missing). "
+                    "Falling back to embedding diarization."
+                )
+        except Exception as e:
+            console.print(f"[yellow]![/yellow] Discord RPC failed to start: {e}")
+
+    # Discord bot (server-side): optional, orthogonal to RPC. Joins voice
+    # channels as its own application and receives per-user PCM streams.
+    # See `config/config.example.yaml`'s discord_bot block for setup.
+    if cfg.discord_bot.enabled:
+        # Fail-fast on missing credentials — opaque py-cord errors are
+        # worse than a clear "set this in config" message.
+        if not cfg.discord_bot.token:
+            console.print(
+                "[red]✗ discord_bot.enabled=true but token is empty.[/red] "
+                "Set it in config.yaml or disable the integration."
+            )
+            sys.exit(1)
+        if not cfg.discord_bot.guild_id:
+            console.print(
+                "[red]✗ discord_bot.enabled=true but guild_id is 0.[/red] "
+                "Set it in config.yaml (right-click your server → Copy Server ID "
+                "with Developer Mode on)."
+            )
+            sys.exit(1)
+
+        from .integrations.discord_bot import DiscordBotClient
+        from .integrations.discord_bot.orchestrator import BotCaptureOrchestrator
+
+        ctx.discord_bot = DiscordBotClient(
+            ctx=ctx,
+            bus=ctx.bus,
+            config=cfg.discord_bot,
+        )
+        ctx.bot_orchestrator = BotCaptureOrchestrator(ctx)
+        try:
+            await ctx.discord_bot.start()
+            if ctx.discord_bot.connected:
+                console.print(
+                    f"[green]✓[/green] Discord bot online "
+                    f"(guild_id={cfg.discord_bot.guild_id})"
+                )
+            else:
+                console.print(
+                    "[yellow]![/yellow] Discord bot: gateway not ready after timeout. "
+                    "Check the token + intents on the developer portal."
+                )
+        except Exception as e:
+            console.print(f"[red]✗[/red] Discord bot failed to start: {e}")
+            # Don't exit — let the user still use WASAPI capture if they want.
+
     app = create_app(ctx, static_dir=WEB_STATIC)
 
     url = f"http://localhost:{cfg.server.port}"
@@ -221,6 +288,10 @@ async def _run(ctx: Context) -> None:
         # Shut down the metrics publisher cleanly when uvicorn exits.
         if ctx.metrics is not None:
             await ctx.metrics.stop()
+        if ctx.discord_rpc is not None:
+            await ctx.discord_rpc.stop()
+        if ctx.discord_bot is not None:
+            await ctx.discord_bot.stop()
 
 
 @main.command()

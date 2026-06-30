@@ -1,0 +1,405 @@
+"""Unit tests for the Discord RPC client's stateful logic.
+
+We don't talk to a real Discord client in tests — the IPC connection and
+OAuth flow are stubbed. The pieces we DO exercise are the parts that fail
+silently in production if they regress: voice state tracking, the
+SPEAKING_START / SPEAKING_STOP bookkeeping, the speaker_during() time
+window, mode transitions, and the display-name fallback chain.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from sophist.config import DiscordConfig
+from sophist.event_bus import EventBus, Topics
+from sophist.integrations.discord_rpc import (
+    DiscordRPCClient,
+    DiscordVoiceMember,
+)
+
+
+@pytest.fixture
+def config() -> DiscordConfig:
+    return DiscordConfig(
+        enabled=True,
+        client_id="test_client",
+        client_secret="test_secret",
+        default_mode="auto",
+        speaker_attribution_window_seconds=2.5,
+    )
+
+
+@pytest.fixture
+def bus() -> EventBus:
+    return EventBus()
+
+
+@pytest.fixture
+def client(config: DiscordConfig, bus: EventBus) -> DiscordRPCClient:
+    return DiscordRPCClient(config=config, bus=bus)
+
+
+# ── Display name fallback chain ──────────────────────────────────────────────
+
+def test_member_display_prefers_nick_over_global_name_over_username() -> None:
+    nick = DiscordVoiceMember(
+        user_id="1", username="alice42", global_name="Alice", nick="The Boss"
+    )
+    assert nick.display == "The Boss"
+
+    no_nick = DiscordVoiceMember(user_id="2", username="bob_coder", global_name="Bob")
+    assert no_nick.display == "Bob"
+
+    just_username = DiscordVoiceMember(user_id="3", username="cee")
+    assert just_username.display == "cee"
+
+
+# ── Voice state tracking ─────────────────────────────────────────────────────
+
+def test_handle_voice_state_creates_member(client: DiscordRPCClient) -> None:
+    client._handle_voice_state({
+        "user": {"id": "u1", "username": "alice42", "global_name": "Alice"},
+        "voice_state": {"mute": False, "deaf": False},
+    })
+    assert "u1" in client.members
+    m = client.members["u1"]
+    assert m.username == "alice42"
+    assert m.global_name == "Alice"
+    assert m.display == "Alice"
+
+
+def test_handle_voice_state_applies_server_nickname(client: DiscordRPCClient) -> None:
+    client._handle_voice_state({
+        "user": {"id": "u1", "username": "alice42", "global_name": "Alice"},
+        "nick": "The Boss",
+        "voice_state": {},
+    })
+    assert client.members["u1"].nick == "The Boss"
+    assert client.members["u1"].display == "The Boss"
+
+
+def test_handle_voice_state_updates_mute_deaf(client: DiscordRPCClient) -> None:
+    client._handle_voice_state({
+        "user": {"id": "u1", "username": "alice"},
+        "voice_state": {"self_mute": True, "self_deaf": False},
+    })
+    assert client.members["u1"].mute is True
+    assert client.members["u1"].deaf is False
+
+
+def test_voice_state_delete_removes_member(client: DiscordRPCClient) -> None:
+    client._handle_voice_state({
+        "user": {"id": "u1", "username": "alice"},
+        "voice_state": {},
+    })
+    client._speaking_starts["u1"] = 100.0
+    client._handle_voice_state_delete({"user": {"id": "u1"}})
+    assert "u1" not in client.members
+    assert "u1" not in client._speaking_starts
+
+
+# ── Speaking event bookkeeping ───────────────────────────────────────────────
+
+class FixedClock:
+    """Lets tests advance the clock deterministically."""
+
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_speaking_start_then_stop(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "u1"})
+    assert "u1" in client._speaking_starts
+    # Open history entry: end is still None until SPEAKING_STOP closes it.
+    assert client._speaking_history[-1] == [1000.0, None, "u1"]
+    # Advance past the blip threshold so the entry survives the STOP.
+    clock.t = 1001.0
+    client._handle_speaking_stop({"user_id": "u1"})
+    assert "u1" not in client._speaking_starts
+    # Entry stayed in history with end_ts filled in.
+    assert client._speaking_history[-1] == [1000.0, 1001.0, "u1"]
+
+
+def test_speaking_history_is_bounded(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._history_cap = 5
+    for i in range(20):
+        clock.t = 1000.0 + (i * 2)  # start
+        client._handle_speaking_start({"user_id": f"u{i}"})
+        clock.t += 1.0  # 1s burst (above blip filter)
+        client._handle_speaking_stop({"user_id": f"u{i}"})
+    assert len(client._speaking_history) <= 5
+    # Most recent entries survive. entry[2] is the uid.
+    assert client._speaking_history[-1][2] == "u19"
+
+
+# ── speaker_during() time-window logic ───────────────────────────────────────
+
+def test_speaker_during_picks_actively_speaking_user(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "alice", "username": "alice42", "global_name": "Alice"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    # Window ends at 1001 (1s after start) — well within attribution window.
+    member = client.speaker_during(window_end_monotonic=1001.0)
+    assert member is not None
+    assert member.user_id == "alice"
+
+
+def test_speaker_during_returns_none_when_no_one_speaking(
+    client: DiscordRPCClient,
+) -> None:
+    assert client.speaker_during(window_end_monotonic=500.0) is None
+
+
+def test_speaker_during_overlap_longest_speaker_wins(
+    client: DiscordRPCClient,
+) -> None:
+    """When multiple speakers are lit up, the one with the MOST overlap with
+    the chunk window wins — not the most recently lit up. This is the fix
+    for blippers stealing credit from a sustained speaker."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    for uid in ("alice", "bob"):
+        client._handle_voice_state({
+            "user": {"id": uid, "username": uid},
+            "voice_state": {},
+        })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})  # talking for a while
+    clock.t = 1001.5
+    client._handle_speaking_start({"user_id": "bob"})    # just started
+    # 2s chunk ending at 1002 covers [1000, 1002].
+    # alice overlap = 1002 - 1000 = 2.0
+    # bob overlap   = 1002 - 1001.5 = 0.5
+    member = client.speaker_during(
+        window_end_monotonic=1002.0, window_duration_seconds=2.0
+    )
+    assert member is not None and member.user_id == "alice"
+
+
+def test_speaker_during_falls_back_to_recent_history_when_no_active(
+    client: DiscordRPCClient,
+) -> None:
+    """When SPEAKING_STOP has fired but the segment we're attributing ends
+    just after the stop, we should still credit the recent speaker."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "alice", "username": "alice"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    clock.t = 1001.0
+    client._handle_speaking_stop({"user_id": "alice"})
+    # Window ends at 1002 — alice already stopped but was speaking within
+    # the 2.5s attribution window.
+    member = client.speaker_during(window_end_monotonic=1002.0)
+    assert member is not None and member.user_id == "alice"
+
+
+def test_speaker_during_returns_long_active_speaker(
+    client: DiscordRPCClient,
+) -> None:
+    """A speaker who started before the lookback window but hasn't stopped
+    yet should still be returned — they're literally speaking right now."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "alice", "username": "alice"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    # No SPEAKING_STOP — alice has been monologuing for 30 seconds. The
+    # chunk we're attributing ends well past the 2.5s lookback. With the
+    # old code this returned None; new code correctly says "alice".
+    member = client.speaker_during(window_end_monotonic=1030.0)
+    assert member is not None and member.user_id == "alice"
+
+
+def test_blip_dropped_from_history_on_stop(
+    client: DiscordRPCClient,
+) -> None:
+    """A SPEAKING burst shorter than blip_filter_seconds gets removed from
+    history on STOP — it never enters attribution math."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "bob", "username": "bob"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "bob"})
+    assert len(client._speaking_history) == 1   # open entry recorded
+    clock.t = 1000.2   # 200ms blip — under the default 0.5s threshold
+    client._handle_speaking_stop({"user_id": "bob"})
+    # Entry was dropped entirely; history is empty.
+    assert client._speaking_history == []
+    # And bob is not in _speaking_starts either.
+    assert "bob" not in client._speaking_starts
+
+
+def test_blip_above_threshold_kept_in_history(
+    client: DiscordRPCClient,
+) -> None:
+    """A burst at or above the blip threshold gets its end_ts filled in
+    and stays in history so attribution can use it."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "bob", "username": "bob"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "bob"})
+    clock.t = 1000.6   # 600ms burst — above the 0.5s threshold
+    client._handle_speaking_stop({"user_id": "bob"})
+    assert len(client._speaking_history) == 1
+    entry = client._speaking_history[0]
+    assert entry[0] == 1000.0
+    assert entry[1] == 1000.6
+    assert entry[2] == "bob"
+
+
+def test_speaker_during_blip_loses_to_sustained_speaker(
+    client: DiscordRPCClient,
+) -> None:
+    """The original bug: someone with a 200ms blip in the middle of another
+    person's sustained speech should NOT win attribution for the chunk."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    for uid in ("alice", "blipper"):
+        client._handle_voice_state({
+            "user": {"id": uid, "username": uid},
+            "voice_state": {},
+        })
+    # Alice gives a 5-second monologue.
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    # Blipper has a 200ms mic flicker in the middle.
+    clock.t = 1002.0
+    client._handle_speaking_start({"user_id": "blipper"})
+    clock.t = 1002.2
+    client._handle_speaking_stop({"user_id": "blipper"})  # dropped as blip
+    # Alice keeps going and stops at t=1005.
+    clock.t = 1005.0
+    client._handle_speaking_stop({"user_id": "alice"})
+    # Chunk covering [1000, 1005] — alice should win cleanly because the
+    # blipper's entry was dropped on STOP.
+    member = client.speaker_during(
+        window_end_monotonic=1005.0, window_duration_seconds=5.0
+    )
+    assert member is not None and member.user_id == "alice"
+
+
+def test_speaker_during_respects_lookback_window(client: DiscordRPCClient) -> None:
+    """A SPEAKING_START long before the chunk doesn't get credited."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({
+        "user": {"id": "alice", "username": "alice"},
+        "voice_state": {},
+    })
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    clock.t = 1001.0
+    client._handle_speaking_stop({"user_id": "alice"})
+    # Chunk ends 10s later, well past the 2.5s attribution window.
+    member = client.speaker_during(window_end_monotonic=1011.0)
+    assert member is None
+
+
+# ── Mode + is_active() ───────────────────────────────────────────────────────
+
+def test_mode_default_from_config(config: DiscordConfig, bus: EventBus) -> None:
+    config.default_mode = "on"
+    c = DiscordRPCClient(config=config, bus=bus)
+    assert c.mode == "on"
+
+
+def test_set_mode_valid_values(client: DiscordRPCClient) -> None:
+    client.set_mode("on")
+    assert client.mode == "on"
+    client.set_mode("off")
+    assert client.mode == "off"
+    client.set_mode("auto")
+    assert client.mode == "auto"
+
+
+def test_set_mode_rejects_garbage(client: DiscordRPCClient) -> None:
+    with pytest.raises(ValueError):
+        client.set_mode("crazy")  # type: ignore[arg-type]
+
+
+def test_is_active_off_is_false_even_when_connected(
+    client: DiscordRPCClient,
+) -> None:
+    client.connected = True
+    client.current_channel_id = "ch1"
+    client.set_mode("off")
+    assert client.is_active() is False
+
+
+def test_is_active_on_requires_connection(client: DiscordRPCClient) -> None:
+    """Force-on without an actual RPC connection isn't really 'on' — we'd
+    have no speaker data to use."""
+    client.set_mode("on")
+    client.connected = False
+    assert client.is_active() is False
+    client.connected = True
+    # Force-on with connection but no channel: caller accepts 'unknown'.
+    assert client.is_active() is True
+
+
+def test_is_active_auto_requires_connection_and_channel(client: DiscordRPCClient) -> None:
+    client.set_mode("auto")
+    client.connected = False
+    client.current_channel_id = "ch1"
+    assert client.is_active() is False  # no connection
+    client.connected = True
+    client.current_channel_id = None
+    assert client.is_active() is False  # no channel
+    client.current_channel_id = "ch1"
+    assert client.is_active() is True
+
+
+# ── Snapshot shape ───────────────────────────────────────────────────────────
+
+def test_snapshot_exposes_required_fields(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client.connected = True
+    client.current_channel_id = "ch1"
+    client.current_channel_name = "General"
+    client._handle_voice_state({
+        "user": {"id": "u1", "username": "alice", "global_name": "Alice"},
+        "voice_state": {"mute": True},
+    })
+    client._handle_speaking_start({"user_id": "u1"})
+    snap = client.snapshot()
+    assert snap["connected"] is True
+    assert snap["channel_id"] == "ch1"
+    assert snap["channel_name"] == "General"
+    assert snap["mode"] == "auto"
+    assert len(snap["members"]) == 1
+    member = snap["members"][0]
+    assert member["user_id"] == "u1"
+    assert member["display"] == "Alice"
+    assert member["speaking"] is True
+    assert member["mute"] is True

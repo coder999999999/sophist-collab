@@ -78,6 +78,10 @@ class Topics:
     PERSONA_CHANGED = "persona.changed"
     SPEAKER_RENAMED = "speaker.renamed"
     SPEAKER_CONFIDENCE = "speaker.confidence_update"
+    # Fired when a low-confidence Speaker_X is folded into another from the
+    # dev console Speakers tab. Payload: {src_label, dst_label, dst_display}.
+    # The frontend listens and relabels past utterances in the chat stream.
+    SPEAKER_MERGED = "speaker.merged"
     CAPTURE_STATE = "capture.state"
     ERROR = "error"
     # Dev console event types (P5)
@@ -87,9 +91,27 @@ class Topics:
     LLM_CALL_SKIPPED = "llm.call_skipped"
     PIPELINE_METRICS = "pipeline.stage_metrics"
     CONVERSATION_SYNTHESIS = "conversation.synthesis"
+    # Discord RPC integration: connection state, current voice channel + members,
+    # active speakers. Payload mirrors DiscordRPCClient.snapshot().
+    DISCORD_STATE = "discord.state"
     # Fired by TurnAggregator when a turn is flushed (analyzed or skipped).
     # Payload: {utterance_ids: list[str], analyzed: bool, reason: str | None}.
     # Lets the UI clear the "analyzing…" shimmer on cards that won't
     # receive their own analysis result (skipped turns, or middle cards
     # in a multi-utterance analyzed turn).
     TURN_AGGREGATED = "turn.aggregated"
+    # Server-side Discord bot integration. Payload mirrors
+    # DiscordBotClient.snapshot(): gateway connection, voice channel state,
+    # recording state, member list with display names.
+    DISCORD_BOT_STATE = "discord_bot.state"
+    # Live per-user audio activity from the bot's voice receive. Payload:
+    # {user_id, display_name, speaking: bool, peak_db: float}. Throttled
+    # to ~2Hz so the dev console can show a "who's talking" indicator
+    # without saturating the bus. Distinct from DISCORD_STATE's
+    # SPEAKING events (which come from RPC, not the bot).
+    DISCORD_BOT_AUDIO_ACTIVITY = "discord_bot.audio_activity"
+    # Result of an outbound post by the bot's poster. Payload:
+    # {channel_id, message_id, kind: "analysis"|"synthesis", success: bool,
+    # error: str | null, throttled: bool, dropped: bool}. Drives the
+    # dev console's "Bot" tab post-history view.
+    DISCORD_BOT_POST = "discord_bot.post"

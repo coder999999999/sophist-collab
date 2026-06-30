@@ -367,6 +367,18 @@ export async function initSpeakersTab() {
   // Frontend stats — utterance count + analysis stats need re-render too.
   addEventHandler("transcript.utterance", scheduleSpeakersRender);
   addEventHandler("analysis.result", scheduleSpeakersRender);
+  // A merge collapsed src into dst — drop the src row immediately so the
+  // user sees the result, then re-fetch the canonical snapshot.
+  addEventHandler("speaker.merged", async (data) => {
+    latestSpeakerRows = latestSpeakerRows.filter(r => r.stable_label !== data.src_label);
+    scheduleSpeakersRender();
+    try {
+      const r = await fetch("/api/speakers");
+      const j = await r.json();
+      latestSpeakerRows = j.speakers || [];
+      scheduleSpeakersRender();
+    } catch (err) { console.warn("speakers refetch failed", err); }
+  });
 }
 
 function scheduleSpeakersRender() {
@@ -389,16 +401,26 @@ function renderSpeakers(rows) {
   const makeAvatar = window.sophistMakeSpeakerAvatar;
 
   speakersRowsEl.innerHTML = "";
+  // Pre-compute the list of other labels we can merge a flagged row into,
+  // excluding Speaker_USER (reserved for the local mic).
+  const otherLabels = rows
+    .map(r => r.stable_label)
+    .filter(l => l !== "Speaker_USER");
   for (const row of rows) {
     const tr = document.createElement("tr");
     const sim = typeof row.similarity === "number" ? row.similarity : 1.0;
-    const flagged = sim < 0.65;
+    const segments = typeof row.segments === "number" ? row.segments : 0;
+    const flagged = sim < 0.65 || segments < 5;
     const bar = renderBar(sim, 10);
     const s = stats.get(row.stable_label) || {};
     const utts = s.utterances || 0;
     const falls = s.fallacies || 0;
     const heat = s.heatCount > 0 ? (s.heatSum / s.heatCount).toFixed(1) : "—";
     const tone = dominantTone(s.toneCounts || {}) || "—";
+    const canMerge = flagged && row.stable_label !== "Speaker_USER" && otherLabels.length > 1;
+    const mergeBtn = canMerge
+      ? ` <button class="devconsole-btn-inline" data-action="merge" data-label="${row.stable_label}" title="Fold this speaker into another">merge ↗</button>`
+      : "";
 
     // The Conf column merges the bar + warn flag; the numeric similarity
     // lives in the cell's title attribute so it's accessible on hover
@@ -408,7 +430,7 @@ function renderSpeakers(rows) {
       <td class="speaker-avatar-cell"></td>
       <td class="speaker-label">${row.stable_label}</td>
       <td><input class="devconsole-input speaker-name" data-label="${row.stable_label}" value="${escapeHtml(row.display_name || "")}" placeholder="rename…" /></td>
-      <td class="speaker-bar" title="cosine similarity to centroid: ${sim.toFixed(3)}${flagged ? " (flagged: below 0.65)" : ""}">${bar}${flagged ? " ⚠" : ""}</td>
+      <td class="speaker-bar" title="cosine similarity to centroid: ${sim.toFixed(3)} · segments: ${segments}${flagged ? " (flagged: low confidence or few segments)" : ""}">${bar}${flagged ? " ⚠" : ""}${mergeBtn}</td>
       <td>${utts}</td>
       <td>${falls}</td>
       <td>${heat}</td>
@@ -422,7 +444,44 @@ function renderSpeakers(rows) {
 
     const input = tr.querySelector(".speaker-name");
     input.addEventListener("change", () => renameSpeaker(input.dataset.label, input.value));
+
+    const mergeButton = tr.querySelector("[data-action='merge']");
+    if (mergeButton) {
+      mergeButton.addEventListener("click", () => {
+        promptMergeSpeaker(row.stable_label, otherLabels);
+      });
+    }
+
     speakersRowsEl.appendChild(tr);
+  }
+}
+
+async function promptMergeSpeaker(srcLabel, allLabels) {
+  const candidates = allLabels.filter(l => l !== srcLabel);
+  if (candidates.length === 0) return;
+  const suggested = candidates[0];
+  const dst = window.prompt(
+    `Fold ${srcLabel} into which speaker?\n\nOptions: ${candidates.join(", ")}`,
+    suggested,
+  );
+  if (!dst) return;
+  const target = dst.trim();
+  if (!candidates.includes(target)) {
+    alert(`"${target}" is not one of the available speakers.\nOptions: ${candidates.join(", ")}`);
+    return;
+  }
+  try {
+    const r = await fetch("/api/speakers/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ src_label: srcLabel, dst_label: target }),
+    });
+    if (!r.ok) {
+      const data = await r.json().catch(() => ({}));
+      alert(data.detail || `Merge failed: HTTP ${r.status}`);
+    }
+  } catch (err) {
+    alert("Merge failed: " + err.message);
   }
 }
 

@@ -32,3 +32,55 @@ or after touching the capture / orchestrator / speaker-registry code.
    in the logs.
 9. Rename "You" via the dev console speakers tab. Confirm the new name
    appears on subsequent mic cards and survives until session end.
+
+## Discord bot (server-side) integration
+
+Requires a real Discord bot — set up per the comment block in
+`config/config.example.yaml` under `discord_bot:`. Set `enabled: true`,
+populate `token` + `guild_id`, optionally `results_text_channel_id`.
+
+1. **Bot online.** `uv run sophist start`. CLI prints
+   `✓ Discord bot online (guild_id=…)`. The bot's user shows as Online in
+   the Discord member list. `/sophist *` commands appear when you start
+   typing `/` in any text channel of the configured guild.
+2. **Disclosure on join.** From Discord: `/sophist join`. Bot enters the
+   voice channel; the consent disclosure message appears either in the
+   slash-command reply or in `disclosure_text_channel_id` if you set
+   one. ToS-required — verify the wording reads as actually telling
+   participants they're being recorded.
+3. **Two-speaker isolation.** Get a second person into the channel.
+   `/sophist start`. Both speak overlapping. Two utterance cards land in
+   the Sophist web UI within a few seconds, each correctly attributed
+   to its Discord display name — no diarization confusion, no
+   `Speaker_X` placeholders.
+4. **Mute mid-session.** Mute yourself in Discord. Utterances cease for
+   that user but the other keeps producing cards. Unmute → resumes.
+5. **Stop ≠ leave.** `/sophist stop`. Web UI stops getting cards. Bot
+   stays in the voice channel (audible to participants). `/sophist start`
+   resumes.
+6. **Post-results toggle.** `/sophist post-results on` (or web UI toggle).
+   Subsequent analysis results land as embeds in
+   `results_text_channel_id`. Verify the throttle: a burst of analyses
+   shouldn't flood the channel. Verify the headline picks the
+   highest-confidence fallacy.
+7. **RPC override.** With both `discord.enabled` (RPC) and
+   `discord_bot.enabled` on: enter bot mode → RPC pill shows
+   `off` while bot is recording. Stop recording → RPC restored to its
+   previous mode.
+8. **Self-user labeling.** Set `discord_bot.self_user_id` to your own
+   Discord ID. Speak. Your utterances label as `capture.mic_display_name`
+   ("You" by default) instead of your Discord nickname.
+9. **Kick the bot mid-session.** Right-click bot → Disconnect. Sophist
+   surfaces an `error` event ("Bot was disconnected…"). Recording stops
+   cleanly. Web UI shows the error pill. `/sophist join` re-joins
+   without restarting Sophist.
+10. **Token leak check.** `GET http://localhost:8765/api/config` —
+    confirm `discord_bot.token` shows masked (`xyz***`). `grep` the
+    dev-console Logs tab and the JSON log file for the literal token
+    after a full session — should return zero hits.
+11. **Config-level mode.** Set `capture.capture_source: "bot"` in
+    config.yaml. Restart Sophist. Web UI Start button kicks into bot
+    mode without any web-UI toggling (errors with "Bot is not in a
+    voice channel" if `/sophist join` hasn't been run yet).
+12. **Switching while running.** Try `POST /api/capture/source` while
+    capture is active. Returns 400 with "Stop capture before switching".

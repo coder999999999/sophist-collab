@@ -29,6 +29,13 @@ class SpeakerRename(BaseModel):
     display_name: str
 
 
+class SpeakerMerge(BaseModel):
+    # Folded into `dst_label`. Disappears from the registry.
+    src_label: str
+    # Survives the merge. Absorbs src's observation count.
+    dst_label: str
+
+
 class CaptureStart(BaseModel):
     # Deprecated alias for loopback_device_index. Older frontends sent this
     # as the sole field; the handler promotes it forward.
@@ -40,6 +47,22 @@ class CaptureStart(BaseModel):
 class FollowupRequest(BaseModel):
     fallacy_name: str
     quote: str
+
+
+class DiscordModeUpdate(BaseModel):
+    mode: str  # "auto" | "on" | "off"
+
+
+class DiscordBotJoin(BaseModel):
+    channel_id: int | None = None
+
+
+class DiscordBotPostToggle(BaseModel):
+    enabled: bool
+
+
+class CaptureSourceUpdate(BaseModel):
+    source: str  # "wasapi" | "bot"
 
 
 class AnalyzeRequest(BaseModel):
@@ -122,6 +145,20 @@ def build_api_router(ctx: Context) -> APIRouter:
             return {"speakers": []}
         return {"speakers": ctx.speaker_registry.snapshot()}
 
+    @router.post("/speakers/merge")
+    async def merge_speakers(req: SpeakerMerge) -> dict:
+        """Fold a low-confidence speaker into another. Used by the dev
+        console Speakers tab when the user identifies two Speaker_X labels
+        as the same real person."""
+        if ctx.speaker_registry is None:
+            raise HTTPException(503, "Speaker registry not initialized")
+        try:
+            result = ctx.speaker_registry.merge(req.src_label, req.dst_label)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        await ctx.bus.publish(Topics.SPEAKER_MERGED, result)
+        return {"ok": True, **result}
+
     @router.get("/devices")
     async def list_devices() -> dict:
         devices: list[dict[str, Any]] = []
@@ -158,6 +195,28 @@ def build_api_router(ctx: Context) -> APIRouter:
 
     @router.post("/capture/start")
     async def start_capture(body: CaptureStart) -> dict:
+        # Dispatches by ctx.capture_source. When the user picks "bot"
+        # mode (via /api/capture/source or `/sophist start`), this
+        # endpoint requires the bot to be in a voice channel already and
+        # starts the bot-mode orchestrator instead of WASAPI.
+        if ctx.capture_source == "bot":
+            if ctx.discord_bot is None:
+                raise HTTPException(
+                    400,
+                    "Bot mode requires discord_bot.enabled=true in config.yaml.",
+                )
+            if not ctx.discord_bot.in_voice:
+                raise HTTPException(
+                    400,
+                    "Bot is not in a voice channel. Run /sophist join in Discord "
+                    "first or POST to /api/discord_bot/join.",
+                )
+            try:
+                await ctx.discord_bot.start_recording_session()
+            except RuntimeError as e:
+                raise HTTPException(400, str(e)) from e
+            return {"ok": True, "source": "bot"}
+
         if ctx.orchestrator is None:
             raise HTTPException(500, "Pipeline not initialized.")
         loopback_idx = body.loopback_device_index
@@ -170,14 +229,46 @@ def build_api_router(ctx: Context) -> APIRouter:
             )
         except RuntimeError as e:
             raise HTTPException(400, str(e)) from e
-        return {"ok": True}
+        return {"ok": True, "source": "wasapi"}
 
     @router.post("/capture/stop")
     async def stop_capture() -> dict:
+        if ctx.capture_source == "bot":
+            if ctx.discord_bot is not None:
+                await ctx.discord_bot.stop_recording_session()
+            return {"ok": True}
         if ctx.orchestrator is None:
             raise HTTPException(500, "Pipeline not initialized.")
         await ctx.orchestrator.stop()
         return {"ok": True}
+
+    @router.post("/capture/source")
+    async def set_capture_source(body: CaptureSourceUpdate) -> dict:
+        """Switch between WASAPI and bot capture modes. Capture must be
+        stopped first — 400 otherwise."""
+        if body.source not in ("wasapi", "bot"):
+            raise HTTPException(400, "source must be 'wasapi' or 'bot'")
+        if body.source == "bot" and ctx.discord_bot is None:
+            raise HTTPException(
+                400,
+                "Bot mode requires discord_bot.enabled=true in config.yaml.",
+            )
+        # Reject switching while a capture is mid-flight.
+        wasapi_running = (
+            ctx.orchestrator is not None
+            and any(not t.done() for t in getattr(ctx.orchestrator, "_tasks", []))
+        )
+        bot_recording = (
+            ctx.discord_bot is not None and ctx.discord_bot.recording
+        )
+        if wasapi_running or bot_recording:
+            raise HTTPException(
+                400,
+                "Stop capture before switching source. POST /api/capture/stop.",
+            )
+        ctx.capture_source = body.source  # type: ignore[assignment]
+        logger.info("api.capture_source_set", source=body.source)
+        return {"ok": True, "source": body.source}
 
     @router.get("/config")
     async def get_config() -> dict:
@@ -267,6 +358,32 @@ def build_api_router(ctx: Context) -> APIRouter:
             raise HTTPException(502, "LLM did not return a question")
         return {"question": question}
 
+    @router.get("/discord/state")
+    async def discord_state() -> dict:
+        """Current Discord RPC state for the frontend toggle + dev console."""
+        if ctx.discord_rpc is None:
+            return {
+                "enabled": False,
+                "connected": False,
+                "mode": "off",
+                "is_active": False,
+                "channel_id": None,
+                "channel_name": None,
+                "members": [],
+            }
+        return ctx.discord_rpc.snapshot()
+
+    @router.post("/discord/mode")
+    async def set_discord_mode(req: DiscordModeUpdate) -> dict:
+        """User-driven mode switch from the top-bar pill."""
+        if ctx.discord_rpc is None:
+            raise HTTPException(503, "Discord RPC not initialized (set discord.enabled in config)")
+        if req.mode not in ("auto", "on", "off"):
+            raise HTTPException(400, "mode must be one of: auto, on, off")
+        ctx.discord_rpc.set_mode(req.mode)  # type: ignore[arg-type]
+        await ctx.bus.publish(Topics.DISCORD_STATE, ctx.discord_rpc.snapshot())
+        return {"ok": True, "mode": req.mode}
+
     @router.get("/metrics")
     async def get_metrics() -> dict:
         """Current stage metrics snapshot for the dev console Pipeline tab."""
@@ -274,11 +391,93 @@ def build_api_router(ctx: Context) -> APIRouter:
             return {"stages": {}}
         return {"stages": ctx.metrics.snapshot()}
 
+    # ── Discord bot integration (server-side) ───────────────────────────────
+
+    @router.get("/discord_bot/state")
+    async def discord_bot_state() -> dict:
+        """Snapshot of the bot's gateway/voice/recording state for the
+        frontend Bot pill and the dev console Bot tab."""
+        if ctx.discord_bot is None:
+            return {
+                "enabled": False,
+                "connected": False,
+                "in_voice": False,
+                "voice_channel_id": None,
+                "voice_channel_name": None,
+                "recording": False,
+                "post_results": False,
+                "results_channel_id": 0,
+                "members": [],
+            }
+        return ctx.discord_bot.snapshot()
+
+    @router.post("/discord_bot/join")
+    async def discord_bot_join(req: DiscordBotJoin) -> dict:
+        if ctx.discord_bot is None:
+            raise HTTPException(503, "Bot not initialized (discord_bot.enabled=false)")
+        if req.channel_id is None:
+            raise HTTPException(400, "channel_id is required from the web UI path")
+        try:
+            await ctx.discord_bot.join_voice(req.channel_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:
+            raise HTTPException(502, f"Voice connect failed: {e}") from e
+        return {"ok": True, **ctx.discord_bot.snapshot()}
+
+    @router.post("/discord_bot/leave")
+    async def discord_bot_leave() -> dict:
+        if ctx.discord_bot is None:
+            raise HTTPException(503, "Bot not initialized (discord_bot.enabled=false)")
+        await ctx.discord_bot.leave_voice()
+        return {"ok": True}
+
+    @router.post("/discord_bot/start")
+    async def discord_bot_start() -> dict:
+        """Start the bot-mode capture pipeline. Switches capture source
+        to 'bot' if it wasn't already."""
+        if ctx.discord_bot is None:
+            raise HTTPException(503, "Bot not initialized (discord_bot.enabled=false)")
+        if not ctx.discord_bot.in_voice:
+            raise HTTPException(
+                400,
+                "Bot is not in a voice channel. POST /api/discord_bot/join first.",
+            )
+        ctx.capture_source = "bot"
+        try:
+            await ctx.discord_bot.start_recording_session()
+        except RuntimeError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True, **ctx.discord_bot.snapshot()}
+
+    @router.post("/discord_bot/stop")
+    async def discord_bot_stop() -> dict:
+        if ctx.discord_bot is None:
+            raise HTTPException(503, "Bot not initialized (discord_bot.enabled=false)")
+        await ctx.discord_bot.stop_recording_session()
+        return {"ok": True}
+
+    @router.post("/discord_bot/post_results")
+    async def discord_bot_post_results(req: DiscordBotPostToggle) -> dict:
+        if ctx.discord_bot is None:
+            raise HTTPException(503, "Bot not initialized (discord_bot.enabled=false)")
+        effective = ctx.discord_bot.set_post_results(req.enabled)
+        if req.enabled and not effective:
+            raise HTTPException(
+                400,
+                "Set discord_bot.results_text_channel_id in config first.",
+            )
+        return {"ok": True, "enabled": effective}
+
     return router
 
 
 # Fields whose values are masked when surfaced to the dev console.
-_MASKED_KEYS = frozenset({"hf_token", "auth_token", "api_key", "password"})
+# `token` covers the Discord bot token (discord_bot.token) — anyone with
+# it can control the bot, so never let it slip into /api/config.
+_MASKED_KEYS = frozenset(
+    {"hf_token", "auth_token", "api_key", "password", "token", "client_secret"}
+)
 
 
 def _serialize_config_masked(obj: Any) -> Any:

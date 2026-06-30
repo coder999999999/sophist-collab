@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from .config import Config
 from .event_bus import EventBus
@@ -18,11 +18,17 @@ if TYPE_CHECKING:
     from .diarization.embedder import SpeakerEmbedder
     from .diarization.pyannote import PyannoteDiarizer
     from .diarization.speaker_registry import SpeakerRegistry
+    from .integrations.discord_bot import DiscordBotClient
+    from .integrations.discord_bot.orchestrator import BotCaptureOrchestrator
+    from .integrations.discord_rpc import DiscordRPCClient
     from .orchestrator import CaptureOrchestrator
     from .server.llm_log import LLMCallLog
     from .server.log_buffer import LogRingBuffer
     from .server.metrics import MetricsCollector
     from .transcription.faster_whisper import FasterWhisperTranscriber
+
+
+CaptureSource = Literal["wasapi", "bot"]
 
 
 @dataclass
@@ -45,6 +51,19 @@ class Context:
     log_buffer: LogRingBuffer | None = field(default=None, repr=False)
     llm_log: LLMCallLog | None = field(default=None, repr=False)
     metrics: MetricsCollector | None = field(default=None, repr=False)
+    discord_rpc: DiscordRPCClient | None = field(default=None, repr=False)
+    # Server-side Discord bot integration. Created at startup when
+    # config.discord_bot.enabled is true; None otherwise. Lifecycle owned
+    # by cli.py:_run.
+    discord_bot: DiscordBotClient | None = field(default=None, repr=False)
+    # Bot-mode capture orchestrator. Sibling of `orchestrator` (the WASAPI
+    # one). Both are built at startup; the one matching ctx.capture_source
+    # is active. Mutually exclusive in v1.
+    bot_orchestrator: BotCaptureOrchestrator | None = field(default=None, repr=False)
+    # Which capture pipeline is active. Initialized from
+    # config.capture.capture_source; flipped at runtime via
+    # POST /api/capture/source or /sophist start.
+    capture_source: CaptureSource = "wasapi"
 
     @classmethod
     def create(cls, config: Config) -> Context:
@@ -52,4 +71,5 @@ class Context:
             config=config,
             bus=EventBus(),
             persona=PersonaStore.from_config(config.persona),
+            capture_source=config.capture.capture_source,
         )

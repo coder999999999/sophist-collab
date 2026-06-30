@@ -4,7 +4,7 @@
 // 5a (this file): panel shell, activation, tab switching, persistence.
 // 5b-5f: each tab gets wired up in subsequent sub-fixes via dev-console-tabs.js.
 
-import { initConfigTab, initLogsTab, initLLMTab, initPipelineTab, initSpeakersTab, routeDevConsoleEvent } from "./dev-console-tabs.js";
+import { initConfigTab, initLogsTab, initLLMTab, initPipelineTab, initSpeakersTab, routeDevConsoleEvent } from "./dev-console-tabs.js?v=8";
 
 // Re-export for app.js to call from its WebSocket handler.
 export { routeDevConsoleEvent };

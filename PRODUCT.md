@@ -9,7 +9,18 @@ viewpoint you configure and streams fallacy callouts, counter-arguments,
 and talking-point suggestions into a chat-style web UI you open in your
 browser.
 
-Runs entirely on your machine. No bot, no API keys, no cloud.
+Runs entirely on your machine. No API keys, no cloud.
+
+Two capture modes are supported, mutually exclusive per session:
+
+1. **WASAPI loopback** (default) — captures system audio. Use when you're
+   physically at the machine with Discord/Zoom playing through your speakers.
+2. **Discord bot** (opt-in) — Sophist becomes a Discord bot that joins a
+   voice channel and receives per-user PCM streams from the voice gateway.
+   No diarization needed (each user is identified by their Discord user
+   ID directly). Use for headless operation, shared sessions, or when
+   you want to post analysis results back into Discord. Setup is in
+   `config/config.example.yaml` under `discord_bot:`.
 
 ## Platform: Windows only
 
@@ -52,15 +63,29 @@ the codebase should reflect that.**
 
 ## The capture story
 
-Why no Discord bot:
+The default path is **WASAPI loopback** — we hear whatever the OS is playing
+(Discord, Zoom, YouTube, anything) without any virtual audio cable setup.
+Run Discord and Sophist on the same machine and it just works, in any
+server, any call type, even DMs. No bot to invite, no admin permissions
+needed, no per-server setup.
 
-- Discord bots can't join servers you don't admin.
-- Selfbots violate Discord ToS.
+The opt-in second path is a **server-side Discord bot** that joins a voice
+channel as its own application and receives per-user PCM streams. This
+mode is useful when:
 
-So instead, we capture system audio directly. WASAPI loopback lets us hear
-whatever the OS is playing — Discord, Zoom, YouTube, anything — without any
-virtual audio cable setup. The user just runs Discord and Sophist on the
-same machine. Works in any server, any call type, even DMs.
+- You're not physically at the Sophist machine (home-server deployments).
+- You want per-user ground-truth audio streams (zero diarization).
+- You want to post analysis results back into a Discord text channel for
+  shared sessions.
+
+The bot mode is mutually exclusive with WASAPI mode in v1 — pick one per
+session. Setup is in `config/config.example.yaml` under `discord_bot:`.
+
+Why both? Originally Sophist was WASAPI-only because Discord bots can't
+join servers you don't admin and selfbots violate Discord ToS. The bot
+path keeps those constraints (you still need server admin to invite the
+bot) — it just adds an option for users who DO admin servers and want
+the cleaner per-user audio streams the voice gateway gives.
 
 ```
                             YOUR PC
@@ -201,8 +226,10 @@ src/sophist/
 - Sub-second realtime. Target is 3–6s end-to-end.
 - Long-term transcript storage. Ephemeral by default.
 - Multi-language. English only.
-- Sophist speaking back into the conversation.
-- Discord bot or selfbot integration. Permanently out of scope.
+- Sophist speaking back into the conversation. (The Discord bot mode CAN
+  post analysis results as text in a configured channel, but it never
+  speaks audio into the voice channel.)
+- Discord selfbot integration. Selfbots violate Discord ToS.
 - Cloud LLM APIs as default. Maybe as opt-in later.
 
 ## Legal / ethical notes
