@@ -14,11 +14,6 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 
-from .analysis.llm_analyzer import LLMAnalyzer
-from .analysis.pipeline import AnalysisPipeline
-from .analysis.regex_matcher import RegexMatcher
-from .analysis.synthesizer import ConversationSynthesizer
-from .analysis.turn_aggregator import TurnAggregator
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
 from .config import load_config
@@ -38,7 +33,6 @@ logger = structlog.get_logger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WEB_STATIC = REPO_ROOT / "web" / "static"
-PATTERNS_BUILTIN = Path(__file__).parent / "patterns" / "core.yaml"
 
 
 @click.group()
@@ -146,12 +140,9 @@ async def _run(ctx: Context) -> None:
     ctx.vad_mic.load()
     console.print("[green]✓[/green] VAD loaded (silero, CPU, x2)")
 
-    user_patterns = Path(cfg.analysis.patterns_file) if cfg.analysis.patterns_file else None
-    matcher = RegexMatcher.from_files(PATTERNS_BUILTIN, user_patterns)
-
     # Dev console (P5 §5e): track LLM calls server-side so the modal can
-    # fetch full prompts. Bus + log are wired into both the analyzer and
-    # the pipeline so started/finished/skipped are all captured.
+    # fetch full prompts. Bus + log are wired into the brain once Phase 1
+    # lands the collab pipeline.
     ctx.llm_log = LLMCallLog(maxlen=200)
 
     # Dev console (§5f): stage metrics collector. Tabs subscribe to its
@@ -162,35 +153,10 @@ async def _run(ctx: Context) -> None:
     ctx.metrics.stage("diarize").set_info(model="pyannote-3.1", device="cuda")
     ctx.metrics.stage("llm").set_info(model=cfg.llm.model)
 
-    llm = LLMAnalyzer(
-        config=cfg.llm,
-        client=httpx.AsyncClient(),
-        bus=ctx.bus,
-        llm_log=ctx.llm_log,
-        metrics=ctx.metrics,
-    )
-
-    ctx.pipeline = AnalysisPipeline(
-        config=cfg.analysis,
-        bus=ctx.bus,
-        matcher=matcher,
-        llm=llm,
-        persona=ctx.persona,
-        llm_log=ctx.llm_log,
-    )
-
-    ctx.turn_aggregator = TurnAggregator(
-        config=cfg.analysis,
-        pipeline=ctx.pipeline,
-        bus=ctx.bus,
-    )
-
-    ctx.synthesizer = ConversationSynthesizer(
-        config=cfg.analysis,
-        bus=ctx.bus,
-        llm=llm,
-        persona=ctx.persona,
-    )
+    # TODO(collab Phase 1): instantiate sophist.collab.pipeline.CollabPipeline
+    # here and assign to ctx.collab_pipeline. Until then the orchestrators
+    # short-circuit on `if ctx.collab_pipeline:` so capture+STT+diarize still
+    # run end-to-end but nothing analyzes the utterances.
 
     ctx.orchestrator = CaptureOrchestrator(ctx)
 

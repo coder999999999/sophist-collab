@@ -15,7 +15,7 @@ import pytest
 
 from sophist.analysis.turn_aggregator import TurnAggregator
 from sophist.analysis.types import Utterance
-from sophist.config import AnalysisConfig
+from sophist.config import TurnConfig
 from sophist.event_bus import EventBus, Topics
 
 
@@ -41,7 +41,7 @@ def _make_aggregator(
     min_words: int = 8,
     bus: EventBus | None = None,
 ) -> tuple[TurnAggregator, MagicMock]:
-    cfg = AnalysisConfig(
+    cfg = TurnConfig(
         turn_silence_seconds=silence,
         turn_max_seconds=max_seconds,
         turn_min_words=min_words,

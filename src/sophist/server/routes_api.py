@@ -1,4 +1,9 @@
-"""REST API routes: persona, speakers, devices, capture control, state."""
+"""REST API routes: speakers, devices, capture control, Discord, state.
+
+Persona / followup / analyze endpoints were removed when v1's fallacy brain
+was torn down. The collab brain (Phase 1) adds `/api/collab/goal`,
+`/api/collab/summary`, and `/api/collab/replay` in their place.
+"""
 
 from __future__ import annotations
 
@@ -10,18 +15,8 @@ from pydantic import BaseModel
 
 from ..context import Context
 from ..event_bus import Topics
-from ..persona.presets import PRESETS
 
 logger = structlog.get_logger(__name__)
-
-
-class PersonaUpdate(BaseModel):
-    text: str | None = None
-    strict_mode: bool | None = None
-
-
-class PersonaSave(BaseModel):
-    name: str
 
 
 class SpeakerRename(BaseModel):
@@ -44,11 +39,6 @@ class CaptureStart(BaseModel):
     mic_device_index: int | None = None
 
 
-class FollowupRequest(BaseModel):
-    fallacy_name: str
-    quote: str
-
-
 class DiscordModeUpdate(BaseModel):
     mode: str  # "auto" | "on" | "off"
 
@@ -65,68 +55,21 @@ class CaptureSourceUpdate(BaseModel):
     source: str  # "wasapi" | "bot"
 
 
-class AnalyzeRequest(BaseModel):
-    utterance_id: str
-    speaker_label: str
-    display_name: str = ""
-    text: str
-    timestamp: str = ""  # ISO format; server falls back to "now" if missing
-
-
 def build_api_router(ctx: Context) -> APIRouter:
     router = APIRouter()
 
     @router.get("/state")
     async def state() -> dict:
-        active = ctx.persona.active
+        collab = ctx.config.collab
         return {
-            "persona": {
-                "text": active.text,
-                "strict_mode": active.strict_mode,
+            "collab": {
+                "goal": collab.goal,
+                "verbosity": collab.verbosity,
+                "argue_mode": collab.argue_mode,
+                "sources": list(collab.sources),
             },
             "version": "0.1.0",
         }
-
-    @router.get("/persona")
-    async def get_persona() -> dict:
-        a = ctx.persona.active
-        return {
-            "text": a.text,
-            "strict_mode": a.strict_mode,
-            "history": [
-                {"name": h.name, "text": h.text, "strict_mode": h.strict_mode}
-                for h in ctx.persona.history
-            ],
-            "presets": [
-                {"name": p.name, "description": p.description, "text": p.text}
-                for p in PRESETS
-            ],
-        }
-
-    @router.put("/persona")
-    async def update_persona(update: PersonaUpdate) -> dict:
-        snap = ctx.persona.update_active(text=update.text, strict_mode=update.strict_mode)
-        await ctx.bus.publish(
-            Topics.PERSONA_CHANGED,
-            {"text": snap.text, "strict_mode": snap.strict_mode},
-        )
-        return {"text": snap.text, "strict_mode": snap.strict_mode}
-
-    @router.post("/persona/save")
-    async def save_persona(save: PersonaSave) -> dict:
-        snap = ctx.persona.save(save.name)
-        return {"name": snap.name, "saved_at": snap.updated_at.isoformat()}
-
-    @router.post("/persona/load/{name}")
-    async def load_persona(name: str) -> dict:
-        snap = ctx.persona.load(name)
-        if snap is None:
-            raise HTTPException(404, f"No saved persona named {name!r}")
-        await ctx.bus.publish(
-            Topics.PERSONA_CHANGED,
-            {"text": snap.text, "strict_mode": snap.strict_mode},
-        )
-        return {"text": snap.text, "strict_mode": snap.strict_mode}
 
     @router.post("/speakers/rename")
     async def rename_speaker(req: SpeakerRename) -> dict:
@@ -298,65 +241,6 @@ def build_api_router(ctx: Context) -> APIRouter:
         if entry is None:
             raise HTTPException(404, f"No LLM call recorded for {utterance_id!r}")
         return entry
-
-    @router.post("/analyze")
-    async def force_analyze(req: AnalyzeRequest) -> dict:
-        """User-initiated analysis for a card that didn't get one naturally.
-
-        Bypasses the cool-down + rate limit (it's a deliberate click), but
-        still respects the concurrency cap so spammy clicks can't blow past
-        Ollama's timeout window. Returns 503 when the LLM is at capacity
-        so the frontend can surface a 'try again' tooltip.
-        """
-        if ctx.pipeline is None:
-            raise HTTPException(503, "Analysis pipeline not initialized")
-        # Pre-check the concurrency cap so we can return 503 cleanly. There's
-        # a small race here (another in-flight call may finish before we
-        # actually fire), but worst case the pipeline emits a skip event
-        # and the UI clears its shimmer — same as natural overload.
-        if ctx.pipeline._inflight_llm >= ctx.pipeline.config.max_concurrent_llm_calls:
-            raise HTTPException(503, "LLM is at capacity — retry in a moment")
-
-        # Reconstruct an Utterance. The UUID has to round-trip cleanly so
-        # the resulting analysis.result event attaches to the right card.
-        from uuid import UUID
-        from datetime import datetime
-        try:
-            uid = UUID(req.utterance_id)
-        except ValueError as e:
-            raise HTTPException(400, f"Invalid utterance_id: {e}") from e
-        try:
-            ts = datetime.fromisoformat(req.timestamp) if req.timestamp else datetime.utcnow()
-        except ValueError:
-            ts = datetime.utcnow()
-
-        from ..analysis.types import Utterance
-        utterance = Utterance(
-            id=uid,
-            speaker_label=req.speaker_label,
-            display_name=req.display_name,
-            text=req.text,
-            timestamp=ts,
-        )
-        await ctx.pipeline.handle_utterance(utterance, force=True)
-        return {"ok": True}
-
-    @router.post("/followup")
-    async def followup(req: FollowupRequest) -> dict:
-        """Generate a short rebuttal question for a flagged fallacy.
-
-        Used by the 'try angle' button on fallacy tags — turns Sophist from
-        a passive observer into something the user can actually wield."""
-        if ctx.pipeline is None or ctx.pipeline.llm is None:
-            raise HTTPException(503, "LLM not initialized")
-        question = await ctx.pipeline.llm.generate_followup(
-            fallacy_name=req.fallacy_name,
-            quote=req.quote,
-            persona=ctx.persona.active,
-        )
-        if not question:
-            raise HTTPException(502, "LLM did not return a question")
-        return {"question": question}
 
     @router.get("/discord/state")
     async def discord_state() -> dict:

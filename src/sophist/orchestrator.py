@@ -149,7 +149,6 @@ class CaptureOrchestrator:
         assert self._sem is not None
         assert ctx.transcriber is not None
         assert ctx.speaker_registry is not None
-        assert ctx.pipeline is not None
 
         try:
             async for chunk in vad.segment(capture.frames()):
@@ -190,15 +189,16 @@ class CaptureOrchestrator:
     async def _guarded_analyze(self, utterance: Utterance) -> None:
         """Run analysis on one utterance with error isolation.
 
-        Spawned as a background task per segment (§3b) so the segment
-        loop never waits for the LLM. The pipeline's rate limiter (P2)
-        is safe under concurrent calls because asyncio is single-threaded
-        and the check+record are synchronous.
+        Spawned as a background task per segment so the segment loop never
+        waits for the brain. Short-circuits when ctx.collab_pipeline is None
+        — that's the Phase 0 state, capture still runs end-to-end but
+        nothing analyzes.
         """
         ctx = self._ctx
-        assert ctx.pipeline is not None
+        if ctx.collab_pipeline is None:
+            return
         try:
-            await ctx.pipeline.handle_utterance(utterance)
+            await ctx.collab_pipeline.handle_utterance(utterance)
         except Exception:
             logger.exception(
                 "orchestrator.analysis_error",
@@ -211,7 +211,6 @@ class CaptureOrchestrator:
         assert ctx.transcriber is not None
         assert ctx.embedder is not None
         assert ctx.speaker_registry is not None
-        assert ctx.pipeline is not None
 
         # Metrics: track diarize timing for the Pipeline tab (§5f).
         import time
@@ -317,7 +316,7 @@ class CaptureOrchestrator:
                 {
                     "id": str(utterance.id),
                     "speaker_label": utterance.speaker_label,
-                    "display_name": utterance.display,
+                    "display_name": utterance.display_name,
                     "text": utterance.text,
                     "timestamp": utterance.timestamp.isoformat(),
                     "source": utterance.source,
@@ -355,7 +354,6 @@ class CaptureOrchestrator:
         assert ctx.transcriber is not None
         assert ctx.embedder is not None
         assert ctx.speaker_registry is not None
-        assert ctx.pipeline is not None
 
         import time
         sample_rate = 16000
@@ -427,7 +425,7 @@ class CaptureOrchestrator:
             {
                 "id": str(utterance.id),
                 "speaker_label": utterance.speaker_label,
-                "display_name": utterance.display,
+                "display_name": utterance.display_name,
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
@@ -453,7 +451,6 @@ class CaptureOrchestrator:
         ctx = self._ctx
         assert ctx.transcriber is not None
         assert ctx.speaker_registry is not None
-        assert ctx.pipeline is not None
 
         import time
         sample_rate = 16000
@@ -500,7 +497,7 @@ class CaptureOrchestrator:
             {
                 "id": str(utterance.id),
                 "speaker_label": utterance.speaker_label,
-                "display_name": utterance.display,
+                "display_name": utterance.display_name,
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,

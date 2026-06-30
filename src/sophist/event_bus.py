@@ -115,3 +115,13 @@ class Topics:
     # error: str | null, throttled: bool, dropped: bool}. Drives the
     # dev console's "Bot" tab post-history view.
     DISCORD_BOT_POST = "discord_bot.post"
+    # Collab brain (v2) — replaces the v1 analysis.* + conversation.synthesis
+    # topics. Summary is the rolling "what's been said" recap; lookup is a
+    # retrieval card anchored to a triggering utterance; suggestion is the
+    # additive "you could ask / you could mention" stream (verbosity-gated);
+    # goal_changed fires when the user edits the goal text, source mix,
+    # verbosity slider, or argue mode.
+    COLLAB_SUMMARY = "collab.summary"
+    COLLAB_LOOKUP = "collab.lookup"
+    COLLAB_SUGGESTION = "collab.suggestion"
+    COLLAB_GOAL_CHANGED = "collab.goal_changed"

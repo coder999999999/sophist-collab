@@ -1,9 +1,14 @@
-"""Post Sophist analysis output back to a configured Discord text channel.
+"""Post Sophist collab output back to a configured Discord text channel.
 
-Subscribes to `ANALYSIS_RESULT` and `CONVERSATION_SYNTHESIS`. Formats each
-into an embed, throttles per-event-type, drops excess into a small burst
-absorber so a flood of analyses can't push the bot into a 30s+ rate-limit
-window. Default off — `set_enabled(True)` to start posting.
+Subscribes to the v2 collab topics: `COLLAB_LOOKUP`, `COLLAB_SUGGESTION`,
+and `COLLAB_SUMMARY`. Formats each into an embed, throttles per-kind, and
+drops excess into a small burst absorber so a flood can't push the bot
+into a 30s+ rate-limit window. Default off — `set_enabled(True)` to start
+posting.
+
+Phase 0 embed shape is a deliberate placeholder: title + a short text body.
+Phase 1 rewrites the embed builders once the actual collab payloads are
+flowing and we know which fields belong on the card.
 """
 
 from __future__ import annotations
@@ -21,24 +26,20 @@ from ...event_bus import EventBus, Topics
 logger = structlog.get_logger(__name__)
 
 # Burst queue for outbound posts. If the queue fills (channel rate-limited,
-# Discord slow, etc.) we drop the OLDEST entry — newer analyses are more
+# Discord slow, etc.) we drop the OLDEST entry — newer cards are more
 # relevant.
 _QUEUE_MAXSIZE = 10
 
-# Fallacy confidence → embed color. Same conventions as the web UI.
-_CONFIDENCE_COLOR = {
-    "high": 0xE74C3C,    # red
-    "medium": 0xF1C40F,  # yellow
-    "low": 0x95A5A6,     # grey
-}
-
-_SYNTHESIS_COLOR = 0x3498DB  # neutral blue
-_NEUTRAL_COLOR = 0x95A5A6
+# Per-kind embed colors. Soft palette — these are co-pilot nudges, not
+# alerts; the visual weight should match.
+_LOOKUP_COLOR = 0x3498DB      # blue — informational
+_SUGGESTION_COLOR = 0x9B59B6  # purple — additive
+_SUMMARY_COLOR = 0x7F8C8D     # slate — passive recap
 
 
 @dataclass
 class _ResultPostJob:
-    kind: str  # "analysis" | "synthesis"
+    kind: str  # "lookup" | "suggestion" | "summary"
     payload: dict[str, Any]
 
 
@@ -129,18 +130,15 @@ class ResultPoster:
     async def _subscriber_loop(self) -> None:
         try:
             async for ev in self.bus.subscribe(
-                topics=[Topics.ANALYSIS_RESULT, Topics.CONVERSATION_SYNTHESIS]
+                topics=[
+                    Topics.COLLAB_LOOKUP,
+                    Topics.COLLAB_SUGGESTION,
+                    Topics.COLLAB_SUMMARY,
+                ]
             ):
                 if self._stopped or not self._enabled:
                     continue
-                kind = (
-                    "analysis"
-                    if ev.topic == Topics.ANALYSIS_RESULT
-                    else "synthesis"
-                )
-                # Reject events that wouldn't produce a useful post.
-                if kind == "analysis" and not _has_postable_content(ev.payload):
-                    continue
+                kind = _kind_for_topic(ev.topic)
                 # Throttle per-kind. Newer events for a given kind only
                 # land if the floor has elapsed since the last post.
                 floor = self._floor_seconds(kind)
@@ -193,7 +191,10 @@ class ResultPoster:
             logger.exception("discord_bot_poster.subscriber_crashed")
 
     def _floor_seconds(self, kind: str) -> float:
-        if kind == "synthesis":
+        # Summary fires periodically already; treat it like the v1
+        # synthesis throttle. Lookups + suggestions share the regular
+        # post-interval floor.
+        if kind == "summary":
             return self.config.min_synthesis_interval_seconds
         return self.config.min_post_interval_seconds
 
@@ -273,17 +274,15 @@ class ResultPoster:
 
     def _build_embed(self, job: _ResultPostJob) -> Any:
         import discord
-        if job.kind == "synthesis":
-            return _build_synthesis_embed(job.payload, discord)
-        return _build_analysis_embed(job.payload, discord)
+        return _build_collab_embed(job.kind, job.payload, discord)
 
 
-def _has_postable_content(payload: dict[str, Any]) -> bool:
-    """Skip analysis events with nothing worth posting (regex-only with
-    no LLM elaboration, empty result)."""
-    fallacies = payload.get("fallacies") or []
-    counter = payload.get("counter")
-    return bool(fallacies) or counter is not None
+def _kind_for_topic(topic: str) -> str:
+    if topic == Topics.COLLAB_LOOKUP:
+        return "lookup"
+    if topic == Topics.COLLAB_SUGGESTION:
+        return "suggestion"
+    return "summary"
 
 
 def _ellipsize(text: str, max_len: int) -> str:
@@ -297,76 +296,34 @@ def _ellipsize(text: str, max_len: int) -> str:
     return cut.rstrip() + "…"
 
 
-def _build_analysis_embed(payload: dict[str, Any], discord: Any) -> Any:
-    fallacies = payload.get("fallacies") or []
-    counter = payload.get("counter")
-    # Pick the highest-confidence fallacy as the headline; remaining
-    # ones go into a fields list.
-    confidence_order = {"high": 2, "medium": 1, "low": 0}
-    fallacies_sorted = sorted(
-        fallacies,
-        key=lambda h: -confidence_order.get(str(h.get("confidence", "low")), 0),
+def _build_collab_embed(kind: str, payload: dict[str, Any], discord: Any) -> Any:
+    """Placeholder embed builder for Phase 0.
+
+    Pulls a title-ish field and a body-ish field out of the payload and
+    renders them. The Phase 1 rewrite picks proper anchor/quote/source
+    formatting once the collab pipeline is publishing real payloads.
+    """
+    if kind == "lookup":
+        title = f"Lookup · {payload.get('title') or payload.get('source') or 'result'}"
+        body = payload.get("body") or payload.get("url") or "—"
+        color = _LOOKUP_COLOR
+    elif kind == "suggestion":
+        title = f"Suggestion · {payload.get('kind') or 'note'}"
+        body = payload.get("text") or "—"
+        color = _SUGGESTION_COLOR
+    else:  # summary
+        title = "Conversation so far"
+        bullets = payload.get("recent_bullets") or []
+        now_line = payload.get("now") or ""
+        body_parts: list[str] = []
+        if now_line:
+            body_parts.append(str(now_line))
+        if bullets:
+            body_parts.append("\n".join(f"• {b}" for b in bullets))
+        body = "\n\n".join(body_parts) or "—"
+        color = _SUMMARY_COLOR
+    return discord.Embed(
+        title=_ellipsize(title, 256),
+        description=_ellipsize(str(body), 1500),
+        color=color,
     )
-    headline = fallacies_sorted[0] if fallacies_sorted else None
-
-    title = (
-        f"Sophist: {headline.get('fallacy_name', 'flagged')}"
-        if headline is not None
-        else "Sophist: counter-argument"
-    )
-    color = _NEUTRAL_COLOR
-    if headline is not None:
-        color = _CONFIDENCE_COLOR.get(
-            str(headline.get("confidence", "low")),
-            _NEUTRAL_COLOR,
-        )
-
-    desc_parts: list[str] = []
-    if headline is not None:
-        quote = headline.get("quote", "") or ""
-        if quote:
-            desc_parts.append(f"> {_ellipsize(quote, 200)}")
-        explanation = headline.get("explanation", "")
-        if explanation:
-            desc_parts.append(_ellipsize(explanation, 600))
-    description = "\n\n".join(desc_parts) or "—"
-
-    embed = discord.Embed(title=title, description=description, color=color)
-    if counter and counter.get("text"):
-        embed.add_field(
-            name="Counter",
-            value=_ellipsize(counter["text"], 1000),
-            inline=False,
-        )
-    # Additional fallacies beyond the headline get a compact summary.
-    extras = fallacies_sorted[1:]
-    if extras:
-        extra_lines = [
-            f"• **{h.get('fallacy_name', '?')}** ({h.get('confidence', 'low')})"
-            for h in extras[:4]
-        ]
-        embed.add_field(
-            name="Also flagged",
-            value="\n".join(extra_lines),
-            inline=False,
-        )
-    return embed
-
-
-def _build_synthesis_embed(payload: dict[str, Any], discord: Any) -> Any:
-    narrative = payload.get("narrative") or "—"
-    persona_state = payload.get("persona_state") or "n/a"
-    next_move = payload.get("next_move")
-    embed = discord.Embed(
-        title="Sophist: conversation snapshot",
-        description=_ellipsize(narrative, 1500),
-        color=_SYNTHESIS_COLOR,
-    )
-    embed.add_field(name="Persona state", value=str(persona_state), inline=True)
-    if next_move:
-        embed.add_field(
-            name="Suggested move",
-            value=_ellipsize(str(next_move), 800),
-            inline=False,
-        )
-    return embed

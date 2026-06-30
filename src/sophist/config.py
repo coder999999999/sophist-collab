@@ -152,53 +152,71 @@ class LLMConfig(BaseModel):
     min_lines_to_trigger: int = 6
 
 
-class AnalysisConfig(BaseModel):
-    patterns_file: str | None = "config/patterns.yaml"
-    min_confidence: Literal["low", "medium", "high"] = "medium"
-    include_counter_arguments: bool = True
-    include_talking_points: bool = True
-    # Cap on LLM calls per rolling 60-second window. The pipeline always
-    # *attempts* to analyze every utterance; once this budget is exhausted,
-    # excess utterances are skipped with reason=rate_limited and rely on
-    # the regex layer alone. Tune up for sparse conversations, down for
-    # rapid-fire ones. 20/min ≈ one every 3s, fine for qwen2.5:3b.
-    max_llm_calls_per_minute: int = Field(default=20, ge=1, le=120)
-    # Maximum LLM calls in flight at the same time. Ollama serializes
-    # requests internally (unless OLLAMA_NUM_PARALLEL is set), so firing
-    # several concurrent calls just queues them at Ollama's side. With
-    # ~14s/call and the per-minute rate-limit alone, queued calls can blow
-    # past httpx's 60s timeout. Cap concurrency to bound the worst-case
-    # queue depth. Bump to 3-4 if you've raised OLLAMA_NUM_PARALLEL.
-    max_concurrent_llm_calls: int = Field(default=2, ge=1, le=32)
-    # Per-speaker cool-down: skip LLM analysis on same-speaker continuation
-    # utterances until at least this many seconds have passed since their
-    # last LLM call. Superseded by turn aggregation (below) — kept for users
-    # who disable that. Set to 0 by default since the aggregator is on.
-    same_speaker_cooldown_seconds: float = Field(default=0.0, ge=0, le=120.0)
-    # Turn aggregation: instead of analyzing each VAD chunk in isolation,
-    # buffer same-speaker utterances into a turn and analyze the combined
-    # text when the turn closes. Closes on speaker change, silence > N
-    # seconds, or a hard duration cap. Eliminates the "wait, that fragment
-    # is just half a sentence" false-positive pattern.
+class TurnConfig(BaseModel):
+    """Speaker-turn aggregation knobs.
+
+    The TurnAggregator buffers same-speaker utterances into a logical "turn"
+    so the brain analyzes a full thought rather than VAD fragments. A turn
+    closes on speaker change, sustained silence, or the hard duration cap.
+    Used by both the v1 surviving aggregator and the v2 collab pipeline.
+    """
+
+    # Silence threshold to close an open turn. Lower = more responsive
+    # analysis but more fragmentation; higher = better context but slower
+    # arrival. 8s covers natural turn-taking on most conversations.
     turn_silence_seconds: float = Field(default=8.0, ge=0.01, le=60.0)
-    # Hard cap on turn duration. A monologue still gets analyzed every N
+    # Hard cap on turn duration. A monologue still gets summarized every N
     # seconds rather than waiting indefinitely for the speaker to stop.
     turn_max_seconds: float = Field(default=30.0, ge=0.1, le=300.0)
-    # Skip LLM entirely for turns under this word count. Higher = more
-    # selective (analyze only substantive turns), lower = more coverage
-    # but more noise on filler. 12 catches "I'm working on like that, I
-    # just invested like." (mostly filler) while letting through "I have
-    # the codex, I have the club, I have like three PCs here." (a list).
+    # Skip the brain entirely for turns under this word count. Higher =
+    # more selective (substantive turns only), lower = more coverage but
+    # more noise on filler.
     turn_min_words: int = Field(default=12, ge=1, le=100)
-    # Conversation synthesis: a "forest, not trees" overview card pinned to
-    # the top of the stream. Refreshes every N seconds while capture is
-    # running, summarizing recent utterances + flagging where the persona's
-    # side stands. Set to 0 to disable.
-    synthesis_interval_seconds: float = Field(default=45.0, ge=0, le=600.0)
-    # How many recent utterances the synthesizer sees per call. Bigger
-    # window = better continuity but slower + more tokens. 30 is roughly
-    # 2-3 minutes of dialogue.
-    synthesis_context_lines: int = Field(default=30, ge=5, le=100)
+
+
+SourceName = Literal["notes", "web", "wikipedia"]
+ArgueMode = Literal["off", "steelman", "push_back", "devils_advocate"]
+Verbosity = Literal["off", "low", "medium", "high"]
+
+
+class CollabConfig(BaseModel):
+    """Sophist Collab brain (v2) — the quiet co-pilot.
+
+    Replaces v1's AnalysisConfig + PersonaConfig. Goal-driven (no persona),
+    suggestions are soft (no "say this"), quote-don't-paraphrase. See
+    PRODUCT.md.
+    """
+
+    # Free-text goal: "1:1 with my manager", "customer call with Acme",
+    # "brainstorm with design team — look up references they mention." The
+    # brain reads this on every summarize/lookup/suggestion pass.
+    goal: str = ""
+    # Which retrieval backends to consult. Defaults skip web (off by default
+    # until the user opts in, since it hits the internet).
+    sources: list[SourceName] = Field(default_factory=lambda: ["notes", "wikipedia"])
+    # Suggestion-stream chattiness. "off" disables the additive layer
+    # entirely (lookups still fire); higher tiers raise the LLM's threshold
+    # for emitting "you could ask / you could mention" pills.
+    verbosity: Verbosity = "low"
+    # Rolling-summary cadence. Phase 1 default is ~10s of new audio before
+    # the summarizer re-runs; small enough to feel live, big enough to
+    # batch the LLM cost.
+    summary_interval_seconds: int = Field(default=10, ge=2, le=120)
+    # Cap on retrieval calls per rolling 60s. Each lookup is real cost
+    # (model time + possibly a network call). 6/min keeps the inline-card
+    # stream scannable.
+    lookup_budget_per_minute: int = Field(default=6, ge=1, le=60)
+    # v0.2 argue-mode switcher. Off by default for the quiet-co-pilot
+    # baseline. Steelman supports the user's own statements; push_back
+    # surfaces contradicting evidence against other speakers' claims;
+    # devils_advocate pressure-tests strong assertions from anyone.
+    argue_mode: ArgueMode = "off"
+    # Markdown directory indexed at startup for the notes lookup source.
+    # None disables the notes source even if it's listed above.
+    notes_path: Path | None = None
+    # Turn aggregation knobs — nested so the collab block stays coherent
+    # while the v1-surviving TurnAggregator can read its own config object.
+    turn: TurnConfig = TurnConfig()
 
 
 class DiscordConfig(BaseModel):
@@ -344,12 +362,6 @@ class DiscordBotConfig(BaseModel):
         )
 
 
-class PersonaConfig(BaseModel):
-    text: str = ""
-    strict_mode: bool = False
-    history_path: str = "config/persona_history.yaml"
-
-
 class ServerConfig(BaseModel):
     # Localhost only by default. Change to 0.0.0.0 if you want LAN access.
     host: str = "127.0.0.1"
@@ -369,8 +381,7 @@ class Config(BaseModel):
     transcription: TranscriptionConfig = TranscriptionConfig()
     diarization: DiarizationConfig = DiarizationConfig()
     llm: LLMConfig = LLMConfig()
-    analysis: AnalysisConfig = AnalysisConfig()
-    persona: PersonaConfig = PersonaConfig()
+    collab: CollabConfig = CollabConfig()
     discord: DiscordConfig = DiscordConfig()
     discord_bot: DiscordBotConfig = DiscordBotConfig()
     server: ServerConfig = ServerConfig()

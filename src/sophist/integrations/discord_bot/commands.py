@@ -16,9 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from ...event_bus import Topics
-from ...persona.presets import PRESETS
-
 if TYPE_CHECKING:
     from ...context import Context
     from .client import DiscordBotClient
@@ -117,10 +114,10 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
                     f"Could not start recording: {e}", ephemeral=True
                 )
                 return
-            persona = self._ctx.persona.active.text or "(neutral)"
+            goal = self._ctx.config.collab.goal or "(no goal set)"
             await command_ctx.followup.send(
                 f"Analyzing **{self._client.current_voice_channel_name or '?'}**.\n"
-                f"Persona: {persona[:160] + '…' if len(persona) > 160 else persona}",
+                f"Goal: {goal[:160] + '…' if len(goal) > 160 else goal}",
                 ephemeral=True,
             )
 
@@ -131,78 +128,6 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
             await command_ctx.followup.send(
                 "Analysis stopped. Bot stays in voice. `/sophist leave` to disconnect.",
                 ephemeral=True,
-            )
-
-        # ── Persona ─────────────────────────────────────────────────────────
-
-        persona = sophist.create_subgroup(
-            "persona",
-            "Manage Sophist's persona.",
-        )
-
-        @persona.command(name="set", description="Set the persona text.")
-        async def persona_set(
-            self,
-            command_ctx: discord.ApplicationContext,
-            text: discord.Option(  # type: ignore[valid-type]
-                str,
-                "Persona text. Blank = neutral fallacy-only mode.",
-                required=True,
-            ),
-        ) -> None:
-            await command_ctx.defer(ephemeral=True)
-            snap = self._ctx.persona.update_active(text=text)
-            await self._ctx.bus.publish(
-                Topics.PERSONA_CHANGED,
-                {"text": snap.text, "strict_mode": snap.strict_mode},
-            )
-            preview = snap.text[:160] + "…" if len(snap.text) > 160 else snap.text
-            await command_ctx.followup.send(
-                f"Persona updated: {preview or '(neutral)'}",
-                ephemeral=True,
-            )
-
-        @persona.command(name="strict", description="Toggle strict-mode (defend the persona no matter what).")
-        async def persona_strict(
-            self,
-            command_ctx: discord.ApplicationContext,
-            enabled: discord.Option(bool, "Strict mode on/off"),  # type: ignore[valid-type]
-        ) -> None:
-            await command_ctx.defer(ephemeral=True)
-            snap = self._ctx.persona.update_active(strict_mode=enabled)
-            await self._ctx.bus.publish(
-                Topics.PERSONA_CHANGED,
-                {"text": snap.text, "strict_mode": snap.strict_mode},
-            )
-            await command_ctx.followup.send(
-                f"Strict mode: **{'on' if snap.strict_mode else 'off'}**",
-                ephemeral=True,
-            )
-
-        @persona.command(name="preset", description="Load a built-in persona preset.")
-        async def persona_preset(
-            self,
-            command_ctx: discord.ApplicationContext,
-            name: discord.Option(  # type: ignore[valid-type]
-                str,
-                "Preset name",
-                choices=[p.name for p in PRESETS] or ["(none available)"],
-            ),
-        ) -> None:
-            await command_ctx.defer(ephemeral=True)
-            preset = next((p for p in PRESETS if p.name == name), None)
-            if preset is None:
-                await command_ctx.followup.send(
-                    f"No preset named {name!r}.", ephemeral=True
-                )
-                return
-            snap = self._ctx.persona.update_active(text=preset.text)
-            await self._ctx.bus.publish(
-                Topics.PERSONA_CHANGED,
-                {"text": snap.text, "strict_mode": snap.strict_mode},
-            )
-            await command_ctx.followup.send(
-                f"Loaded preset **{preset.name}**.", ephemeral=True
             )
 
         # ── Posting toggle ──────────────────────────────────────────────────
@@ -236,16 +161,16 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
         async def status(self, command_ctx: discord.ApplicationContext) -> None:
             await command_ctx.defer(ephemeral=True)
             snap = self._client.snapshot()
-            persona = self._ctx.persona.active
-            persona_preview = persona.text[:160] + "…" if len(persona.text) > 160 else persona.text
+            collab = self._ctx.config.collab
+            goal_preview = collab.goal[:160] + "…" if len(collab.goal) > 160 else collab.goal
             lines = [
                 f"**Connected:** {snap['connected']}",
                 f"**In voice:** {snap['voice_channel_name'] or '—'}",
                 f"**Recording:** {snap['recording']}",
                 f"**Capture source:** {self._ctx.capture_source}",
                 f"**Post results:** {snap['post_results']}",
-                f"**Persona:** {persona_preview or '(neutral)'}"
-                + (" · strict" if persona.strict_mode else ""),
+                f"**Goal:** {goal_preview or '(no goal set)'}",
+                f"**Argue mode:** {collab.argue_mode}",
                 f"**Voice members:** {len(snap['members'])}",
             ]
             await command_ctx.followup.send("\n".join(lines), ephemeral=True)

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .config import Config
 from .event_bus import EventBus
-from .persona.store import PersonaStore
 
 if TYPE_CHECKING:
-    from .analysis.pipeline import AnalysisPipeline
     from .analysis.synthesizer import ConversationSynthesizer
     from .analysis.turn_aggregator import TurnAggregator
     from .capture.vad import VadSegmenter
@@ -35,14 +33,17 @@ CaptureSource = Literal["wasapi", "bot"]
 class Context:
     config: Config
     bus: EventBus
-    persona: PersonaStore
     capture_loopback: WasapiCapture | None = field(default=None, repr=False)
     capture_mic: WasapiCapture | None = field(default=None, repr=False)
     transcriber: FasterWhisperTranscriber | None = field(default=None, repr=False)
     diarizer: PyannoteDiarizer | None = field(default=None, repr=False)
     embedder: SpeakerEmbedder | None = field(default=None, repr=False)
     speaker_registry: SpeakerRegistry | None = field(default=None, repr=False)
-    pipeline: AnalysisPipeline | None = field(default=None, repr=False)
+    # v2 collab brain. Phase 1 will populate this with a CollabPipeline
+    # instance; until then it stays None and the orchestrators short-circuit.
+    # Typed as Any so importing the collab package doesn't become a hard
+    # dependency until that package actually exists.
+    collab_pipeline: Any | None = field(default=None, repr=False)
     turn_aggregator: TurnAggregator | None = field(default=None, repr=False)
     synthesizer: ConversationSynthesizer | None = field(default=None, repr=False)
     vad_loopback: VadSegmenter | None = field(default=None, repr=False)
@@ -70,6 +71,5 @@ class Context:
         return cls(
             config=config,
             bus=EventBus(),
-            persona=PersonaStore.from_config(config.persona),
             capture_source=config.capture.capture_source,
         )

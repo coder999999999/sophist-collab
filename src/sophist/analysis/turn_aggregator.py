@@ -23,13 +23,25 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 import structlog
 
-from ..config import AnalysisConfig
+from ..config import TurnConfig
 from ..event_bus import EventBus, Topics
-from .pipeline import AnalysisPipeline
 from .types import Utterance
+
+
+class _UtteranceHandler(Protocol):
+    """Anything the aggregator can hand a flushed turn-utterance to.
+
+    The v2 collab pipeline implements this. Inline Protocol rather than
+    importing a base class so the aggregator stays decoupled from whichever
+    brain is wired up — and so removing the v1 AnalysisPipeline didn't leave
+    a dangling import.
+    """
+
+    async def handle_utterance(self, utterance: Utterance) -> None: ...
 
 logger = structlog.get_logger(__name__)
 
@@ -44,8 +56,8 @@ class _Turn:
 
 @dataclass
 class TurnAggregator:
-    config: AnalysisConfig
-    pipeline: AnalysisPipeline
+    config: TurnConfig
+    pipeline: _UtteranceHandler
     bus: EventBus | None = None  # for publishing TURN_AGGREGATED to the UI
     # Injectable monotonic clock for tests; default is time.monotonic.
     clock: Callable[[], float] = field(default=time.monotonic)

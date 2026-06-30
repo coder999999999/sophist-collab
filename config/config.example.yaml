@@ -165,85 +165,74 @@ llm:
   # many new lines have accumulated. Saves a lot of compute.
   min_lines_to_trigger: 6
 
-analysis:
-  patterns_file: "config/patterns.yaml"
+collab:
+  # Free-text goal for this session. Tells the brain what you're doing in
+  # this conversation so its summaries, lookups, and suggestions are
+  # actually relevant. Set per-session from the web UI; this is just the
+  # default seed at startup. Example goals:
+  #   "1:1 with my manager — surface my recent work if relevant"
+  #   "customer call with Acme — flag anything I should know"
+  #   "brainstorm with the design team — look up references they mention"
+  goal: ""
 
-  # Only emit hits at or above this confidence.
-  min_confidence: "medium"
+  # Which retrieval backends the brain can consult. v0.1 ships three:
+  #   notes     — your local markdown directory (set notes_path below)
+  #   web       — DuckDuckGo HTML scrape + page fetch
+  #   wikipedia — direct Wikipedia REST API (free, no key)
+  # Default skips web because it hits the internet — opt in explicitly.
+  sources: ["notes", "wikipedia"]
 
-  include_counter_arguments: true
-  include_talking_points: true
+  # Soft-suggestion chattiness.
+  #   off    — lookups only, zero suggestions
+  #   low    — ~1-3 suggestions per 10 minutes
+  #   medium — denser, still grounded in real utterances
+  #   high   — surface anything potentially useful
+  # Default "low" because most calls don't need a co-pilot chiming in.
+  verbosity: "low"
 
-  # Cap on LLM calls per rolling 60-second window. Sophist always attempts
-  # to analyze every utterance; once this budget is hit, extras are skipped
-  # (regex hits still emit). Tune up for sparse calls, down for rapid-fire.
-  max_llm_calls_per_minute: 20
+  # Rolling-summary cadence in seconds. The summarizer re-runs when at
+  # least this much new audio has arrived. Smaller = livelier feel, more
+  # LLM cost. 10 is a good Phase 1 starting point.
+  summary_interval_seconds: 10
 
-  # Hard concurrency cap on in-flight LLM calls. Ollama serializes requests
-  # internally (unless OLLAMA_NUM_PARALLEL is set), so two concurrent calls
-  # at ~14s each = ~28s queue depth — still well under httpx's 60s timeout.
-  # Three or more concurrent calls cross the timeout boundary and produce
-  # client-side timeouts after a few minutes of sustained load. Default 2.
-  # Bump to 3-4 if you've raised OLLAMA_NUM_PARALLEL on the Ollama server.
-  max_concurrent_llm_calls: 2
+  # Hard cap on retrieval calls per rolling 60s. Each lookup is real cost
+  # (model time + maybe a network round-trip). 6/min keeps the inline
+  # card stream scannable.
+  lookup_budget_per_minute: 6
 
-  # Same-speaker cool-down: skip LLM analysis on continuation utterances
-  # from a speaker who was already analyzed within the last N seconds. The
-  # LLM still sees the prior same-speaker lines via its context window, so
-  # nothing is "lost" — we just don't redundantly analyze each fragment of
-  # a long monologue. Speaker changes and high-confidence regex hits always
-  # bypass this cool-down.
-  # Lower = more responsive on long monologues (more analyses).
-  # Higher = less LLM load, sparser callouts during monologues.
-  # Set to 0 to disable. Default 0 because turn aggregation (below)
-  # supersedes this — analysis now runs on complete speaker turns, not
-  # individual fragments, so a per-utterance cool-down is redundant.
-  same_speaker_cooldown_seconds: 0.0
+  # v0.2 argue-mode switcher. Off by default for the quiet-co-pilot
+  # baseline. Flip via the header dropdown in the web UI.
+  #   off              — no argument output (default)
+  #   steelman         — when YOU speak, surface supporting points +
+  #                      anticipated counters
+  #   push_back        — when a lookup contradicts another speaker's
+  #                      claim, surface "you could push back here"
+  #   devils_advocate  — pressure-test strong assertions from anyone,
+  #                      including you. Useful for brainstorming.
+  argue_mode: "off"
+
+  # Path to a markdown directory for the notes lookup source. null
+  # disables the notes source (the brain falls back to web/wikipedia for
+  # any sources still in the list above). Indexed at startup via
+  # bge-small-en embeddings on CUDA.
+  notes_path: null
 
   # --- Turn aggregation ---
-  # Instead of analyzing each VAD chunk in isolation (which leads to
-  # "Just new cloud deployment." being flagged as 'vagueness' because the
-  # LLM didn't see the speaker's next sentence), buffer same-speaker
-  # utterances into a logical "turn" and analyze the combined text.
-  # A turn closes when (a) someone else starts talking, (b) the speaker
-  # is silent longer than turn_silence_seconds, or (c) the hard
-  # turn_max_seconds cap is hit (so a 5-minute monologue still gets
-  # periodic analysis instead of waiting until they finish).
+  # The brain works on speaker TURNS, not VAD fragments — same-speaker
+  # utterances get buffered until silence/speaker-change/duration-cap so
+  # the LLM sees a complete thought rather than half a sentence.
+  turn:
+    # Silence threshold to close an open turn. Lower = more responsive,
+    # higher = better context. 8s covers natural turn-taking.
+    turn_silence_seconds: 8.0
 
-  # Silence threshold to close an open turn. Lower = more responsive
-  # analysis but more fragmentation; higher = better context but slower
-  # analysis arrival. 8s catches natural turn-taking on most conversations.
-  turn_silence_seconds: 8.0
+    # Hard cap on turn duration. A monologue still gets summarized
+    # every N seconds rather than waiting for the speaker to stop.
+    turn_max_seconds: 30.0
 
-  # Hard cap on turn duration. Even if a speaker hasn't paused, a turn
-  # is flushed every N seconds so the analysis stays current.
-  turn_max_seconds: 30.0
-
-  # Skip LLM analysis for turns under this many words. Higher = more
-  # selective (longer/substantive content only), lower = more coverage
-  # but more noise on filler-heavy short turns.
-  turn_min_words: 12
-
-  # Conversation synthesis — a pinned "forest view" card at the top of the
-  # stream that summarizes the recent N lines, says where the configured
-  # persona's side stands (winning / losing / neutral), and suggests a
-  # next move when there's a clear opening. Costs one LLM call every
-  # synthesis_interval_seconds. Set to 0 to disable.
-  synthesis_interval_seconds: 45.0
-  # How many recent utterances each synthesis call sees. Bigger = better
-  # continuity, more tokens. 30 ≈ 2-3 minutes of dialogue.
-  synthesis_context_lines: 30
-
-persona:
-  # Plain text describing the viewpoint Sophist should argue from.
-  # Blank = neutral fallacy-only mode (no counter-arguments).
-  text: ""
-
-  # When true, defend the persona no matter what (debate-practice mode).
-  strict_mode: false
-
-  # Persist user-saved personas across runs.
-  history_path: "config/persona_history.yaml"
+    # Skip the brain entirely for turns under this many words. Higher
+    # = substantive turns only, lower = more coverage but more filler.
+    turn_min_words: 12
 
 discord:
   # When true, Sophist connects to the local Discord client via its RPC IPC

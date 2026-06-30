@@ -197,7 +197,6 @@ class BotCaptureOrchestrator:
         assert self._router is not None
         assert self._sem is not None
         assert ctx.transcriber is not None
-        assert ctx.pipeline is not None
 
         cfg = ctx.config.transcription
         vad = VadSegmenter(
@@ -244,7 +243,6 @@ class BotCaptureOrchestrator:
         ctx = self._ctx
         assert self._sem is not None
         assert ctx.transcriber is not None
-        assert ctx.pipeline is not None
 
         import time
         sample_rate = 16000
@@ -291,7 +289,7 @@ class BotCaptureOrchestrator:
             {
                 "id": str(utterance.id),
                 "speaker_label": utterance.speaker_label,
-                "display_name": utterance.display,
+                "display_name": utterance.display_name,
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
