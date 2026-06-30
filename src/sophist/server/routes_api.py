@@ -55,21 +55,81 @@ class CaptureSourceUpdate(BaseModel):
     source: str  # "wasapi" | "bot"
 
 
+class CollabGoalUpdate(BaseModel):
+    # All fields optional — frontend only sends what it's changing. The
+    # GoalStore preserves the rest. Use `null` to mean "leave alone";
+    # to clear the goal text, pass an empty string.
+    text: str | None = None
+    sources: list[str] | None = None
+    verbosity: str | None = None  # "off" | "low" | "medium" | "high"
+    argue_mode: str | None = None  # "off" | "steelman" | "push_back" | "devils_advocate"
+
+
 def build_api_router(ctx: Context) -> APIRouter:
     router = APIRouter()
 
     @router.get("/state")
     async def state() -> dict:
-        collab = ctx.config.collab
+        collab_cfg = ctx.config.collab
+        current_goal = (
+            ctx.collab_pipeline.goal if ctx.collab_pipeline is not None else None
+        )
+        if current_goal is not None:
+            collab_block = current_goal.to_payload()
+        else:
+            collab_block = {
+                "text": collab_cfg.goal,
+                "sources": list(collab_cfg.sources),
+                "verbosity": collab_cfg.verbosity,
+                "argue_mode": collab_cfg.argue_mode,
+            }
         return {
-            "collab": {
-                "goal": collab.goal,
-                "verbosity": collab.verbosity,
-                "argue_mode": collab.argue_mode,
-                "sources": list(collab.sources),
-            },
+            "collab": collab_block,
             "version": "0.1.0",
         }
+
+    # ── Collab brain (v2) ───────────────────────────────────────────────────
+
+    @router.get("/collab/goal")
+    async def get_collab_goal() -> dict:
+        if ctx.collab_pipeline is None:
+            raise HTTPException(503, "Collab pipeline not initialized")
+        return ctx.collab_pipeline.goal.to_payload()
+
+    @router.put("/collab/goal")
+    async def put_collab_goal(update: CollabGoalUpdate) -> dict:
+        if ctx.collab_pipeline is None:
+            raise HTTPException(503, "Collab pipeline not initialized")
+        # Light validation — accept the literal strings the config allows;
+        # GoalStore relies on these being valid for downstream consumers.
+        if update.verbosity is not None and update.verbosity not in (
+            "off", "low", "medium", "high",
+        ):
+            raise HTTPException(400, f"Invalid verbosity: {update.verbosity}")
+        if update.argue_mode is not None and update.argue_mode not in (
+            "off", "steelman", "push_back", "devils_advocate",
+        ):
+            raise HTTPException(400, f"Invalid argue_mode: {update.argue_mode}")
+        if update.sources is not None:
+            bad = [s for s in update.sources if s not in ("notes", "web", "wikipedia")]
+            if bad:
+                raise HTTPException(400, f"Invalid sources: {bad}")
+        new = await ctx.collab_pipeline.goal_store.update(
+            text=update.text,
+            sources=update.sources,  # type: ignore[arg-type]
+            verbosity=update.verbosity,  # type: ignore[arg-type]
+            argue_mode=update.argue_mode,  # type: ignore[arg-type]
+        )
+        return new.to_payload()
+
+    @router.get("/collab/summary")
+    async def get_collab_summary() -> dict:
+        if ctx.collab_pipeline is None:
+            raise HTTPException(503, "Collab pipeline not initialized")
+        snap = ctx.collab_pipeline.latest_summary
+        if snap is None:
+            return {"summary": None}
+        return {"summary": snap}
 
     @router.post("/speakers/rename")
     async def rename_speaker(req: SpeakerRename) -> dict:

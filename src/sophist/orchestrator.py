@@ -66,7 +66,13 @@ class CaptureOrchestrator:
                 USER_LABEL, ctx.config.capture.mic_display_name
             )
 
-        # Start the conversation synthesizer (periodic 'forest view' card).
+        # Start the collab brain (v2). Subscribes to TRANSCRIPT_UTTERANCE
+        # and emits COLLAB_SUMMARY on its interval.
+        if ctx.collab_pipeline is not None:
+            await ctx.collab_pipeline.start()
+        # Start the v1 synthesizer if any consumer still wires one up. With
+        # Phase 0 in place this is a noop, but the guard stays so future
+        # changes don't silently break the lifecycle.
         if ctx.synthesizer is not None:
             await ctx.synthesizer.start()
 
@@ -112,6 +118,8 @@ class CaptureOrchestrator:
 
     async def stop(self) -> None:
         ctx = self._ctx
+        if ctx.collab_pipeline is not None:
+            await ctx.collab_pipeline.stop()
         if ctx.synthesizer is not None:
             await ctx.synthesizer.stop()
         # Drain any open turns so their analysis fires before we shut down.

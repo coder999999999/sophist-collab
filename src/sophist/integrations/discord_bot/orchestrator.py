@@ -96,7 +96,10 @@ class BotCaptureOrchestrator:
         if ctx.turn_aggregator is not None:
             await ctx.turn_aggregator.stop()
 
-        # Start the conversation synthesizer if configured.
+        # Start the collab brain.
+        if ctx.collab_pipeline is not None:
+            await ctx.collab_pipeline.start()
+        # v1 synthesizer guard — noop in v2 but kept for safety.
         if ctx.synthesizer is not None:
             await ctx.synthesizer.start()
 
@@ -128,6 +131,8 @@ class BotCaptureOrchestrator:
         the bot client manages its lifecycle (recording start/stop)."""
         ctx = self._ctx
         self._running = False
+        if ctx.collab_pipeline is not None:
+            await ctx.collab_pipeline.stop()
         if ctx.synthesizer is not None:
             await ctx.synthesizer.stop()
         if ctx.turn_aggregator is not None:

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sophist</title>
-  <link rel="stylesheet" href="/css/main.css?v=8" />
+  <title>Sophist Collab</title>
+  <link rel="stylesheet" href="/css/main.css?v=collab1" />
 </head>
 <body>
   <header class="topbar">
@@ -12,199 +12,81 @@
       <span class="brand-mark">◈</span>
       <span class="brand-name">Sophist</span>
     </div>
-    <div class="controls">
-      <button id="btn-persona" class="control" title="Edit persona">
-        <span class="icon">⚙</span><span>Persona:</span>
-        <span id="persona-indicator" class="persona-indicator">neutral</span>
+
+    <button id="goal-button" class="goal-pill" title="Edit goal">
+      <span class="goal-icon">⚑</span>
+      <span id="goal-text" class="goal-text">(no goal set)</span>
+    </button>
+
+    <div class="header-controls">
+      <select id="audio-source" class="audio-select" title="Audio source"></select>
+      <button id="start-stop" class="start-btn" type="button">
+        <span class="start-dot"></span>
+        <span id="start-label">Start</span>
       </button>
-      <button id="btn-audio" class="control" title="Audio source">
-        <span class="icon">🎙</span><span id="audio-label">Default</span>
-      </button>
-      <label class="control toggle">
-        <input type="checkbox" id="strict-toggle" />
-        <span>Strict</span>
-      </label>
-      <button id="btn-steelman" class="control" title="Show steelman of the other side">
-        <span class="icon">⚖</span><span>Steelman</span>
-      </button>
-      <label class="control toggle" title="Soft chime when bs_meter flags 'high'">
-        <input type="checkbox" id="chime-toggle" />
-        <span>Chime</span>
-      </label>
-      <button id="btn-discord" class="control discord-pill discord-disabled" hidden title="Discord RPC integration">
-        <span class="icon">💬</span><span id="discord-label">Discord: off</span>
-      </button>
-      <button id="btn-bot" class="control discord-pill discord-disabled" hidden title="Discord bot integration">
-        <span class="icon">🤖</span><span id="bot-label">Bot: off</span>
-      </button>
-      <button id="btn-pause" class="control" title="Start / stop capture">
-        <span class="icon">▶</span><span id="pause-label">Start</span>
-      </button>
-      <div id="rec-indicator" class="rec-indicator rec-off" role="status" aria-live="polite" title="Recording state">
-        <span class="rec-dot"></span>
-        <span id="rec-label">NOT RECORDING</span>
-      </div>
-      <div id="capture-error" class="capture-error" role="alert" aria-live="assertive" hidden>
-        <span class="capture-error-icon">⚠</span>
-        <span id="capture-error-msg" class="capture-error-msg"></span>
-        <button id="capture-error-dismiss" class="capture-error-dismiss" title="Dismiss" aria-label="Dismiss">✕</button>
-      </div>
-      <div class="status" id="status">
-        <span class="status-dot" id="status-dot"></span>
-        <span id="status-text">Connecting…</span>
-      </div>
     </div>
   </header>
 
-  <!-- Synthesis card lives OUTSIDE the stream so its position:sticky doesn't
-       interact with the stream's flex layout (which caused the top of the
-       card to clip behind the topbar on scroll-up). -->
-  <aside id="synthesis-card" class="synthesis-card" hidden>
-    <header class="synthesis-header">
-      <span class="synthesis-label">Conversation snapshot</span>
-      <span class="synthesis-meta">
-        <span id="synthesis-state" class="synthesis-state"></span>
-        <span id="synthesis-time" class="synthesis-time"></span>
-      </span>
-    </header>
-    <p id="synthesis-narrative" class="synthesis-narrative"></p>
-    <div id="synthesis-move" class="synthesis-move" hidden>
-      <span class="synthesis-move-label">Suggested move</span>
-      <span id="synthesis-move-text" class="synthesis-move-text"></span>
-      <button id="synthesis-move-copy" class="synthesis-move-copy" title="Copy">⧉</button>
-    </div>
-  </aside>
+  <main class="conversation">
+    <button id="summary-pill" class="summary-pill" type="button" aria-expanded="false">
+      <span id="summary-pill-stat" class="summary-pill-stat">no summary yet</span>
+      <span id="summary-pill-time" class="summary-pill-time"></span>
+    </button>
 
-  <main id="stream" class="stream">
-    <div class="empty-state">
-      <h1>Waiting for the conversation to start.</h1>
-      <p>Set your persona and pick an audio source. Utterances will appear here as people speak.</p>
-    </div>
+    <section id="summary-expanded" class="summary-expanded" hidden>
+      <p id="summary-now" class="summary-now"></p>
+      <ul id="summary-bullets" class="summary-bullets"></ul>
+    </section>
+
+    <section id="spine" class="spine" aria-label="Conversation">
+      <div class="empty-state">
+        <h1>Listening.</h1>
+        <p>Pick an audio source and click Start. The conversation will stream here.</p>
+      </div>
+    </section>
   </main>
 
-  <!-- Dev console activator (pill, bottom-right) -->
-  <button id="devconsole-pill" class="devconsole-pill" title="Open dev console (Ctrl+`)">⌥ console</button>
-
-  <!-- Dev console panel — slides up from bottom -->
-  <aside id="devconsole" class="devconsole" aria-hidden="true">
-    <header class="devconsole-header">
-      <nav class="devconsole-tabs" role="tablist">
-        <button class="devconsole-tab active" data-tab="pipeline" role="tab">Pipeline</button>
-        <button class="devconsole-tab" data-tab="speakers" role="tab">Speakers</button>
-        <button class="devconsole-tab" data-tab="llm" role="tab">LLM</button>
-        <button class="devconsole-tab" data-tab="logs" role="tab">Logs</button>
-        <button class="devconsole-tab" data-tab="config" role="tab">Config</button>
-      </nav>
-      <div class="devconsole-controls">
-        <a class="devconsole-link" href="/stack.html" target="_blank" rel="noopener" title="What's in the box: stack + live model names">Stack ↗</a>
-        <span class="devconsole-hint">Ctrl+` toggles · Esc closes</span>
-        <button class="devconsole-close" id="devconsole-close" title="Close (Esc)">✕</button>
-      </div>
-    </header>
-    <div class="devconsole-body">
-      <section class="devconsole-pane active" data-pane="pipeline">
-        <p class="devconsole-empty">Pipeline metrics — populated when 5f lands.</p>
-      </section>
-      <section class="devconsole-pane" data-pane="speakers">
-        <p class="devconsole-empty">Speaker registry — populated when 5d lands.</p>
-      </section>
-      <section class="devconsole-pane" data-pane="llm">
-        <p class="devconsole-empty">Recent LLM calls — populated when 5e lands.</p>
-      </section>
-      <section class="devconsole-pane" data-pane="logs">
-        <p class="devconsole-empty">Log stream — populated when 5c lands.</p>
-      </section>
-      <section class="devconsole-pane" data-pane="config">
-        <p class="devconsole-empty">Active config — populated when 5b lands.</p>
-      </section>
-    </div>
-  </aside>
-
-  <!-- Discord bot control modal -->
-  <div id="bot-modal" class="modal" hidden>
-    <div class="modal-content">
-      <header class="modal-header">
-        <h2>Discord Bot</h2>
-        <button class="modal-close" id="bot-close">✕</button>
-      </header>
-      <p class="modal-help">
-        Server-side bot — joins a voice channel and captures per-user audio.
-        Setup: <code>discord_bot.enabled: true</code> + token + guild_id in
-        config.yaml.
-      </p>
-      <section class="bot-section">
-        <header class="bot-section-header">Capture source</header>
-        <div class="bot-radio-row">
-          <label class="bot-radio">
-            <input type="radio" name="capture-source" value="wasapi" />
-            <span>WASAPI loopback (system audio)</span>
-          </label>
-          <label class="bot-radio">
-            <input type="radio" name="capture-source" value="bot" />
-            <span>Discord bot (per-user streams)</span>
-          </label>
-        </div>
-        <p class="bot-help">Stop capture before switching.</p>
-      </section>
-
-      <section class="bot-section">
-        <header class="bot-section-header">Voice channel</header>
-        <div class="bot-row">
-          <span class="bot-state-label">Status:</span>
-          <span id="bot-status-text" class="bot-state-value">—</span>
-        </div>
-        <div class="bot-row">
-          <input id="bot-channel-id" type="text" placeholder="Channel ID (right-click → Copy ID)" />
-          <button id="bot-join" class="btn">Join</button>
-          <button id="bot-leave" class="btn btn-secondary">Leave</button>
-        </div>
-      </section>
-
-      <section class="bot-section">
-        <header class="bot-section-header">Members</header>
-        <ul id="bot-members" class="bot-members"></ul>
-      </section>
-
-      <section class="bot-section">
-        <header class="bot-section-header">Posting</header>
-        <label class="bot-radio">
-          <input type="checkbox" id="bot-post-toggle" />
-          <span>Post analysis results to <span id="bot-post-channel">configured channel</span></span>
-        </label>
-      </section>
-    </div>
+  <div id="capture-error" class="capture-error" role="alert" hidden>
+    <span class="capture-error-icon">⚠</span>
+    <span id="capture-error-msg"></span>
+    <button id="capture-error-dismiss" title="Dismiss" aria-label="Dismiss">✕</button>
   </div>
 
-  <!-- Persona editor modal -->
-  <div id="persona-modal" class="modal" hidden>
+  <!-- Goal editor modal -->
+  <div id="goal-modal" class="modal" hidden>
     <div class="modal-content">
       <header class="modal-header">
-        <h2>Persona</h2>
-        <button class="modal-close" id="persona-close">✕</button>
+        <h2>Goal</h2>
+        <button class="modal-close" id="goal-modal-close" type="button">✕</button>
       </header>
       <p class="modal-help">
-        Plain text describing the viewpoint Sophist should argue from.
-        Blank = neutral fallacy callouts with no side.
+        What you're doing in this conversation. The brain uses this to
+        decide what's worth summarizing, looking up, or quietly suggesting.
       </p>
-      <textarea id="persona-text" rows="8" placeholder="e.g. Argue from a fiscal conservative perspective. Prioritize debt and unintended consequences of regulation."></textarea>
+      <textarea id="goal-edit" rows="5" placeholder="e.g. 1:1 with my manager — surface my recent work if relevant"></textarea>
 
-      <div class="preset-row">
-        <span class="preset-label">Presets:</span>
-        <div id="preset-buttons" class="preset-buttons"></div>
+      <div class="modal-section">
+        <span class="modal-section-label">Suggestion verbosity</span>
+        <div class="modal-radio-row">
+          <label class="modal-radio"><input type="radio" name="verbosity" value="off" /><span>Off (lookups only)</span></label>
+          <label class="modal-radio"><input type="radio" name="verbosity" value="low" /><span>Low</span></label>
+          <label class="modal-radio"><input type="radio" name="verbosity" value="medium" /><span>Medium</span></label>
+          <label class="modal-radio"><input type="radio" name="verbosity" value="high" /><span>High</span></label>
+        </div>
       </div>
 
       <div class="modal-actions">
-        <input id="save-name" type="text" placeholder="Save as… (optional name)" />
-        <button id="persona-save" class="btn btn-primary">Apply</button>
-      </div>
-
-      <div class="saved-row" id="saved-row" hidden>
-        <span class="saved-label">Saved:</span>
-        <div id="saved-buttons" class="saved-buttons"></div>
+        <button id="goal-cancel" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="goal-save" class="btn btn-primary" type="button">Save</button>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=8"></script>
+  <!-- Dev console — hidden by default. Opens via #console=open or Ctrl+`.
+       Phase 1 keeps the v1 markup but doesn't surface the pill; the
+       collab-specific stage metrics rewrite is deferred. -->
+  <button id="devconsole-pill" class="devconsole-pill" title="Open dev console (Ctrl+`)" hidden>⌥ console</button>
+
+  <script type="module" src="/js/app.js?v=collab1"></script>
 </body>
 </html>

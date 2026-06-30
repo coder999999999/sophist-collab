@@ -153,10 +153,13 @@ async def _run(ctx: Context) -> None:
     ctx.metrics.stage("diarize").set_info(model="pyannote-3.1", device="cuda")
     ctx.metrics.stage("llm").set_info(model=cfg.llm.model)
 
-    # TODO(collab Phase 1): instantiate sophist.collab.pipeline.CollabPipeline
-    # here and assign to ctx.collab_pipeline. Until then the orchestrators
-    # short-circuit on `if ctx.collab_pipeline:` so capture+STT+diarize still
-    # run end-to-end but nothing analyzes the utterances.
+    # v2 collab brain. Phase 1: instantiated at startup, started when
+    # capture begins. Subscribes to TRANSCRIPT_UTTERANCE directly; doesn't
+    # require the turn aggregator. Phase 2+ wires retrieval, suggestions,
+    # and argue mode through ctx.collab_pipeline.handle_utterance.
+    from .collab import CollabPipeline
+    ctx.collab_pipeline = CollabPipeline(ctx_config=cfg, bus=ctx.bus)
+    console.print("[green]✓[/green] Collab brain ready (summarizer wired)")
 
     ctx.orchestrator = CaptureOrchestrator(ctx)
 
@@ -254,6 +257,8 @@ async def _run(ctx: Context) -> None:
         # Shut down the metrics publisher cleanly when uvicorn exits.
         if ctx.metrics is not None:
             await ctx.metrics.stop()
+        if ctx.collab_pipeline is not None:
+            await ctx.collab_pipeline.stop()
         if ctx.discord_rpc is not None:
             await ctx.discord_rpc.stop()
         if ctx.discord_bot is not None:
