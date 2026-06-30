@@ -36,6 +36,12 @@ dependencies = [
     # `voice` extra pulls in PyNaCl which provides libsodium for voice
     # decryption. Opus decoding uses py-cord's bundled libopus on Windows.
     "py-cord[voice]>=2.6.0",
+    # Collab retrieval (Phase 2). sentence-transformers loads bge-small-en
+    # on CUDA for the local-notes embeddings index. beautifulsoup4 parses
+    # DuckDuckGo HTML SERPs and extracts main-body text from fetched pages
+    # for the web lookup source.
+    "sentence-transformers>=3.0.0",
+    "beautifulsoup4>=4.12.0",
 ]
 
 [project.optional-dependencies]

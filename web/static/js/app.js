@@ -16,6 +16,7 @@ const state = {
   utteranceCount: 0,
   firstUtteranceTs: null,
   autoScroll: true,
+  lastRow: null,
 };
 
 async function init() {
@@ -194,6 +195,7 @@ function renderUtterance(p) {
 
   row.append(speaker, text, ts);
   spine.appendChild(row);
+  state.lastRow = row;
 
   state.utteranceCount += 1;
   if (state.firstUtteranceTs === null && p.timestamp) {
@@ -296,6 +298,9 @@ function handleEvent(ev) {
     case "collab.summary":
       renderSummary(ev.data || {});
       break;
+    case "collab.lookup":
+      renderLookup(ev.data || {});
+      break;
     case "collab.goal_changed":
       state.goal = ev.data || state.goal;
       renderGoal();
@@ -310,6 +315,114 @@ function handleEvent(ev) {
     default:
       break;
   }
+}
+
+// ── Inline lookup card ────────────────────────────────────────────────────
+
+const SOURCE_LABEL = { notes: "Notes", web: "Web", wikipedia: "Wikipedia" };
+
+function renderLookup(payload) {
+  const anchorId = payload.anchor_utterance_id || "";
+  const anchor = anchorId
+    ? document.querySelector(`.utterance[data-utterance-id="${cssEscape(anchorId)}"]`)
+    : null;
+  // If we can't find the anchor (e.g. utterance scrolled off and was
+  // re-rendered), drop the card under the most recent row.
+  const after = anchor || (state.lastRow && state.lastRow.isConnected ? state.lastRow : null);
+  const card = buildLookupCard(payload);
+  if (after && after.parentNode) {
+    after.parentNode.insertBefore(card, after.nextSibling);
+  } else {
+    $("spine").appendChild(card);
+  }
+  if (state.autoScroll) {
+    requestAnimationFrame(() => card.scrollIntoView({ block: "end", behavior: "smooth" }));
+  }
+}
+
+function buildLookupCard(p) {
+  const card = document.createElement("article");
+  card.className = "lookup-card";
+
+  const head = document.createElement("header");
+  head.className = "lookup-head";
+
+  const tag = document.createElement("span");
+  tag.className = `lookup-tag lookup-tag-${(p.source || "web").toLowerCase()}`;
+  tag.textContent = SOURCE_LABEL[p.source] || p.source || "Lookup";
+  head.appendChild(tag);
+
+  const title = document.createElement("span");
+  title.className = "lookup-title";
+  title.textContent = p.title || p.query || "Result";
+  head.appendChild(title);
+
+  const dismiss = document.createElement("button");
+  dismiss.className = "lookup-dismiss";
+  dismiss.type = "button";
+  dismiss.title = "Dismiss";
+  dismiss.setAttribute("aria-label", "Dismiss");
+  dismiss.textContent = "✕";
+  dismiss.addEventListener("click", () => card.remove());
+  head.appendChild(dismiss);
+
+  const body = document.createElement("p");
+  body.className = "lookup-body";
+  body.textContent = p.body || "";
+
+  const foot = document.createElement("footer");
+  foot.className = "lookup-foot";
+  if (p.trigger_text) {
+    const trig = document.createElement("span");
+    trig.className = "lookup-trigger";
+    trig.textContent = `triggered by: "${p.trigger_text}"`;
+    foot.appendChild(trig);
+  }
+  if (p.url_or_path) {
+    const link = document.createElement("a");
+    link.className = "lookup-link";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.href = looksLikeUrl(p.url_or_path) ? p.url_or_path : "#";
+    link.textContent = sourceLinkLabel(p);
+    if (!looksLikeUrl(p.url_or_path)) {
+      // Local file path — clicking shouldn't navigate; copy instead.
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        navigator.clipboard?.writeText(p.url_or_path).catch(() => {});
+      });
+    }
+    foot.appendChild(link);
+  }
+
+  card.append(head, body, foot);
+  return card;
+}
+
+function looksLikeUrl(s) {
+  return typeof s === "string" && /^https?:\/\//i.test(s);
+}
+
+function sourceLinkLabel(p) {
+  if (p.source === "notes") return `📓 ${shortPath(p.url_or_path)}`;
+  if (p.source === "wikipedia") return "wikipedia ↗";
+  return shortDomain(p.url_or_path) + " ↗";
+}
+
+function shortPath(p) {
+  if (!p) return "(notes)";
+  const parts = String(p).replace(/\\/g, "/").split("/");
+  return parts.slice(-2).join("/");
+}
+
+function shortDomain(u) {
+  try { return new URL(u).hostname.replace(/^www\./, ""); }
+  catch { return "source"; }
+}
+
+function cssEscape(s) {
+  if (window.CSS && CSS.escape) return CSS.escape(s);
+  return String(s).replace(/["\\\n\r\0]/g, "\\$&");
 }
 
 // ── UI wiring ─────────────────────────────────────────────────────────────

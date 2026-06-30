@@ -82,6 +82,7 @@ class Summarizer:
                     continue
                 self._buffer.append(
                     BufferedLine(
+                        id=str(p.get("id", "")),
                         speaker=str(speaker),
                         text=text,
                         ts=str(p.get("timestamp", "")),
