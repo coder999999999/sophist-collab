@@ -79,6 +79,14 @@ class CollabPipeline:
         )
 
     async def stop(self) -> None:
+        """Pause the brain — cancel the summarizer, listener, and lookup
+        tasks — but keep the httpx clients alive so a subsequent start()
+        (which happens on every capture stop/start cycle) can reuse them.
+
+        The alternative was rebuilding the clients on start(), but that
+        loses the aclose()-owned connection pool without a clear win.
+        Process teardown goes through close() instead.
+        """
         await self.summarizer.stop()
         for task in (self._listen_task, self._lookup_task):
             if task is not None and not task.done():
@@ -89,7 +97,13 @@ class CollabPipeline:
                     pass
         self._listen_task = None
         self._lookup_task = None
-        # Close any source-owned HTTP clients.
+        logger.info("collab.pipeline.stopped")
+
+    async def close(self) -> None:
+        """Terminal shutdown — called once from cli.py's uvicorn-exit
+        finally block. Runs stop() then closes every httpx client the
+        brain owns (own client + per-source clients)."""
+        await self.stop()
         for source in self._sources.values():
             close = getattr(source, "aclose", None)
             if close is not None:
@@ -97,8 +111,9 @@ class CollabPipeline:
                     await close()
                 except Exception:
                     logger.warning("collab.pipeline.source_close_failed", source=source.name)
-        await self._http.aclose()
-        logger.info("collab.pipeline.stopped")
+        if not self._http.is_closed:
+            await self._http.aclose()
+        logger.info("collab.pipeline.closed")
 
     async def handle_utterance(self, utterance: Utterance) -> None:
         """TurnAggregator hook. Phase 2 still no-op — the buffer is fed

@@ -258,7 +258,7 @@ async def _run(ctx: Context) -> None:
         if ctx.metrics is not None:
             await ctx.metrics.stop()
         if ctx.collab_pipeline is not None:
-            await ctx.collab_pipeline.stop()
+            await ctx.collab_pipeline.close()
         if ctx.discord_rpc is not None:
             await ctx.discord_rpc.stop()
         if ctx.discord_bot is not None:
