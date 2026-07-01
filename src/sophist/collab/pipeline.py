@@ -23,6 +23,7 @@ import structlog
 from ..analysis.types import Utterance
 from ..config import Config
 from ..event_bus import EventBus, Topics
+from .argue import ArgueGate, evaluate_argue
 from .goal import Goal, GoalStore
 from .llm import BufferedLine, CollabLLM, LookupRequest
 from .retrieval import LookupSource, build_sources
@@ -44,6 +45,12 @@ class CollabPipeline:
     def __init__(self, ctx_config: Config, bus: EventBus) -> None:
         self._bus = bus
         self._http = httpx.AsyncClient()
+        # Mic display name — used to distinguish participant mode (user
+        # speaking via mic) from observer mode (WASAPI-loopback only,
+        # user is silent). In observer mode we skip the suggestion LLM
+        # call entirely — "you could ask / mention" is a category error
+        # when the user isn't in the conversation.
+        self._mic_display_name = ctx_config.capture.mic_display_name
         self.llm = CollabLLM(ctx_config.llm, self._http)
         self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
         self.summarizer = Summarizer(
@@ -56,6 +63,7 @@ class CollabPipeline:
         self._budget = LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute)
         self._dedup = LookupDedup()
         self._suggestion_gate = SuggestionGate()
+        self._argue_gate = ArgueGate()
         # Pipeline-side rolling buffer keyed by utterance id. Used by the
         # lookup loop (the summarizer has its own buffer for its own loop).
         self._buffer: deque[BufferedLine] = deque(maxlen=30)
@@ -188,8 +196,23 @@ class CollabPipeline:
                         await self._run_lookup(req)
 
                 # ── Suggestion (additive layer) ────────────────────────
-                if self._suggestion_gate.should_call(goal.verbosity):
+                # Observer mode: if the user hasn't spoken via mic in the
+                # buffered window, skip the additive layer entirely.
+                # "you could ask/mention" is a category error when the
+                # user is a passive listener (e.g. watching a review).
+                user_in_buffer = any(
+                    line.speaker == self._mic_display_name for line in snapshot
+                )
+                if user_in_buffer and self._suggestion_gate.should_call(goal.verbosity):
                     await self._run_suggestion(snapshot, goal)
+
+                # ── Argue mode (v0.2, opt-in) ──────────────────────────
+                # Same observer-mode gate — steelman needs the user to
+                # have said something to strengthen, push_back is a
+                # response the user would deliver, devil's-advocate
+                # posits the user as the questioner.
+                if user_in_buffer and self._argue_gate.should_call(goal.argue_mode):
+                    await self._run_argue(snapshot, goal)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -237,6 +260,38 @@ class CollabPipeline:
             anchor=req.anchor_utterance_id,
         )
 
+    async def _run_argue(
+        self,
+        snapshot: list[BufferedLine],
+        goal: Goal,
+    ) -> None:
+        """Run the argue pass. Reuses COLLAB_SUGGESTION as the transport
+        with kind = 'argue:<mode>' so the UI can style pointed advice
+        distinctly from soft suggestions without a new event topic."""
+        try:
+            suggestion = await evaluate_argue(
+                llm=self.llm,
+                mode=goal.argue_mode,
+                buffer=snapshot,
+                goal=goal,
+                recent_lookups=list(self._recent_lookups),
+                user_speaker_name=self._mic_display_name,
+            )
+        except Exception:
+            logger.exception("collab.pipeline.argue_eval_failed", mode=goal.argue_mode)
+            return
+        if suggestion is None:
+            return
+        payload = suggestion.to_payload()
+        payload["ts"] = datetime.now(timezone.utc).isoformat()
+        await self._bus.publish(Topics.COLLAB_SUGGESTION, payload)
+        self._argue_gate.record_publish()
+        logger.info(
+            "collab.argue.published",
+            mode=goal.argue_mode,
+            anchor=suggestion.anchor_utterance_id,
+        )
+
     async def _run_suggestion(
         self,
         snapshot: list[BufferedLine],
@@ -248,6 +303,7 @@ class CollabPipeline:
                 buffer=snapshot,
                 goal=goal,
                 recent_lookups=list(self._recent_lookups),
+                user_speaker_name=self._mic_display_name,
             )
         except Exception:
             logger.exception("collab.pipeline.suggestion_eval_failed")

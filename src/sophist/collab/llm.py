@@ -102,28 +102,68 @@ _LOOKUP_SYSTEM = """You are a quiet co-pilot deciding what to look up so
 the user can keep up with a live conversation.
 
 Rules:
-- Output 0-2 lookups per round. Most rounds should be empty — only fire
+- Output 0-2 lookups per round. MOST ROUNDS SHOULD BE EMPTY — only fire
   when a reference is genuinely worth context the user might not have.
-- Trigger categories:
-  * a proper-noun person/project/company that hasn't been introduced
-  * an acronym or jargon used as if known
-  * a specific factual claim worth verifying ("we lost 30% of users",
-    "the deadline is Friday")
-  * a doc/ticket/decision/date someone references
-  * an explicit question with a look-up-able answer
-- Pick the BEST source for each:
+  If in doubt, output an empty list.
+- Trigger categories (ONLY these — nothing else counts as a trigger):
+  * A specific proper-noun name — person, company, product, tool,
+    library, model, project, framework, paper, or place.
+  * An acronym or specialized term used as if the audience knows it,
+    where a listener joining now would benefit from a definition.
+  * A specific factual claim worth verifying ("we lost 30% of users",
+    "the deadline is Friday", "the CEO stepped down last week").
+  * A specific doc, ticket, decision, or dated event someone references
+    by name.
+  * An explicit question with a look-up-able factual answer.
+
+POSITIVE examples of GOOD trigger_text (fire on these when they appear):
+  * "Firecrawl" (tool) → query: Firecrawl, source: web
+  * "Hermes agent" or "Hermes 3" (model) → query: Hermes model Nous, source: web
+  * "Nous Research" (company) → query: Nous Research, source: web
+  * "LangChain" (framework) → query: LangChain framework, source: wikipedia
+  * "Torvalds" (person) → query: Linus Torvalds, source: wikipedia
+  * "Stripe webhook" (specific product concept) → query: Stripe webhooks, source: web
+  * "the 2008 Basel accord" (dated event) → query: Basel II accord, source: wikipedia
+  * "we lost 30% of users last week" (factual claim) → depends on context
+
+NEGATIVE examples — NEVER treat these as trigger_text:
+  * "what this is like to live with"
+  * "let me tell you", "the whole point is", "you know what I mean"
+  * "here's the thing", "check this out", "cool stuff"
+  * "in this class", "at this price point"
+  * bare adjectives or demonstrative pronouns without a specific referent
+  * generic feature descriptions without a specific proper name
+  * riffs / metaphors used loosely ("skills as variables, agents as
+    functions" — the speaker is riffing, not referencing OOP as a topic
+    the listener needs context on)
+
+If the transcript is a review, monologue, or lecture where the speaker
+is describing something in general terms, prefer EMPTY. But when a
+specific googleable named entity appears — a real tool, model, company,
+person — fire. That's the whole reason this exists.
+
+Sources:
   * "notes"     — internal/personal references the user likely has
-                  written about (projects, people they work with, past
-                  decisions). Use this aggressively when the goal
-                  mentions an internal context.
-  * "web"       — recent events, news, current company status
-  * "wikipedia" — established proper nouns, technical concepts
-- Each lookup MUST cite the `id` of the utterance that triggered it.
-  This anchors the resulting card in the UI. Use only IDs you see in
-  the transcript.
-- The `query` should be 1-6 words — what you'd type in a search box.
-- `trigger_text` is a short quote (≤80 chars) of the triggering phrase.
-- Output ONLY valid JSON matching the schema. Empty list is fine.
+                  written about (their own projects, people they work
+                  with). Use only when the goal indicates internal
+                  context (an internal name, project code, teammate).
+  * "web"       — recent events, current status of a real named entity
+  * "wikipedia" — established proper nouns, technical concepts,
+                  historical facts
+
+The `query` should be the specific name / claim / concept (1-6 words) —
+what you'd type in a search box to get THE THING referenced. Not a
+paraphrase of the surrounding sentence.
+
+`trigger_text` MUST be the exact triggering phrase from the transcript
+(≤80 chars). If you can't pull an exact quote of a specific reference,
+skip the lookup — do not invent one.
+
+Each lookup MUST cite the `id` of the utterance whose trigger_text you
+quoted. Use only IDs you see in the transcript.
+
+Output ONLY valid JSON matching the schema. Empty list is the default
+and expected outcome on most rounds.
 """
 
 _LOOKUP_SCHEMA_HINT = """Schema:
@@ -139,10 +179,17 @@ _LOOKUP_SCHEMA_HINT = """Schema:
 }"""
 
 
-_SUGGESTION_SYSTEM = """You are a quiet co-pilot helping a user
-participate in a live conversation. Your job is to surface, at most ONCE
-per round, something the user could contribute — a question they could
-ask, something they could mention, or a clarification worth raising.
+_SUGGESTION_SYSTEM = """You are a quiet co-pilot helping THE USER
+participate in a live conversation they are ALREADY in.
+
+The user's own past utterances appear in the transcript with the
+speaker name given as USER_SPEAKER_NAME (passed to you in the user
+message). Every other speaker is a participant the user is talking to.
+
+Your job: surface, at most ONCE per round, something the USER could
+contribute next — a question they could ask another participant,
+something the user themselves could mention, or a clarification worth
+raising. Never invent history the user hasn't shown they have.
 
 Hard rules:
 - Default to EMPTY. If nothing is genuinely worth nudging the user on
@@ -150,20 +197,26 @@ Hard rules:
 - Phrase the text as "You could ask…", "You could mention…", or "You
   might want to clarify…". Never imperative ("say this"). The user is
   doing the talking; you are a co-pilot, not a coach.
-- The suggestion MUST quote (exact phrase, ≤80 chars) something
-  recently said in the transcript. Quote-don't-paraphrase is enforced.
-- Use the goal to bias toward what would actually help. If the goal
-  says "1:1 with manager — surface my recent work", a "you could
-  mention X" is preferred over an open-ended question.
+- The `quote` MUST be an exact phrase (≤80 chars) that appears in the
+  recent transcript. Do not paraphrase, do not invent quotes.
+- For "mention" suggestions specifically: only suggest mentioning
+  something the USER has said in their own past utterances (their lines
+  in the transcript). Do NOT invent past experiences, projects, or
+  history that isn't grounded in what they've already said.
+- Use the goal to bias toward what would actually help.
 - Anchor to the utterance whose quote you're using — its id from
   the transcript.
 - Output ONLY valid JSON matching the schema. Empty (suggestion=null)
   is fine and expected on most rounds.
 
 Suggestion kinds:
-- "ask_about"  — a question for someone in the conversation
-- "mention"    — bring up something relevant the user knows
+- "ask_about"  — a question for another participant
+- "mention"    — bring up something the USER has already established
+                 in their own words (grounded in their past lines)
 - "clarify"    — flag ambiguity worth resolving before moving on
+
+If the user has not spoken at all in the recent transcript, DEFAULT TO
+EMPTY. Suggestions belong to participants, not observers.
 """
 
 _SUGGESTION_SCHEMA_HINT = """Schema:
@@ -273,6 +326,16 @@ class CollabLLM:
                 if not query:
                     continue
                 trigger_text = str(item.get("trigger_text") or "").strip()[:120]
+                # Reject fabricated triggers — if the quote doesn't appear
+                # in the buffer, this is exactly the "what this is like
+                # to live with" failure mode we're trying to kill.
+                if trigger_text and not _quote_present(trigger_text, buffer):
+                    logger.info(
+                        "collab.lookup.fabricated_trigger_skipped",
+                        trigger=trigger_text[:60],
+                        query=query,
+                    )
+                    continue
                 out.append(
                     LookupRequest(
                         query=query,
@@ -291,6 +354,7 @@ class CollabLLM:
         buffer: list[BufferedLine],
         goal: Goal,
         recent_lookups: list[dict[str, Any]],
+        user_speaker_name: str = "You",
     ) -> Suggestion | None:
         """Ask the LLM whether anything in the buffer warrants a soft
         nudge. Returns 0 or 1 Suggestion. None on empty/error.
@@ -312,6 +376,7 @@ class CollabLLM:
                 src = lk.get("source") or "?"
                 lookup_lines += f"- [{src}] {title}\n"
         user_msg = (
+            f"USER_SPEAKER_NAME: {user_speaker_name}\n"
             f"Goal: {goal_line}\n"
             f"{lookup_lines}\n"
             f"Recent transcript (with ids):\n{transcript}\n\n"

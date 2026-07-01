@@ -19,6 +19,12 @@
     </button>
 
     <div class="header-controls">
+      <select id="argue-mode" class="argue-select" title="Argue mode">
+        <option value="off">Argue: Off</option>
+        <option value="steelman">Steelman me</option>
+        <option value="push_back">Push back on weak claims</option>
+        <option value="devils_advocate">Devil's advocate</option>
+      </select>
       <select id="audio-source" class="audio-select" title="Audio source"></select>
       <button id="start-stop" class="start-btn" type="button">
         <span class="start-dot"></span>
@@ -28,15 +34,16 @@
   </header>
 
   <main class="conversation">
-    <button id="summary-pill" class="summary-pill" type="button" aria-expanded="false">
-      <span id="summary-pill-stat" class="summary-pill-stat">no summary yet</span>
-      <span id="summary-pill-time" class="summary-pill-time"></span>
-    </button>
-
-    <section id="summary-expanded" class="summary-expanded" hidden>
-      <p id="summary-now" class="summary-now"></p>
-      <ul id="summary-bullets" class="summary-bullets"></ul>
-    </section>
+    <div class="summary-sticky">
+      <button id="summary-pill" class="summary-pill" type="button" aria-expanded="false">
+        <span id="summary-pill-stat" class="summary-pill-stat">no summary yet</span>
+        <span id="summary-pill-time" class="summary-pill-time"></span>
+      </button>
+      <section id="summary-expanded" class="summary-expanded" hidden>
+        <p id="summary-now" class="summary-now"></p>
+        <ul id="summary-bullets" class="summary-bullets"></ul>
+      </section>
+    </div>
 
     <section id="spine" class="spine" aria-label="Conversation">
       <div class="empty-state">

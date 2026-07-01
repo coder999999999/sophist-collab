@@ -70,6 +70,18 @@ function renderGoal() {
   document.querySelectorAll('input[name="verbosity"]').forEach((el) => {
     el.checked = el.value === v;
   });
+  const argueSel = $("argue-mode");
+  if (argueSel) argueSel.value = state.goal.argue_mode || "off";
+}
+
+async function saveArgueMode(mode) {
+  try {
+    const updated = await apiSend("PUT", "/collab/goal", { argue_mode: mode });
+    state.goal = updated;
+    renderGoal();
+  } catch (e) {
+    showError(`Could not set argue mode: ${e.message}`);
+  }
 }
 
 async function saveGoal() {
@@ -247,7 +259,10 @@ function renderSummary(payload) {
     list.appendChild(li);
   }
   $("summary-pill-time").textContent = fmtTime(payload.ts);
-  $("summary-pill-stat").textContent = now || "summary updated";
+  // Pill always shows the running stats, never the "now" text — otherwise
+  // the sentence duplicates once the expanded panel is open. The "now"
+  // and the bullets live exclusively in the expanded section.
+  updateSummaryPillStat();
 }
 
 function toggleSummaryExpanded() {
@@ -412,11 +427,17 @@ const SUGGESTION_KIND_LABEL = {
   ask_about: "Ask",
   mention: "Mention",
   clarify: "Clarify",
+  "argue:steelman": "Steelman",
+  "argue:push_back": "Push back",
+  "argue:devils_advocate": "Devil's advocate",
 };
 const SUGGESTION_KIND_ICON = {
   ask_about: "?",
   mention: "→",
   clarify: "…",
+  "argue:steelman": "▲",
+  "argue:push_back": "⇦",
+  "argue:devils_advocate": "⚡",
 };
 
 function renderSuggestion(payload) {
@@ -444,8 +465,13 @@ function renderSuggestion(payload) {
 
 function buildSuggestionPill(p) {
   const kind = (p.kind || "ask_about").toLowerCase();
+  // "argue:<mode>" becomes suggestion-argue--<mode> so the CSS can style
+  // argue variants distinctly from soft suggestions. Colons in class
+  // names are legal but a pain to select, so we split them out.
+  const kindClass = kind.replace(":", "--");
   const pill = document.createElement("article");
-  pill.className = `suggestion-pill suggestion-${kind}`;
+  pill.className = `suggestion-pill suggestion-${kindClass}`;
+  if (kind.startsWith("argue:")) pill.classList.add("suggestion-is-argue");
 
   const icon = document.createElement("span");
   icon.className = "suggestion-icon";
@@ -522,6 +548,8 @@ function wireUI() {
     if (e.key === "Escape" && !$("goal-modal").hidden) closeGoalModal();
   });
   $("start-stop").addEventListener("click", toggleCapture);
+  const argueSel = $("argue-mode");
+  if (argueSel) argueSel.addEventListener("change", (e) => saveArgueMode(e.target.value));
   $("summary-pill").addEventListener("click", toggleSummaryExpanded);
   $("capture-error-dismiss").addEventListener("click", () => {
     $("capture-error").hidden = true;

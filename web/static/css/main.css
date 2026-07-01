@@ -87,7 +87,8 @@ body {
   gap: 10px;
 }
 
-.audio-select {
+.audio-select,
+.argue-select {
   background: var(--bg-soft);
   color: var(--fg);
   border: 1px solid var(--border);
@@ -96,7 +97,9 @@ body {
   font: inherit;
   max-width: 220px;
 }
-.audio-select:focus { outline: 1px solid var(--accent); }
+.audio-select:focus,
+.argue-select:focus { outline: 1px solid var(--accent); }
+.argue-select { max-width: 200px; }
 
 .start-btn {
   display: flex;
@@ -126,64 +129,77 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 16px 24px 80px;
+  padding: 8px 20px 60px;
   gap: 0;
 }
 
-.summary-pill {
+/* Sticky container wraps both the collapsed pill and the expanded panel
+   so they pin as a unit — the earlier version stuck only the pill, so
+   expanding the summary scrolled its details off screen. */
+.summary-sticky {
   align-self: center;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 6px;
+  background: linear-gradient(180deg, var(--bg) 60%, rgba(15,17,21,0));
+  width: 100%;
+  max-width: 980px;
+}
+
+.summary-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 4px 12px;
   background: var(--bg-soft);
   color: var(--fg-dim);
   border: 1px solid var(--border);
   border-radius: 999px;
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
-  position: sticky;
-  top: 8px;
-  z-index: 5;
-  margin-bottom: 12px;
   box-shadow: var(--shadow);
 }
 .summary-pill:hover { border-color: var(--border-strong); color: var(--fg); }
 .summary-pill-time { color: var(--fg-faint); }
 
 .summary-expanded {
-  align-self: center;
-  max-width: 720px;
+  max-width: 820px;
   width: 100%;
-  margin: 4px 0 16px;
-  padding: 14px 18px;
+  margin: 2px 0 0;
+  padding: 8px 12px;
   background: var(--bg-elev);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: 8px;
   box-shadow: var(--shadow);
 }
 .summary-now {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   color: var(--fg);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .summary-bullets {
   margin: 0;
-  padding-left: 20px;
+  padding-left: 16px;
   color: var(--fg-dim);
-  font-size: 13px;
+  font-size: 11px;
+  line-height: 1.35;
 }
-.summary-bullets li { margin: 2px 0; }
+.summary-bullets li { margin: 0; }
 
 /* ── Conversation spine — transcript rows ───────────────────────────────── */
 
 .spine {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 820px;
+  gap: 2px;
+  max-width: 980px;
   width: 100%;
   align-self: center;
 }
@@ -203,12 +219,12 @@ body {
 
 .utterance {
   display: grid;
-  grid-template-columns: 100px 1fr auto;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  font-size: 14px;
-  line-height: 1.55;
+  grid-template-columns: 80px 1fr auto;
+  gap: 10px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .utterance:hover { background: var(--bg-soft); }
 .u-speaker {
@@ -217,29 +233,31 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px;
 }
 .u-text { color: var(--fg); word-wrap: break-word; }
 .u-time {
   color: var(--fg-faint);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 10px;
   white-space: nowrap;
+  align-self: center;
 }
 
 /* ── Inline lookup card ────────────────────────────────────────────────── */
 
 .lookup-card {
-  margin: 2px 0 4px 112px;
-  padding: 10px 14px;
+  margin: 1px 0 3px 98px;
+  padding: 6px 10px;
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: 8px;
-  max-width: 700px;
-  font-size: 13px;
+  border-radius: 6px;
+  max-width: 820px;
+  font-size: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .lookup-head {
   display: flex;
@@ -311,23 +329,45 @@ body {
 /* ── Inline suggestion pill ────────────────────────────────────────────── */
 
 .suggestion-pill {
-  margin: 2px 0 4px 112px;
-  padding: 7px 12px;
+  margin: 1px 0 3px 98px;
+  padding: 4px 10px;
   background: linear-gradient(180deg, rgba(155, 157, 220, 0.08), rgba(155, 157, 220, 0.03));
   border: 1px solid rgba(155, 157, 220, 0.25);
   border-left: 3px solid #b39ddb;
-  border-radius: 8px;
-  max-width: 700px;
-  font-size: 12px;
+  border-radius: 6px;
+  max-width: 820px;
+  font-size: 11px;
   font-style: italic;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   color: var(--fg);
 }
 .suggestion-ask_about { border-left-color: #b39ddb; }
 .suggestion-mention   { border-left-color: var(--live); }
 .suggestion-clarify   { border-left-color: var(--warn); }
+
+/* Argue variants — sharper visual weight than soft suggestions. */
+.suggestion-is-argue {
+  background: linear-gradient(180deg, rgba(227, 100, 100, 0.10), rgba(227, 100, 100, 0.03));
+  border-color: rgba(227, 100, 100, 0.30);
+  font-style: normal;
+}
+.suggestion-argue--steelman        { border-left-color: var(--accent); }
+.suggestion-argue--push_back       { border-left-color: var(--danger); }
+.suggestion-argue--devils_advocate { border-left-color: var(--warn); }
+.suggestion-is-argue .suggestion-icon {
+  background: rgba(227, 100, 100, 0.18);
+  color: var(--danger);
+}
+.suggestion-argue--steelman .suggestion-icon {
+  background: rgba(107, 182, 255, 0.18);
+  color: var(--accent);
+}
+.suggestion-argue--devils_advocate .suggestion-icon {
+  background: rgba(232, 168, 124, 0.18);
+  color: var(--warn);
+}
 
 .suggestion-icon {
   flex-shrink: 0;
