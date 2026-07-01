@@ -396,7 +396,12 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
             f"  copy config\\config.example.yaml config\\config.yaml\n"
             f"and edit it (the Hugging Face token for diarization is the only required field)."
         )
-    with p.open("r") as f:
+    # Force UTF-8. Python's default text mode on Windows uses the ANSI code
+    # page (cp1252), which chokes on the em-dashes, arrows, and ≈ in the
+    # example config. Any editor that writes UTF-8 (VS Code, most others)
+    # produces bytes cp1252 rejects — so an unspecified encoding is a
+    # first-run trap on Windows.
+    with p.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
     cfg = Config(**raw)
     # Back-compat for the pre-mic config field `capture.device_index`. If the
