@@ -80,9 +80,13 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
 
             py-cord runs this from `ApplicationCommand.can_run` for every
             command in the cog, including nested subgroups like
-            `/sophist persona set`. Group-level `checks=` only propagate one
-            parent level, so the cog check is the only hook that covers the
-            whole surface.
+            `/sophist persona set` — each level's `invoke` calls `prepare`,
+            which runs the checks. One cog-level hook is used rather than
+            per-command decorators so a command added later cannot ship
+            without a gate. Anything registered OUTSIDE the cog is not
+            covered: in particular autocomplete callbacks run no checks at
+            all in py-cord, so an `autocomplete=` option added here would
+            need its own guard.
 
             Fails CLOSED. With no allowlist configured every command is
             inert. Discord treats a command group with no
@@ -130,10 +134,25 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
             Without this py-cord logs a traceback and the caller sees
             Discord's generic "application did not respond" — the denial
             message from `cog_check` is the useful signal.
+
+            It must be `discord.CheckFailure` (base: ApplicationCommandError),
+            which is what `ApplicationCommand.prepare` raises — NOT
+            `discord.ext.commands.CheckFailure` (base: CommandError). Despite
+            the identical name the two are unrelated classes, and testing the
+            wrong one silently swallows nothing.
+
+            Errors are logged rather than re-raised: raising inside a py-cord
+            listener routes to `Client.on_error`, which prints a bare
+            traceback to stderr and bypasses structlog.
             """
-            if isinstance(error, commands.CheckFailure):
+            if isinstance(error, discord.CheckFailure):
                 return
-            raise error
+            logger.error(
+                "discord_bot.command_error",
+                command=getattr(command_ctx.command, "qualified_name", "?"),
+                error=str(error),
+                exc_info=error,
+            )
 
         # ── Voice channel control ───────────────────────────────────────────
 

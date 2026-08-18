@@ -39,9 +39,15 @@ class _FakeCommand:
 class _FakeCommandCtx:
     """Stands in for `discord.ApplicationContext`."""
 
-    def __init__(self, author_id: int | None, command: str = "sophist join") -> None:
+    def __init__(
+        self,
+        author_id: int | None,
+        command: str = "sophist join",
+        bot: Any = None,
+    ) -> None:
         self.author = None if author_id is None else SimpleNamespace(id=author_id)
         self.command = _FakeCommand(command)
+        self.bot = bot  # can_run() calls ctx.bot.can_run(ctx) for global checks
         self.replies: list[str] = []
 
     async def respond(self, message: str, ephemeral: bool = False) -> None:
@@ -147,3 +153,92 @@ def test_group_is_hidden_from_ordinary_members_by_default() -> None:
     perms = type(_cog()).sophist.default_member_permissions
     assert perms is not None
     assert perms.manage_guild is True
+
+
+# ── The real py-cord invocation path ─────────────────────────────────────────
+#
+# Everything above calls `cog_check` directly, which proves the predicate is
+# right but NOT that py-cord ever calls it. Those tests would stay green if the
+# method were renamed, if the cog stopped being attached to a subcommand, or if
+# a py-cord upgrade stopped awaiting the coroutine — and each of those silently
+# authorizes every guild member. These go through `can_run`, the same entry
+# point `ApplicationCommand.prepare` uses.
+
+
+@pytest.mark.asyncio
+async def test_pycord_actually_invokes_the_gate_for_every_command() -> None:
+    import discord
+
+    bot = discord.Bot(intents=discord.Intents.none())
+    bot.add_cog(_cog(authorized_user_ids=[4242]))
+    group = next(
+        c for c in bot.pending_application_commands if c.name == "sophist"
+    )
+
+    checked = 0
+    for command in group.walk_commands():
+        # cog must be attached, or can_run skips the check entirely
+        assert command.cog is not None, command.qualified_name
+        name = command.qualified_name
+        assert await command.can_run(_FakeCommandCtx(4242, name, bot)) is True, name
+        assert await command.can_run(_FakeCommandCtx(1337, name, bot)) is False, name
+        checked += 1
+    assert checked >= 9, f"expected the full command surface, walked only {checked}"
+
+
+@pytest.mark.asyncio
+async def test_gate_is_not_voided_by_an_unawaited_coroutine() -> None:
+    """`cog_check` is async while py-cord types it sync. If a future release
+    stopped awaiting it, `if not ret` would see a truthy coroutine object and
+    authorize everyone. Assert a real bool comes back."""
+    import discord
+
+    bot = discord.Bot(intents=discord.Intents.none())
+    bot.add_cog(_cog(authorized_user_ids=[4242]))
+    group = next(
+        c for c in bot.pending_application_commands if c.name == "sophist"
+    )
+    command = next(iter(group.walk_commands()))
+
+    result = await command.can_run(_FakeCommandCtx(1337, "sophist join", bot))
+    assert result is False
+    assert isinstance(result, bool)
+
+
+@pytest.mark.asyncio
+async def test_error_listener_swallows_the_denial_exception() -> None:
+    """`prepare()` raises `discord.CheckFailure` (base ApplicationCommandError),
+    NOT `discord.ext.commands.CheckFailure` (base CommandError). They are
+    unrelated classes, so testing the wrong one swallows nothing and every
+    denial prints a spurious traceback.
+
+    Asserting on the return value would NOT catch that — the listener returns
+    None down both branches. The observable difference is whether it logs.
+    """
+    import discord
+    from structlog.testing import capture_logs
+
+    cog = _cog(authorized_user_ids=[4242])
+    with capture_logs() as logs:
+        await cog.on_application_command_error(
+            _FakeCommandCtx(1337), discord.CheckFailure("denied")
+        )
+    assert not [e for e in logs if e.get("event") == "discord_bot.command_error"], (
+        "a routine authorization denial was logged as a command error"
+    )
+
+
+@pytest.mark.asyncio
+async def test_error_listener_logs_real_errors_instead_of_reraising() -> None:
+    """Re-raising inside a py-cord listener routes to `Client.on_error`, which
+    prints a bare traceback and bypasses structlog."""
+    from structlog.testing import capture_logs
+
+    cog = _cog(authorized_user_ids=[4242])
+    with capture_logs() as logs:
+        await cog.on_application_command_error(
+            _FakeCommandCtx(4242), RuntimeError("boom")
+        )
+    errors = [e for e in logs if e.get("event") == "discord_bot.command_error"]
+    assert len(errors) == 1, "a genuine command error should be logged"
+    assert "boom" in errors[0]["error"]

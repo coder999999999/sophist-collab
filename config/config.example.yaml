@@ -396,6 +396,13 @@ discord_bot:
 server:
   # Localhost only by default. Change to "0.0.0.0" if you want to open the
   # UI from another device on your LAN (your phone, a laptop).
+  #
+  # WARNING: the REST API is unauthenticated and `auth_token` below is not
+  # yet enforced. On 0.0.0.0 anyone on your network can drive Sophist,
+  # including the bot-control endpoints (/api/discord_bot/join|start|stop).
+  # Those are the same capabilities `discord_bot.authorized_user_ids`
+  # gates on the Discord side — the allowlist does NOT cover this surface.
+  # Only bind 0.0.0.0 on a network you trust.
   host: "127.0.0.1"
   port: 8765
 
