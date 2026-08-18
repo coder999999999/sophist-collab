@@ -23,6 +23,21 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 
+def _authorized_ids(ctx: "Context") -> frozenset[int]:
+    """Discord user IDs allowed to drive Sophist.
+
+    `self_user_id` is granted implicitly — it is already "the operator's
+    Discord account" everywhere else in the bot, so requiring it to be
+    repeated in `authorized_user_ids` would be a papercut with no security
+    value. Zero is filtered out because it is the unset sentinel for both
+    fields, not a real snowflake.
+    """
+    cfg = ctx.config.discord_bot
+    return frozenset(
+        uid for uid in [*cfg.authorized_user_ids, cfg.self_user_id] if uid
+    )
+
+
 def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
     """Build the SophistCog class bound to this Context + client.
 
@@ -42,11 +57,83 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
             "sophist",
             "Sophist conversation analyzer",
             guild_ids=guild_ids,
+            # Hides the commands from ordinary members in Discord's own UI.
+            # Defense in depth only — a guild admin can widen this again in
+            # Server Settings -> Integrations, so it is NOT the access
+            # control. `cog_check` below is.
+            default_member_permissions=discord.Permissions(manage_guild=True),
         )
 
         def __init__(self) -> None:
             self._ctx = ctx
             self._client = client
+
+        # -- Authorization ---------------------------------------------------
+
+        # py-cord types `Cog.cog_check` as sync, but invokes it through
+        # `maybe_coroutine` (discord/commands/core.py), so an async check is
+        # supported at runtime. Async keeps the denial reply awaitable here.
+        async def cog_check(  # type: ignore[override]
+            self, command_ctx: discord.ApplicationContext
+        ) -> bool:
+            """Gate every `/sophist *` command on the operator allowlist.
+
+            py-cord runs this from `ApplicationCommand.can_run` for every
+            command in the cog, including nested subgroups like
+            `/sophist persona set`. Group-level `checks=` only propagate one
+            parent level, so the cog check is the only hook that covers the
+            whole surface.
+
+            Fails CLOSED. With no allowlist configured every command is
+            inert. Discord treats a command group with no
+            `default_member_permissions` as usable by @everyone, and these
+            commands can pull the bot into a voice channel and transcribe it
+            through the operator's machine — an open default would let any
+            guild member record a conversation on someone else's hardware.
+            """
+            author = command_ctx.author
+            author_id = getattr(author, "id", None)
+            allowed = _authorized_ids(self._ctx)
+
+            if author_id is not None and author_id in allowed:
+                return True
+
+            logger.warning(
+                "discord_bot.command_denied",
+                command=getattr(command_ctx.command, "qualified_name", "?"),
+                author_id=author_id,
+                allowlist_size=len(allowed),
+            )
+            if not allowed:
+                message = (
+                    "`/sophist` commands are disabled: no operator is "
+                    "configured. Whoever runs Sophist needs to add a Discord "
+                    "user ID to `discord_bot.authorized_user_ids` in "
+                    "config.yaml and restart."
+                )
+            else:
+                message = "You're not authorized to control Sophist."
+            if author_id is not None:
+                message = f"{message}\nYour user ID: `{author_id}`"
+            try:
+                await command_ctx.respond(message, ephemeral=True)
+            except Exception as e:  # interaction already acked / expired
+                logger.debug("discord_bot.denial_reply_failed", error=str(e))
+            return False
+
+        @commands.Cog.listener()
+        async def on_application_command_error(
+            self, command_ctx: discord.ApplicationContext, error: Exception
+        ) -> None:
+            """Swallow the CheckFailure `cog_check` raises.
+
+            Without this py-cord logs a traceback and the caller sees
+            Discord's generic "application did not respond" — the denial
+            message from `cog_check` is the useful signal.
+            """
+            if isinstance(error, commands.CheckFailure):
+                return
+            raise error
 
         # ── Voice channel control ───────────────────────────────────────────
 

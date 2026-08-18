@@ -379,6 +379,20 @@ discord_bot:
   # treat yourself like anyone else in the channel.
   self_user_id: 0
 
+  # Discord user IDs allowed to run `/sophist *` commands. REQUIRED when
+  # enabled=true: the command surface fails CLOSED, so leaving this empty
+  # makes every command inert (the bot replies telling you to set it).
+  #
+  # Discord's default for a slash-command group is @everyone, and these
+  # commands can pull the bot into a voice channel and transcribe it
+  # through YOUR machine. Without an allowlist any member of the guild
+  # could record a conversation on your hardware. `self_user_id` counts
+  # as authorized automatically when set.
+  #
+  # Turn on Developer Mode in Discord (Settings -> Advanced), then
+  # right-click yourself -> Copy User ID.
+  authorized_user_ids: []
+
 server:
   # Localhost only by default. Change to "0.0.0.0" if you want to open the
   # UI from another device on your LAN (your phone, a laptop).

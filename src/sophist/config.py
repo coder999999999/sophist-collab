@@ -349,6 +349,14 @@ class DiscordBotConfig(BaseModel):
     # mic-mode capture. 0 = no override (user shows as their Discord
     # display name like everyone else in the channel).
     self_user_id: int = 0
+    # Discord user IDs allowed to run `/sophist *` slash commands.
+    # REQUIRED when enabled=true — the command surface fails CLOSED, so an
+    # empty list makes every command inert. Discord's default for a command
+    # group is @everyone, and these commands can move the bot into a voice
+    # channel and transcribe it through your machine; an open default would
+    # let any guild member record a conversation on your hardware.
+    # `self_user_id` is granted implicitly when set.
+    authorized_user_ids: list[int] = Field(default_factory=list)
 
     def __repr__(self) -> str:
         # Never let the raw token leak via tracebacks or default reprs.
