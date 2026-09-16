@@ -230,6 +230,15 @@ class CaptureOrchestrator:
         task.add_done_callback(self._pending.discard)
         return task
 
+    def _discord_single_speaker(self, pcm: bytes) -> bool:
+        rpc = self._ctx.discord_rpc
+        if rpc is None or not rpc.is_active():
+            return False
+        import time
+
+        duration_s = len(pcm) / 4 / 16000.0  # float32 mono @ 16 kHz
+        return len(rpc.speakers_during(time.monotonic(), duration_s)) == 1
+
     async def _guarded_process(
         self,
         chunk: VadChunk,
@@ -242,7 +251,9 @@ class CaptureOrchestrator:
                 try:
                     if source == "mic":
                         await self._process_mic_chunk(chunk.pcm)
-                    elif chunk.bypass_diarize:
+                    elif chunk.bypass_diarize or self._discord_single_speaker(chunk.pcm):
+                        # One known Discord speaker covers the whole chunk:
+                        # skip the GPU diarizer + embedder, attribute directly.
                         await self._process_bypass(chunk.pcm)
                     else:
                         await self._process_chunk(chunk.pcm)

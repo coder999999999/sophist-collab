@@ -563,6 +563,24 @@ class RecordingConfig(BaseModel):
     audio: bool = False
 
 
+class PerformanceConfig(BaseModel):
+    """Keep Sophist from getting in the way of whatever else you're doing.
+
+    Speech-to-text, diarization and voice detection run in this process.
+    Their averages are small, but by default torch and ONNX Runtime start a
+    busy-waiting worker thread per CPU core, which shows up as stutter in
+    games, Discord, and IDEs. These defaults trade a little transcription
+    latency for staying out of the way.
+    """
+
+    # Windows process priority. below_normal: your apps always win CPU time.
+    # idle: only runs when the machine is otherwise idle (more lag).
+    priority: Literal["normal", "below_normal", "idle"] = "below_normal"
+    # CPU threads for torch / ONNX Runtime math. Most work is on the GPU;
+    # 4 is plenty. Worker threads never spin-wait.
+    cpu_threads: int = Field(default=4, ge=1, le=64)
+
+
 class LoggingConfig(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["pretty", "json"] = "pretty"
@@ -579,6 +597,7 @@ class Config(BaseModel):
     discord_bot: DiscordBotConfig = DiscordBotConfig()
     server: ServerConfig = ServerConfig()
     recording: RecordingConfig = RecordingConfig()
+    performance: PerformanceConfig = PerformanceConfig()
     logging: LoggingConfig = LoggingConfig()
 
 

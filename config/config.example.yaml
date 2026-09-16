@@ -489,6 +489,18 @@ recording:
   # Reserved for the STT bench (not wired yet). Leave false.
   audio: false
 
+
+performance:
+  # Keep Sophist out of the way of games, Discord, IDEs. Speech models run in
+  # this process; by default their math libraries grab a busy-waiting thread
+  # per CPU core. These limits cost a little transcription latency.
+  #   below_normal - your other apps always get CPU first (default)
+  #   idle         - only when the PC is otherwise idle (more lag)
+  #   normal       - no priority change
+  priority: "below_normal"
+  # CPU threads for torch / ONNX Runtime. Most work is on the GPU.
+  cpu_threads: 4
+
 logging:
   level: "INFO"        # DEBUG, INFO, WARNING, ERROR
   format: "pretty"     # pretty (dev) or json (prod)

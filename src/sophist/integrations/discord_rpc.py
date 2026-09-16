@@ -564,6 +564,19 @@ class DiscordRPCClient:
         # Auto: require both connected AND in a voice channel.
         return self.current_channel_id is not None
 
+    def speakers_during(
+        self, window_end_monotonic: float, window_duration_seconds: float, min_overlap_seconds: float = 0.3
+    ) -> list[str]:
+        """User ids who spoke at least `min_overlap_seconds` inside the window."""
+        window_start = window_end_monotonic - window_duration_seconds
+        overlap: dict[str, float] = {}
+        for start, end, uid in self._speaking_history:
+            actual_end = end if end is not None else window_end_monotonic
+            o = min(actual_end, window_end_monotonic) - max(start, window_start)
+            if o > 0:
+                overlap[uid] = overlap.get(uid, 0.0) + o
+        return [uid for uid, secs in overlap.items() if secs >= min_overlap_seconds]
+
     def speaker_during(
         self,
         window_end_monotonic: float,

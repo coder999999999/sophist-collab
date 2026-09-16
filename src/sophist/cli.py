@@ -80,6 +80,10 @@ def start(config_path: str) -> None:
         console.print(f"[red]✗ Invalid config:[/red] {e}")
         sys.exit(1)
 
+    from .performance import apply_process_limits
+
+    apply_process_limits(cfg.performance)
+
     # Brain provider check BEFORE loading any models: a cloud lane without
     # consent or without a key is a config error, not a runtime surprise.
     from .collab.providers import BrainSettings, build_providers

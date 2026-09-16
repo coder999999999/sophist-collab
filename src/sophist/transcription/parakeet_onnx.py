@@ -284,6 +284,7 @@ class ParakeetOnnxTranscriber(Transcriber):
 
         def _load() -> Any:
             so = ort.SessionOptions()
+            _limit_threads(so)
             # ORT's node-placement chatter ("some nodes were not assigned...")
             # is expected (shape ops live on CPU by design); errors still log.
             so.log_severity_level = 3
@@ -373,3 +374,14 @@ class ParakeetOnnxTranscriber(Transcriber):
         # Dropping the model releases the ONNX sessions and their CUDA arenas.
         self._model = None
         self._provider = None
+
+
+def _limit_threads(so: Any) -> None:
+    """Small ORT thread pools that sleep instead of spin-waiting. Most
+    Parakeet work is on the GPU; the CPU ops are tiny."""
+    from ..performance import cpu_threads
+
+    so.intra_op_num_threads = min(cpu_threads(), 4)
+    so.inter_op_num_threads = 1
+    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    so.add_session_config_entry("session.inter_op.allow_spinning", "0")
