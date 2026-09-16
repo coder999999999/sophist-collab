@@ -1,0 +1,1810 @@
+{
+ "meta": {
+  "title": "Atlas migration: ship Friday or canary?",
+  "description": "Scripted ~4 minute engineering call with Alice, Bob, and you. Replayed at 4x by demo.js.",
+  "speed": 4,
+  "join_at": 150,
+  "duration": 232,
+  "session_started_offset_s": 0
+ },
+ "goal": {
+  "text": "Get a safe plan for the Atlas migration agreed",
+  "mode_override": null,
+  "chattiness": "normal"
+ },
+ "devices": [
+  {
+   "index": 7,
+   "name": "Speakers (Realtek(R) Audio) [Loopback]",
+   "is_loopback": true,
+   "is_default": true,
+   "sample_rate": 48000,
+   "channels": 2
+  },
+  {
+   "index": 11,
+   "name": "Headphones (Arctis Nova 7) [Loopback]",
+   "is_loopback": true,
+   "is_default": false,
+   "sample_rate": 48000,
+   "channels": 2
+  },
+  {
+   "index": 2,
+   "name": "Microphone (Arctis Nova 7)",
+   "is_loopback": false,
+   "is_default": true,
+   "sample_rate": 48000,
+   "channels": 1
+  },
+  {
+   "index": 4,
+   "name": "Microphone (Realtek(R) Audio)",
+   "is_loopback": false,
+   "is_default": false,
+   "sample_rate": 44100,
+   "channels": 2
+  }
+ ],
+ "settings": {
+  "fast": {
+   "provider": "ollama",
+   "model": "qwen2.5:7b-instruct-q4_K_M"
+  },
+  "deep": {
+   "provider": "openrouter",
+   "model": "anthropic/claude-sonnet-5"
+  },
+  "cloud_transcript_consent": true,
+  "providers": [
+   {
+    "id": "ollama",
+    "label": "Local (Ollama)",
+    "cloud": false,
+    "available": true,
+    "reason": null,
+    "models": [
+     "qwen2.5:7b-instruct-q4_K_M",
+     "qwen2.5:14b-instruct-q4_K_M",
+     "qwen2.5:3b-instruct",
+     "llama3.1:8b-instruct-q4_K_M"
+    ]
+   },
+   {
+    "id": "openai",
+    "label": "OpenAI",
+    "cloud": true,
+    "available": false,
+    "reason": "Set the OPENAI_API_KEY environment variable and restart.",
+    "models": [
+     "gpt-5.4-mini",
+     "gpt-5.6-luna"
+    ]
+   },
+   {
+    "id": "openrouter",
+    "label": "OpenRouter",
+    "cloud": true,
+    "available": true,
+    "reason": null,
+    "models": [
+     "anthropic/claude-sonnet-5",
+     "anthropic/claude-haiku-4.5",
+     "google/gemini-3.5-flash-lite",
+     "deepseek/deepseek-v4-flash"
+    ]
+   }
+  ]
+ },
+ "prelude": [
+  {
+   "t": -400,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u01",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "before atlas, quick one on the on-call handoff."
+   }
+  },
+  {
+   "t": -396,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u02",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "pager duty still has me as primary through sunday."
+   }
+  },
+  {
+   "t": -390,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u03",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "i thought we swapped that last week."
+   }
+  },
+  {
+   "t": -385,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u04",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "we did, I'm primary this weekend, the schedule just didn't sync."
+   }
+  },
+  {
+   "t": -380.1,
+   "topic": "brain.call",
+   "data": {
+    "id": "c1",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1240,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": -380,
+   "topic": "collab.play",
+   "data": {
+    "id": "p01",
+    "kind": "remind",
+    "title": "Reminder: the swap was agreed in last Tuesday's sync",
+    "body": "Your notes from the Sep 8 sync: \"swap weekend on-call, Bob -> me, Sep 19-21\".",
+    "quote": "we did, I'm primary this weekend",
+    "anchor_utterance_id": "u04",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\team\\sync-2026-09-08.md",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1240,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": -376,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u05",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "ok, i'll fix it in pagerduty after this."
+   }
+  },
+  {
+   "t": -372.1,
+   "topic": "brain.call",
+   "data": {
+    "id": "c2",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3100,
+    "output_tokens": 320,
+    "ttft_ms": 1016,
+    "total_ms": 4620,
+    "cost_usd": 0.0141,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": -372,
+   "topic": "collab.play",
+   "data": {
+    "id": "p02",
+    "kind": "fact",
+    "title": "PagerDuty overrides don't sync back to the team calendar",
+    "body": "Overrides made in the PagerDuty web UI only show in PagerDuty; the shared calendar reads the base rotation. That is why the swap looked missing.",
+    "quote": "the schedule just didn't sync",
+    "anchor_utterance_id": "u04",
+    "source": "web",
+    "url": "https://support.pagerduty.com/main/docs/schedules",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 4620,
+    "cost_usd": 0.0141
+   }
+  },
+  {
+   "t": -369.1,
+   "topic": "brain.call",
+   "data": {
+    "id": "c3",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1380,
+    "output_tokens": 156,
+    "ttft_ms": null,
+    "total_ms": 1180,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": -369,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Fixing the weekend on-call handoff in PagerDuty",
+    "mode": "meeting",
+    "mode_confidence": 0.61,
+    "mode_source": "auto",
+    "beat_break": false,
+    "catchup": [
+     "Bob: \"pager duty still has me as primary through sunday\"",
+     "You: \"I'm primary this weekend, the schedule just didn't sync\""
+    ],
+    "anchor_utterance_id": "u05",
+    "latency_ms": 1180
+   }
+  }
+ ],
+ "timeline": [
+  {
+   "t": 2,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u1",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "ok let's start, the main thing today is Atlas."
+   }
+  },
+  {
+   "t": 6,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u2",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "we finished the dry run on staging yesterday and the schema flip took about eleven minutes."
+   }
+  },
+  {
+   "t": 9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c4",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1487,
+    "output_tokens": 103,
+    "ttft_ms": null,
+    "total_ms": 1090,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 11,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u3",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "eleven minutes with writes paused?"
+   }
+  },
+  {
+   "t": 14,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u4",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "no, writes stay on, we dual-write through the shadow table the whole time."
+   }
+  },
+  {
+   "t": 16.4,
+   "topic": "brain.call",
+   "data": {
+    "id": "c5",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1570,
+    "output_tokens": 137,
+    "ttft_ms": null,
+    "total_ms": 1210,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 16.5,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Status of the Atlas migration dry run",
+    "mode": "unknown",
+    "mode_confidence": 0.31,
+    "mode_source": "auto",
+    "beat_break": false,
+    "catchup": [
+     "Alice: \"the schema flip took about eleven minutes\""
+    ],
+    "anchor_utterance_id": "u4",
+    "latency_ms": 1210
+   }
+  },
+  {
+   "t": 19,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u5",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "and we tested rollback on staging, it works."
+   }
+  },
+  {
+   "t": 24,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u6",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "how big was the backfill on staging compared to prod?"
+   }
+  },
+  {
+   "t": 25.4,
+   "topic": "brain.call",
+   "data": {
+    "id": "c6",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1466,
+    "output_tokens": 148,
+    "ttft_ms": null,
+    "total_ms": 1330,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 25.5,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Status of the Atlas migration dry run",
+    "mode": "meeting",
+    "mode_confidence": 0.58,
+    "mode_source": "auto",
+    "beat_break": false,
+    "catchup": [
+     "Alice: \"the schema flip took about eleven minutes\"",
+     "Alice: \"we tested rollback on staging, it works\""
+    ],
+    "anchor_utterance_id": "u6",
+    "latency_ms": 1330
+   }
+  },
+  {
+   "t": 28,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u7",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "staging is about forty gigs, prod orders is a bit over two terabytes."
+   }
+  },
+  {
+   "t": 31.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c7",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3240,
+    "output_tokens": 290,
+    "ttft_ms": 1058,
+    "total_ms": 4810,
+    "cost_usd": 0.01407,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 32,
+   "topic": "collab.play",
+   "data": {
+    "id": "p1",
+    "kind": "fact",
+    "title": "Prod orders table was 2.1 TB at the Aug 28 capacity review",
+    "body": "Capacity review (Aug 28): orders is 2.1 TB and growing about 4% a month. The staging snapshot is 42 GB, so the staging backfill covered roughly 2% of prod's size.",
+    "quote": "prod orders is a bit over two terabytes",
+    "anchor_utterance_id": "u7",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\atlas\\capacity-2026-08.md",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 4810,
+    "cost_usd": 0.01407
+   }
+  },
+  {
+   "t": 33,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u8",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "so the eleven minutes tells us basically nothing about prod."
+   }
+  },
+  {
+   "t": 37,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u9",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "that's fifty times the data."
+   }
+  },
+  {
+   "t": 40.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c8",
+    "lane": "deep",
+    "action": "fact_check",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3380,
+    "output_tokens": 340,
+    "ttft_ms": 1151,
+    "total_ms": 5230,
+    "cost_usd": 0.01524,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 41,
+   "topic": "collab.play",
+   "data": {
+    "id": "p2",
+    "kind": "check",
+    "title": "Supported: prod is about 50x staging (2.1 TB vs 42 GB)",
+    "body": "2.1 TB / 42 GB = 51x. Bob's figure holds for the orders table. Other Atlas tables are closer to 10x, so total backfill time will not scale the full 50x.",
+    "quote": "that's fifty times the data",
+    "anchor_utterance_id": "u9",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\atlas\\capacity-2026-08.md",
+    "verdict": "supports",
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 5230,
+    "cost_usd": 0.01524
+   }
+  },
+  {
+   "t": 42,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u10",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "it's not linear though, the backfill is batched and throttled."
+   }
+  },
+  {
+   "t": 45.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c9",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 2710,
+    "output_tokens": 230,
+    "ttft_ms": 862,
+    "total_ms": 3920,
+    "cost_usd": 0.01158,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 46,
+   "topic": "collab.play",
+   "data": {
+    "id": "p3",
+    "kind": "explain",
+    "title": "Throttled backfill: copy rows in capped batches so live traffic keeps priority",
+    "body": "Each batch copies a fixed number of rows, then sleeps if replica lag or p99 latency crosses a limit. Wall time depends on the throttle, not only on table size.",
+    "quote": "the backfill is batched and throttled",
+    "anchor_utterance_id": "u10",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 3920,
+    "cost_usd": 0.01158
+   }
+  },
+  {
+   "t": 50,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u11",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "anyway, the plan is to flip the flag friday and watch error rates for an hour, then widen it monday."
+   }
+  },
+  {
+   "t": 52.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c10",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1576,
+    "output_tokens": 137,
+    "ttft_ms": null,
+    "total_ms": 1270,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 53,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Whether to flip the Atlas flag this Friday",
+    "mode": "meeting",
+    "mode_confidence": 0.66,
+    "mode_source": "auto",
+    "beat_break": true,
+    "catchup": [
+     "Alice: \"flip the flag friday and watch error rates for an hour\""
+    ],
+    "anchor_utterance_id": "u11",
+    "latency_ms": 1270
+   }
+  },
+  {
+   "t": 56,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u12",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "staging traffic isn't realistic though."
+   }
+  },
+  {
+   "t": 59,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u13",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "we saw that with the stripe webhook bug last quarter, i don't want a repeat."
+   }
+  },
+  {
+   "t": 62.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c11",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3150,
+    "output_tokens": 310,
+    "ttft_ms": 1047,
+    "total_ms": 4760,
+    "cost_usd": 0.0141,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 63,
+   "topic": "collab.play",
+   "data": {
+    "id": "p4",
+    "kind": "fact",
+    "title": "Stripe webhook bug is ticket #4421, closed by you last Friday",
+    "body": "Ticket #4421 \"webhook retries dropped under load\". Root cause: the retry path re-signed the payload. The postmortem notes staging carried about 3% of prod volume, which is the gap Bob is pointing at.",
+    "quote": "the stripe webhook bug",
+    "anchor_utterance_id": "u13",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\incidents\\4421-webhook-retries.md",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 4760,
+    "cost_usd": 0.0141
+   }
+  },
+  {
+   "t": 66,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u14",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "I fixed the webhook thing, the retry path was the issue."
+   }
+  },
+  {
+   "t": 69,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u15",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "it's been quiet since, zero dropped retries in two weeks."
+   }
+  },
+  {
+   "t": 71.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c12",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1220,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 72,
+   "topic": "collab.play",
+   "data": {
+    "id": "p5",
+    "kind": "point",
+    "title": "You could mention the retry fix answers the exact failure Bob is worried about",
+    "body": "Bob cited the webhook bug as the reason staging is untrustworthy. Your fix closed that ticket; saying so directly reframes his objection.",
+    "quote": "the retry path was the issue",
+    "anchor_utterance_id": "u14",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1220,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 75,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u16",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "sure, but that was one bug. the point is staging doesn't show us lock contention under real load."
+   }
+  },
+  {
+   "t": 77.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c13",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1558,
+    "output_tokens": 142,
+    "ttft_ms": null,
+    "total_ms": 1410,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 78,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Whether to flip the Atlas flag this Friday",
+    "mode": "debate",
+    "mode_confidence": 0.74,
+    "mode_source": "auto",
+    "beat_break": false,
+    "catchup": [
+     "Alice: \"flip the flag friday and watch error rates for an hour\"",
+     "Bob: \"staging traffic isn't realistic though\"",
+     "You: \"the retry path was the issue\""
+    ],
+    "anchor_utterance_id": "u16",
+    "latency_ms": 1410
+   }
+  },
+  {
+   "t": 80.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c14",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1350,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 81,
+   "topic": "collab.play",
+   "data": {
+    "id": "p6",
+    "kind": "counter",
+    "title": "You could counter: dual-write takes no long locks, only the final swap does",
+    "body": "Alice said writes go through the shadow table the whole time. If that holds, lock contention is limited to the swap itself, which is the one step worth load-testing.",
+    "quote": "staging doesn't show us lock contention under real load",
+    "anchor_utterance_id": "u16",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1350,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 85,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u17",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "the swap itself is a metadata change, it holds the lock for under a second."
+   }
+  },
+  {
+   "t": 89,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u18",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "under a second on staging."
+   }
+  },
+  {
+   "t": 92,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u19",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "friday afternoon is also the worst possible time, half the team is out."
+   }
+  },
+  {
+   "t": 94.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c15",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1180,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 95,
+   "topic": "collab.play",
+   "data": {
+    "id": "p7",
+    "kind": "ask",
+    "title": "You could ask what error budget Bob would accept for a Friday flip",
+    "body": "Bob has named the risk but not a threshold. A number turns the disagreement into a plan.",
+    "quote": "friday afternoon is also the worst possible time",
+    "anchor_utterance_id": "u19",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1180,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 99,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u20",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "what error rate would you actually accept for an hour on friday?"
+   }
+  },
+  {
+   "t": 103,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u21",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "honestly anything over half a percent on checkout and i'd roll back."
+   }
+  },
+  {
+   "t": 105.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c16",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1290,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 106,
+   "topic": "collab.play",
+   "data": {
+    "id": "p8",
+    "kind": "remind",
+    "title": "Alice said rollback was tested on staging; a 0.5% stop rule depends on it",
+    "body": "Earlier: Alice, \"we tested rollback on staging, it works.\" If 0.5% is the trigger, that rollback is the path it would take.",
+    "quote": "we tested rollback on staging, it works",
+    "anchor_utterance_id": "u21",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1290,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 110,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u22",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "that's fair, our baseline on checkout is around point two."
+   }
+  },
+  {
+   "t": 113.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c17",
+    "lane": "deep",
+    "action": "fact_check",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3420,
+    "output_tokens": 360,
+    "ttft_ms": 1234,
+    "total_ms": 5610,
+    "cost_usd": 0.01566,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 114,
+   "topic": "collab.play",
+   "data": {
+    "id": "p9",
+    "kind": "check",
+    "title": "Unclear: checkout baseline is 0.21% most weeks, 0.38% the week of Aug 18",
+    "body": "Your on-call notes list a 30-day checkout error rate of 0.21%, but the week of Aug 18 hit 0.38% during the card-network incident. \"Around point two\" holds for a normal week only.",
+    "quote": "our baseline on checkout is around point two",
+    "anchor_utterance_id": "u22",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\oncall\\checkout-slo.md",
+    "verdict": "unclear",
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 5610,
+    "cost_usd": 0.01566
+   }
+  },
+  {
+   "t": 118,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u23",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "right, so point five is more than double baseline, that's a real signal."
+   }
+  },
+  {
+   "t": 122,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u24",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "ok so what if we do a five percent canary friday instead of the full flip, and keep the flag ready."
+   }
+  },
+  {
+   "t": 124.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c18",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1592,
+    "output_tokens": 122,
+    "ttft_ms": null,
+    "total_ms": 1320,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 125,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Canarying 5% of Atlas traffic on Friday instead of a full flip",
+    "mode": "debate",
+    "mode_confidence": 0.82,
+    "mode_source": "auto",
+    "beat_break": true,
+    "catchup": [
+     "Alice: \"a five percent canary friday instead of the full flip\"",
+     "Bob: \"anything over half a percent on checkout and i'd roll back\""
+    ],
+    "anchor_utterance_id": "u24",
+    "latency_ms": 1320
+   }
+  },
+  {
+   "t": 129,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u25",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "a canary i could live with."
+   }
+  },
+  {
+   "t": 132,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u26",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "but who's watching it saturday morning?"
+   }
+  },
+  {
+   "t": 135.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c19",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 2980,
+    "output_tokens": 280,
+    "ttft_ms": 917,
+    "total_ms": 4170,
+    "cost_usd": 0.01314,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 136,
+   "topic": "collab.play",
+   "data": {
+    "id": "p10",
+    "kind": "fact",
+    "title": "Canary release: expose a small share of traffic first, widen in stages",
+    "body": "A canary routes a small subset of users to the new version and widens it step by step, using error rate and latency as the gate between steps. Rollback is just routing everyone back.",
+    "quote": "a five percent canary friday",
+    "anchor_utterance_id": "u24",
+    "source": "web",
+    "url": "https://martinfowler.com/bliki/CanaryRelease.html",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 4170,
+    "cost_usd": 0.01314
+   }
+  },
+  {
+   "t": 139,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u27",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "I'm on call this weekend anyway, I can watch the canary."
+   }
+  },
+  {
+   "t": 142.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c20",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1380,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 143,
+   "topic": "collab.play",
+   "data": {
+    "id": "p11",
+    "kind": "steelman",
+    "title": "Strongest version of your offer: the canary gets an owner with no extra handoff",
+    "body": "You are already primary on call Sep 19-21, so watching the canary adds no new person to the rotation, and the person watching can also flip the flag.",
+    "quote": "I'm on call this weekend anyway",
+    "anchor_utterance_id": "u27",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1380,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 147,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u28",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "great, and if checkout goes over point five we flip it back automatically."
+   }
+  },
+  {
+   "t": 151,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u29",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "automatically meaning an alert rule, or someone pressing the button?"
+   }
+  },
+  {
+   "t": 155,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u30",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "we'd wire the flag to the alert, same as we did for search."
+   }
+  },
+  {
+   "t": 158.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c21",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1500,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1460,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 159,
+   "topic": "collab.play",
+   "data": {
+    "id": "p12",
+    "kind": "scaffold",
+    "title": "Three things you could say to lock the plan: owner, stop rule, widen date",
+    "body": "1. You watch the canary Saturday; you're already on call.\n2. Stop rule: checkout errors over 0.5% for 5 minutes flips the flag back.\n3. Widen to 100% Monday only if the rule never fired.",
+    "quote": "we'd wire the flag to the alert",
+    "anchor_utterance_id": "u30",
+    "source": "model",
+    "url": null,
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "fast",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "latency_ms": 1460,
+    "cost_usd": 0
+   }
+  },
+  {
+   "t": 165,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u31",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "ok, i'm fine with that if the auto-rollback is tested before friday."
+   }
+  },
+  {
+   "t": 170,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u32",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "let's write it down then."
+   }
+  },
+  {
+   "t": 171.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c22",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1477,
+    "output_tokens": 145,
+    "ttft_ms": null,
+    "total_ms": 1190,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 172,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Action items for the Friday Atlas canary",
+    "mode": "meeting",
+    "mode_confidence": 0.71,
+    "mode_source": "auto",
+    "beat_break": true,
+    "catchup": [
+     "Bob: \"if the auto-rollback is tested before friday\"",
+     "Alice: \"let's write it down then\""
+    ],
+    "anchor_utterance_id": "u32",
+    "latency_ms": 1190
+   }
+  },
+  {
+   "t": 175,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u33",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "i'll wire the flag to the checkout alert by wednesday."
+   }
+  },
+  {
+   "t": 179,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u34",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "I'll test the rollback against a prod snapshot thursday."
+   }
+  },
+  {
+   "t": 182.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c23",
+    "lane": "deep",
+    "action": "lookup",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "input_tokens": 3060,
+    "output_tokens": 270,
+    "ttft_ms": 966,
+    "total_ms": 4390,
+    "cost_usd": 0.01323,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 183,
+   "topic": "collab.play",
+   "data": {
+    "id": "p13",
+    "kind": "fact",
+    "title": "Last prod snapshot restore (July 14) took 3 h 10 min",
+    "body": "Restore log from the July game day: 3 h 10 min to restore orders into the scratch cluster, most of it index rebuilds. A Thursday test needs to start by early afternoon.",
+    "quote": "test the rollback against a prod snapshot thursday",
+    "anchor_utterance_id": "u34",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\atlas\\gameday-2026-07-14.md",
+    "verdict": null,
+    "origin": "auto",
+    "request_id": null,
+    "lane": "deep",
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5",
+    "latency_ms": 4390,
+    "cost_usd": 0.01323
+   }
+  },
+  {
+   "t": 187,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u35",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "a prod snapshot restore took like three hours last time, start early."
+   }
+  },
+  {
+   "t": 191,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u36",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "noted, I'll kick it off first thing."
+   }
+  },
+  {
+   "t": 193,
+   "topic": "brain.call",
+   "data": {
+    "id": "c24",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1609,
+    "output_tokens": 93,
+    "ttft_ms": null,
+    "total_ms": 1150,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 195,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u37",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "and bob, can you write the go/no-go checklist?"
+   }
+  },
+  {
+   "t": 199,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u38",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "yeah, i'll have it in the doc tomorrow."
+   }
+  },
+  {
+   "t": 204,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u39",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "cool. anything else on atlas?"
+   }
+  },
+  {
+   "t": 208,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u40",
+    "speaker_label": "Speaker_B",
+    "display_name": "Bob",
+    "source": "loopback",
+    "is_user": false,
+    "text": "one thing, do we tell support about the canary?"
+   }
+  },
+  {
+   "t": 210,
+   "topic": "brain.call",
+   "data": {
+    "id": "c25",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1605,
+    "output_tokens": 118,
+    "ttft_ms": null,
+    "total_ms": 1240,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 212,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u41",
+    "speaker_label": "Speaker_USER",
+    "display_name": "You",
+    "source": "mic",
+    "is_user": true,
+    "text": "probably worth a heads-up, five percent of checkouts is still a lot of people."
+   }
+  },
+  {
+   "t": 217,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u42",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "agreed, i'll post in the support channel after this."
+   }
+  },
+  {
+   "t": 222,
+   "topic": "transcript.utterance",
+   "data": {
+    "id": "u43",
+    "speaker_label": "Speaker_A",
+    "display_name": "Alice",
+    "source": "loopback",
+    "is_user": false,
+    "text": "ok that's it, thanks both."
+   }
+  },
+  {
+   "t": 224.9,
+   "topic": "brain.call",
+   "data": {
+    "id": "c26",
+    "lane": "fast",
+    "action": "round",
+    "provider": "ollama",
+    "model": "qwen2.5:7b-instruct-q4_K_M",
+    "input_tokens": 1620,
+    "output_tokens": 150,
+    "ttft_ms": null,
+    "total_ms": 1260,
+    "cost_usd": 0,
+    "ok": true,
+    "error": null
+   }
+  },
+  {
+   "t": 225,
+   "topic": "collab.topic",
+   "data": {
+    "topic": "Action items for the Friday Atlas canary",
+    "mode": "meeting",
+    "mode_confidence": 0.76,
+    "mode_source": "auto",
+    "beat_break": false,
+    "catchup": [
+     "Alice: \"i'll wire the flag to the checkout alert by wednesday\"",
+     "You: \"I'll test the rollback against a prod snapshot thursday\"",
+     "Bob: \"i'll have it in the doc tomorrow\"",
+     "Alice: \"i'll post in the support channel after this\""
+    ],
+    "anchor_utterance_id": "u43",
+    "latency_ms": 1260
+   }
+  }
+ ],
+ "actions": {
+  "lookup": {
+   "lane": "deep",
+   "steps": [
+    "Searching notes for \"{snippet}\"…",
+    "Looking up \"{snippet}\" on the web…"
+   ],
+   "byAnchor": {
+    "u24": {
+     "kind": "fact",
+     "title": "Canary vs full flip: canaries catch load-only failures at 5% blast radius",
+     "body": "Industry write-ups (Google SRE workbook, ch. 16) describe canaries as the cheapest way to see production-only behavior like lock contention, with rollback limited to the canary slice.",
+     "source": "web",
+     "url": "https://sre.google/workbook/canarying-releases/",
+     "latency_ms": 4870
+    },
+    "u13": {
+     "kind": "fact",
+     "title": "#4421 postmortem: staging replayed ~3% of prod webhook volume",
+     "body": "The postmortem's contributing factors list \"staging load too low to trigger retry storms\". The fix shipped Sep 5.",
+     "source": "notes",
+     "url": "C:\\Users\\user1\\notes\\incidents\\4421-webhook-retries.md",
+     "latency_ms": 4310
+    },
+    "u30": {
+     "kind": "fact",
+     "title": "Search used a flag wired to a Grafana alert with a 5-minute window",
+     "body": "The search rollout (June) tied flag `search_v2` to the alert `search-5xx-high`: over 1% for 5 minutes set the flag to off. It fired once, in staging.",
+     "source": "notes",
+     "url": "C:\\Users\\user1\\notes\\search\\rollout-2026-06.md",
+     "latency_ms": 4020
+    }
+   },
+   "default": {
+    "kind": "fact",
+    "title": "What your notes say about \"{snippet}\"",
+    "body": "Two mentions in your notes, both in the Atlas design review (Aug 28). Neither adds a number beyond what was said on the call.",
+    "source": "notes",
+    "url": "C:\\Users\\user1\\notes\\atlas\\design-review-2026-08-28.md",
+    "latency_ms": 3980
+   }
+  },
+  "fact_check": {
+   "lane": "deep",
+   "steps": [
+    "Checking \"{snippet}\"…",
+    "Comparing against your notes and the web…"
+   ],
+   "byAnchor": {
+    "u17": {
+     "kind": "check",
+     "verdict": "contradicts",
+     "title": "Contradicted: the staging swap held the lock for 2.4 s, not under a second",
+     "body": "The dry-run log from yesterday records `ALTER TABLE ... RENAME` waiting 2.4 s on a metadata lock behind a long-running report query.",
+     "source": "notes",
+     "url": "C:\\Users\\user1\\notes\\atlas\\dryrun-2026-09-15.log",
+     "latency_ms": 5480
+    },
+    "u2": {
+     "kind": "check",
+     "verdict": "supports",
+     "title": "Supported: dry-run schema flip took 11 min 20 s",
+     "body": "Dry-run log: flip started 16:02:10, finished 16:13:30.",
+     "source": "notes",
+     "url": "C:\\Users\\user1\\notes\\atlas\\dryrun-2026-09-15.log",
+     "latency_ms": 4410
+    },
+    "u22": {
+     "kind": "check",
+     "verdict": "unclear",
+     "title": "Unclear: 0.21% over 30 days, but 0.38% the week of Aug 18",
+     "body": "\"Around point two\" is right for a normal week; incident weeks run higher.",
+     "source": "notes",
+     "url": "C:\\Users\\user1\\notes\\oncall\\checkout-slo.md",
+     "latency_ms": 5020
+    }
+   },
+   "default": {
+    "kind": "check",
+    "verdict": "unclear",
+    "title": "Unclear: nothing in notes or on the web confirms \"{snippet}\"",
+    "body": "No source contradicts it either. It reads as a judgment call rather than a checkable fact.",
+    "source": "web",
+    "url": "https://duckduckgo.com/",
+    "latency_ms": 5210
+   }
+  },
+  "respond": {
+   "lane": "deep",
+   "steps": [
+    "Reading the last few beats…",
+    "Drafting three things you could say…"
+   ],
+   "byAnchor": {
+    "u24": {
+     "kind": "scaffold",
+     "title": "Three things you could say about a 5% canary",
+     "body": "1. A 5% canary answers Bob's \"staging isn't realistic\" with real traffic.\n2. Keep the flag as the rollback path Alice already tested.\n3. Agree the error-rate threshold before Friday so the canary has a stop rule.",
+     "source": "model",
+     "latency_ms": 5130
+    },
+    "u19": {
+     "kind": "scaffold",
+     "title": "Three ways you could answer the Friday-afternoon concern",
+     "body": "1. You could offer Friday morning instead, so the first hour lands while everyone is in.\n2. You could point out you're on call this weekend regardless.\n3. You could ask Bob which day he'd pick, and what would make it safe.",
+     "source": "model",
+     "latency_ms": 4890
+    },
+    "u16": {
+     "kind": "scaffold",
+     "title": "Three things you could say about lock contention",
+     "body": "1. Dual-write avoids long locks; only the swap takes one.\n2. You could propose load-testing just the swap against a prod snapshot.\n3. You could ask Bob what result would convince him.",
+     "source": "model",
+     "latency_ms": 5020
+    }
+   },
+   "default": {
+    "kind": "scaffold",
+    "title": "Three things you could say next",
+    "body": "1. You could restate the open question in one sentence so everyone agrees on it.\n2. You could name the one number that would settle it.\n3. You could suggest who checks that number and by when.",
+    "source": "model",
+    "latency_ms": 4760
+   }
+  },
+  "explain": {
+   "lane": "deep",
+   "steps": [
+    "Explaining \"{snippet}\"…"
+   ],
+   "noText": {
+    "error": "Select a word or phrase in the line first, then tap Explain.",
+    "latency_ms": 300
+   },
+   "byText": {
+    "shadow table": {
+     "kind": "explain",
+     "title": "Shadow table: a copy of the table that receives every write during a migration",
+     "body": "The app writes to both the live table and the shadow table. When the shadow copy has caught up, the two are swapped, so readers never see a half-migrated table.",
+     "source": "model"
+    },
+    "canary": {
+     "kind": "explain",
+     "title": "Canary: release to a small slice of traffic before everyone",
+     "body": "Named after canaries in coal mines. If the slice shows errors, only that slice is affected and it is routed back.",
+     "source": "wikipedia",
+     "url": "https://en.wikipedia.org/wiki/Feature_toggle"
+    },
+    "dual-write": {
+     "kind": "explain",
+     "title": "Dual-write: every write goes to both the old and new storage",
+     "body": "Keeps the new copy current while it is being backfilled, at the cost of extra write latency.",
+     "source": "model"
+    }
+   },
+   "default": {
+    "kind": "explain",
+    "title": "\"{snippet}\", in plain words",
+    "body": "In this conversation it refers to the Atlas migration plan being discussed. Your notes have no separate definition.",
+    "source": "model",
+    "latency_ms": 3610
+   }
+  },
+  "catch_up": {
+   "lane": "deep",
+   "steps": [
+    "Reading the whole call so far…",
+    "Writing the catch-up…"
+   ],
+   "byAfter": [
+    {
+     "after": "u1",
+     "title": "Catch-up: Atlas dry-run status",
+     "body": "Alice: \"we finished the dry run on staging yesterday\"\nAlice: \"we tested rollback on staging, it works\"\nOpen: how prod-sized the backfill test was",
+     "latency_ms": 5900
+    },
+    {
+     "after": "u11",
+     "title": "Catch-up: whether to flip the Atlas flag Friday",
+     "body": "Plan (Alice): \"flip the flag friday and watch error rates for an hour\"\nBob's objection: \"staging traffic isn't realistic though\"\nYou: \"I fixed the webhook thing, the retry path was the issue\"\nOpen: what error rate would count as a rollback",
+     "latency_ms": 6240
+    },
+    {
+     "after": "u24",
+     "title": "Catch-up: the 5% canary proposal",
+     "body": "Alice proposed \"a five percent canary friday instead of the full flip\"\nBob: \"a canary i could live with\" but asked who watches Saturday\nYou offered: \"I can watch the canary\"\nStop rule on the table: over 0.5% checkout errors flips it back",
+     "latency_ms": 6010
+    },
+    {
+     "after": "u32",
+     "title": "Catch-up: action items so far",
+     "body": "Alice: \"i'll wire the flag to the checkout alert by wednesday\"\nYou: \"I'll test the rollback against a prod snapshot thursday\"\nBob: \"i'll have it in the doc tomorrow\" (go/no-go checklist)\nAlice: \"i'll post in the support channel after this\"",
+     "latency_ms": 6480
+    }
+   ]
+  }
+ }
+}
