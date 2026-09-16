@@ -19,14 +19,18 @@ Runs entirely on your machine. No API keys, no cloud LLM.
 
 ## Status
 
-**Pre-alpha — not yet runnable as a collab app.** This repo was forked
-from the original Sophist (a debate fallacy detector) and stripped of
-its v1 brain. The capture/STT/diarization/Discord bot plumbing
-inherited from v1 is intact; the new collab brain (summarizer,
-retrieval, suggestions, UI) has not been built yet.
+**Alpha — runs end to end on a Windows + RTX box.** Capture → STT →
+diarization → rolling summary → inline lookup cards → soft
+suggestions all work against a live Discord call (`uv run sophist
+start`, browser on `localhost:8765`).
 
-See [PRODUCT.md](PRODUCT.md) for the product vision and
-[CLAUDE.md](CLAUDE.md) for the build-order plan.
+The next version, the "sidekick", is specified in
+[docs/sidekick-plan.md](docs/sidekick-plan.md): a faster two-lane
+brain, opt-in cloud models with cost and latency metering, a
+conversation-first UI with tap-to-work, and NVIDIA Parakeet /
+Nemotron / Sortformer in the speech stack. See
+[PRODUCT.md](PRODUCT.md) for the product vision and
+[CLAUDE.md](CLAUDE.md) for agent rules.
 
 ## Relationship to the original Sophist
 
