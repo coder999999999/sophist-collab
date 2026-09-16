@@ -626,7 +626,9 @@ async def _doctor_brain(cfg: Config) -> bool:
 
     for pid in ("openai", "openrouter"):
         preset = getattr(brain.providers, pid)
-        if os.environ.get(preset.api_key_env, "").strip():
+        from ._winenv import getenv_fresh
+
+        if getenv_fresh(preset.api_key_env):
             console.print(f"[green]✓[/green] {pid}: {preset.api_key_env} is set (cloud, opt-in)")
         else:
             console.print(f"[dim]·[/dim] {pid}: {preset.api_key_env} not set (cloud provider unavailable; optional)")

@@ -200,7 +200,9 @@ async def test_openrouter_prefers_reported_cost_and_sends_attribution() -> None:
     assert result.usage.cost_usd == pytest.approx(0.0123)
     assert seen["headers"]["http-referer"]
     assert seen["headers"]["x-title"] == "Sophist Collab"
+    # Claude on OpenRouter: no reasoning setting (it would turn thinking on).
     assert seen["body"]["max_tokens"] == 100
+    assert "reasoning" not in seen["body"]
     assert seen["body"]["usage"] == {"include": True}
 
 
@@ -230,7 +232,7 @@ async def test_missing_key_fails_without_network() -> None:
     provider = OpenAICompatProvider(
         "openai", ProvidersConfig().openai, {}, client=_client(handler), env={}
     )
-    assert provider.availability() == (False, "Set the OPENAI_API_KEY environment variable and restart.")
+    assert provider.availability() == (False, 'Set the OPENAI_API_KEY environment variable (PowerShell: setx OPENAI_API_KEY "<key>").')
     result = await _call(provider)
     assert not result.ok and "OPENAI_API_KEY" in (result.usage.error or "")
 
@@ -300,7 +302,7 @@ async def test_settings_snapshot_shape() -> None:
     assert "qwen2.5:3b-instruct" in by_id["ollama"]["models"]
     assert by_id["openai"]["available"] is True and by_id["openai"]["reason"] is None
     assert by_id["openrouter"]["available"] is False
-    assert by_id["openrouter"]["reason"] == "Set the OPENROUTER_API_KEY environment variable and restart."
+    assert by_id["openrouter"]["reason"] == 'Set the OPENROUTER_API_KEY environment variable (PowerShell: setx OPENROUTER_API_KEY "<key>").'
 
 
 async def test_ledger_records_publishes_and_summarises() -> None:
@@ -331,7 +333,7 @@ async def test_ledger_records_publishes_and_summarises() -> None:
     assert len(snap["recent"]) == 4
 
 
-async def test_openrouter_routes_by_latency_and_falls_back_on_no_endpoints_404() -> None:
+async def test_openrouter_routes_by_latency_and_sheds_params_on_no_endpoints_404() -> None:
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -344,10 +346,29 @@ async def test_openrouter_routes_by_latency_and_falls_back_on_no_endpoints_404()
             )
         return _openai_ok('{"topic": "ok"}', {"prompt_tokens": 10, "completion_tokens": 5})
 
-    result = await _call(_compat("openrouter", handler), "openai/gpt-oss-120b")
+    result = await _call(_compat("openrouter", handler), "vendor/some-model")
     assert result.ok and result.data == {"topic": "ok"}
     assert bodies[0]["provider"] == {"sort": "latency", "require_parameters": True}
-    assert [b["response_format"]["type"] for b in bodies] == ["json_schema", "json_object"]
+    assert "reasoning" in bodies[0] and "temperature" in bodies[0]
+    assert "reasoning" not in bodies[1]  # shed first
+    assert "temperature" not in bodies[2]  # then sampling
+    assert bodies[3]["response_format"]["type"] == "json_object"  # then strict schema
+    assert len(bodies) == 4
+
+
+async def test_claude_5_and_gpt_5_skip_temperature_up_front() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return _openai_ok('{"topic": "x"}', {"prompt_tokens": 1, "completion_tokens": 1})
+
+    provider = _compat("openrouter", handler)
+    await _call(provider, "anthropic/claude-sonnet-5")
+    await _call(provider, "openai/gpt-5.4-mini")
+    await _call(provider, "anthropic/claude-haiku-4.5")
+    assert "temperature" not in seen[0] and "temperature" not in seen[1]
+    assert "temperature" in seen[2]
 
 
 async def test_openai_preset_sends_no_openrouter_routing() -> None:
@@ -359,3 +380,15 @@ async def test_openai_preset_sends_no_openrouter_routing() -> None:
 
     await _call(_compat("openai", handler), "gpt-5.4-mini")
     assert "provider" not in seen["body"]
+
+
+async def test_openrouter_non_claude_gets_low_reasoning_and_headroom() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return _openai_ok('{"topic": "x"}', {"prompt_tokens": 1, "completion_tokens": 1})
+
+    await _call(_compat("openrouter", handler), "google/gemini-3.5-flash")
+    assert seen["body"]["reasoning"] == {"effort": "low", "exclude": True}
+    assert seen["body"]["max_tokens"] == 100 + 1024

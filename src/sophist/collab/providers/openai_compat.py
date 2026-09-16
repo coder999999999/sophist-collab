@@ -43,6 +43,10 @@ class _ModelQuirks:
     json_object: bool = False
     no_temperature: bool = False
     max_completion_tokens: bool = False
+    # OpenRouter: stop asking for low reasoning effort / stop requiring every
+    # parameter, when no host for the model can honour them (HTTP 404).
+    no_reasoning: bool = False
+    loose_routing: bool = False
     seen: set[str] = field(default_factory=set)
 
 
@@ -76,12 +80,15 @@ class OpenAICompatProvider:
         return self.id == "openrouter" or "openrouter.ai" in self._base_url
 
     def _key(self) -> str:
-        env = self._env if self._env is not None else os.environ
-        return env.get(self._preset.api_key_env, "").strip()
+        if self._env is not None:  # tests inject an explicit env
+            return self._env.get(self._preset.api_key_env, "").strip()
+        from ..._winenv import getenv_fresh
+
+        return getenv_fresh(self._preset.api_key_env)
 
     def availability(self) -> tuple[bool, str | None]:
         if not self._key():
-            return False, f"Set the {self._preset.api_key_env} environment variable and restart."
+            return False, f"Set the {self._preset.api_key_env} environment variable (PowerShell: setx {self._preset.api_key_env} \"<key>\")."
         return True, None
 
     async def list_models(self) -> list[str]:
@@ -126,8 +133,16 @@ class OpenAICompatProvider:
             ],
             "response_format": response_format,
         }
-        if not q.no_temperature:
+        if not q.no_temperature and not _rejects_sampling(model):
             body["temperature"] = temperature
+        # Not for Claude: on OpenRouter any reasoning setting turns thinking ON
+        # for Haiku 4.5 (measured 2.3 s -> 11.9 s), and Claude 5 adapts itself.
+        if self.is_openrouter and not q.no_reasoning and not model.lower().startswith("anthropic/"):
+            # Reasoning models (Gemini 3.x, gpt-oss, GPT-5) spend output tokens
+            # thinking before they answer. Keep it short, and leave headroom so
+            # the JSON isn't cut off. Billing is for tokens used, not the cap.
+            body["reasoning"] = {"effort": "low", "exclude": True}
+            max_tokens = max_tokens + _REASONING_HEADROOM_TOKENS
         if q.max_completion_tokens:
             body["max_completion_tokens"] = max_tokens
         else:
@@ -135,7 +150,7 @@ class OpenAICompatProvider:
         if self.is_openrouter:
             body["usage"] = {"include": True}
             # Route to the fastest host that actually honours response_format.
-            body["provider"] = {"sort": self._route, "require_parameters": True}
+            body["provider"] = {"sort": self._route, "require_parameters": not q.loose_routing}
         return body
 
     async def complete_json(
@@ -227,8 +242,17 @@ class OpenAICompatProvider:
         """Apply one downgrade for a 400 we know how to work around.
         Returns False when there's nothing (new) to try."""
         low = detail.lower()
+        if "requested parameters" in low:
+            # OpenRouter 404: no host supports the whole parameter set. Shed
+            # optional parameters one at a time, most expendable first.
+            for attr in ("no_reasoning", "no_temperature", "json_object", "loose_routing"):
+                if not getattr(q, attr):
+                    setattr(q, attr, True)
+                    logger.info("brain.openai_compat.relax", provider=self.id, model=model, step=attr)
+                    return True
+            return False
         if not q.json_object and any(
-            k in low for k in ("response_format", "json_schema", "structured output", "strict", "requested parameters")
+            k in low for k in ("response_format", "json_schema", "structured output", "strict")
         ):
             q.json_object = True
             logger.info("brain.openai_compat.fallback_json_object", provider=self.id, model=model)
@@ -310,3 +334,18 @@ def _error_detail(r: httpx.Response) -> str:
     except ValueError:
         pass
     return short_error(r.text or r.reason_phrase)
+
+
+_REASONING_HEADROOM_TOKENS = 1024
+
+# Models that reject temperature/top_p outright (Claude 4.7+ / 5 family,
+# OpenAI reasoning models). Skipping it up front saves a failed round trip.
+_NO_SAMPLING_MARKERS = (
+    "claude-opus-4.7", "claude-opus-4.8", "claude-opus-5", "claude-sonnet-5", "claude-fable",
+    "gpt-5", "/o3", "/o4", "o3-", "o4-",
+)
+
+
+def _rejects_sampling(model: str) -> bool:
+    m = model.lower()
+    return any(marker in m for marker in _NO_SAMPLING_MARKERS)
