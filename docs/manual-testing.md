@@ -4,6 +4,34 @@ Audio capture, transcription, diarization, and the live web UI need real
 hardware and aren't covered by CI. Run these by hand before tagging a release
 or after touching the capture / orchestrator / speaker-registry code.
 
+## Speech-to-text backend (Parakeet / faster-whisper)
+
+1. `uv sync`, then `uv run python -c "import onnxruntime as o; print(o.__version__, o.get_available_providers())"`.
+   Expect `1.24.x` and `CUDAExecutionProvider` in the list. If you see a
+   1.26+ version or no CUDA provider, the CPU-only `onnxruntime` wheel is
+   shadowing `onnxruntime-gpu`: `uv sync --reinstall-package onnxruntime-gpu`.
+2. `sophist doctor` with `transcription.backend: parakeet`: a green line
+   `transcription backend: parakeet (...) on CUDAExecutionProvider (...) — NVIDIA GeForce RTX 4090`,
+   plus whether the weights are cached. With `backend: faster_whisper`:
+   `... on CUDA (CTranslate2 ...) — <GPU name>`.
+3. `sophist start` (parakeet). The console prints
+   `Transcriber loaded (parakeet: nemo-parakeet-tdt-0.6b-v2, CUDAExecutionProvider on NVIDIA GeForce RTX 4090)`.
+   First run downloads ~2.5 GB; later starts load in ~5 s. The log must NOT
+   contain `Failed to create CUDAExecutionProvider` / `cudnn64_9.dll ... missing`;
+   if it did, startup should have stopped with a RuntimeError naming the fix
+   (there is no CPU fallback).
+4. Play a podcast / call through the speakers. Utterances arrive with
+   punctuation and capitalization; the dev console "transcribe" stage shows
+   backend/model/provider/device, and p50 latency well under 200 ms per chunk.
+5. Numbers, money and versions come through as digits ("$4.2 million",
+   "version 1.30", "3:30"), not split at the decimal point.
+6. Switch to `backend: faster_whisper`, restart, repeat step 4: same behavior
+   as before this backend existed (whisper output, whisper latency).
+7. Re-benchmark after changing models or onnxruntime:
+   `uv run python scripts/stt_eval/build_eval_set.py` then
+   `uv run python scripts/stt_eval/bench_stt.py`; update `docs/stt-eval.md`.
+   Close other GPU-heavy apps first; timings are sensitive to contention.
+
 ## Mic + loopback parallel capture
 
 1. `sophist list-devices` — confirm two tables render (loopback + input).

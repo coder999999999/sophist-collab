@@ -191,3 +191,4 @@ $RECYCLE.BIN/
 .claude/settings.local.json
 
 sessions/
+scripts/stt_eval/out/

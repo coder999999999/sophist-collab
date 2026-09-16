@@ -16,7 +16,7 @@ from rich.table import Table
 
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
-from .config import load_config
+from .config import TranscriptionConfig, load_config
 from .context import Context
 from .diarization.embedder import SpeakerEmbedder
 from .diarization.pyannote import PyannoteDiarizer
@@ -26,7 +26,7 @@ from .server import create_app
 from .server.llm_log import LLMCallLog
 from .server.log_buffer import LogRingBuffer, build_log_processor
 from .server.metrics import MetricsCollector
-from .transcription.faster_whisper import FasterWhisperTranscriber
+from .transcription import build_transcriber
 
 console = Console()
 logger = structlog.get_logger(__name__)
@@ -103,9 +103,13 @@ async def _run(ctx: Context) -> None:
     ctx.capture_loopback = WasapiCapture(sample_rate=cfg.capture.sample_rate, kind="loopback")
     ctx.capture_mic = WasapiCapture(sample_rate=cfg.capture.sample_rate, kind="input")
 
-    ctx.transcriber = FasterWhisperTranscriber(cfg.transcription)
+    ctx.transcriber = build_transcriber(cfg.transcription)
     await ctx.transcriber.load()
-    console.print("[green]✓[/green] Transcriber loaded (faster-whisper)")
+    stt = ctx.transcriber.info()
+    console.print(
+        f"[green]✓[/green] Transcriber loaded ({stt['backend']}: {stt.get('model', '?')}, "
+        f"{stt.get('provider', '?')} on {stt.get('device', '?')})"
+    )
 
     ctx.diarizer = PyannoteDiarizer(cfg.diarization)
     await ctx.diarizer.load()
@@ -149,7 +153,7 @@ async def _run(ctx: Context) -> None:
     # pipeline.stage_metrics events at 2Hz.
     ctx.metrics = MetricsCollector(ctx.bus)
     # Static stage info — model names, devices, etc.
-    ctx.metrics.stage("transcribe").set_info(model=cfg.transcription.model, device="cuda")
+    ctx.metrics.stage("transcribe").set_info(**ctx.transcriber.info())
     ctx.metrics.stage("diarize").set_info(model="pyannote-3.1", device="cuda")
     ctx.metrics.stage("llm").set_info(model=cfg.llm.model)
 
@@ -328,6 +332,9 @@ async def _doctor(config_path: str) -> None:
             console.print(f"[red]✗[/red] ollama not reachable at {cfg.llm.endpoint}. Is it running?")
             ok = False
 
+    if not _doctor_transcription(cfg.transcription):
+        ok = False
+
     if not cfg.diarization.hf_token or cfg.diarization.hf_token == "YOUR_HUGGINGFACE_TOKEN":
         console.print(
             "[yellow]![/yellow] diarization.hf_token not set. "
@@ -341,6 +348,56 @@ async def _doctor(config_path: str) -> None:
         console.print("\n[green]All checks passed. Ready to start.[/green]")
     else:
         console.print("\n[yellow]Fix the issues above before running 'sophist start'.[/yellow]")
+
+
+def _doctor_transcription(tcfg: TranscriptionConfig) -> bool:
+    """Report the STT backend, the execution provider it will really get, and
+    the GPU. Cheap: no full model load (Parakeet is probed with a 1 MB ONNX
+    session, faster-whisper with CTranslate2's CUDA device count)."""
+    if tcfg.backend == "parakeet":
+        from .transcription.parakeet_onnx import parakeet_cache_status, probe_cuda_provider
+
+        label = f"parakeet ({tcfg.parakeet_model}, {tcfg.parakeet_quantization})"
+        probe = probe_cuda_provider()
+        if not probe.ok:
+            console.print(f"[red]✗[/red] transcription backend: {label}: CUDA provider unavailable")
+            console.print(f"  {probe.detail or 'providers: ' + ', '.join(probe.providers)}")
+            console.print(
+                "  Fix: run `uv sync` (installs onnxruntime-gpu 1.24.x for CUDA 12 / cuDNN 9 "
+                "and removes CPU-only onnxruntime), or set transcription.backend: faster_whisper"
+            )
+            return False
+        console.print(
+            f"[green]✓[/green] transcription backend: {label} on {probe.providers[0]} "
+            f"(onnxruntime-gpu {probe.onnxruntime_version}) — {probe.device_name}"
+        )
+        cached, where = parakeet_cache_status(tcfg.parakeet_model, tcfg.parakeet_quantization)
+        if cached:
+            console.print(f"[green]✓[/green] Parakeet weights cached: {where}")
+        else:
+            console.print(
+                f"[yellow]![/yellow] Parakeet weights not downloaded yet ({where}). "
+                "The first `sophist start` downloads them from Hugging Face "
+                "(~2.5 GB fp32, ~0.7 GB int8)."
+            )
+        return True
+
+    label = f"faster_whisper ({tcfg.model}, {tcfg.compute_type})"
+    try:
+        import ctranslate2  # type: ignore[import-untyped]
+        import torch
+    except ImportError as e:
+        console.print(f"[red]✗[/red] transcription backend: {label}: {e}. Run: uv sync")
+        return False
+    if ctranslate2.get_cuda_device_count() < 1 or not torch.cuda.is_available():
+        console.print(f"[red]✗[/red] transcription backend: {label}: CTranslate2 sees no CUDA device")
+        console.print("  Fix: update the NVIDIA driver, then run `uv sync`.")
+        return False
+    console.print(
+        f"[green]✓[/green] transcription backend: {label} on CUDA "
+        f"(CTranslate2 {ctranslate2.__version__}) — {torch.cuda.get_device_name(0)}"
+    )
+    return True
 
 
 @main.command("list-devices")

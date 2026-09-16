@@ -35,16 +35,46 @@ capture:
   capture_source: "wasapi"
 
 transcription:
+  # Speech-to-text engine. Both run on the GPU only (no CPU fallback).
+  #   parakeet       - NVIDIA Parakeet TDT 0.6B, run through onnx-asr on
+  #                    onnxruntime-gpu. No NeMo toolkit. Same accuracy as
+  #                    whisper large-v3 on our eval set and ~5x faster per
+  #                    chunk (docs/stt-eval.md), punctuation built in.
+  #                    Weights (~2.5 GB) download from Hugging Face on first
+  #                    start.
+  #   faster_whisper - OpenAI Whisper via CTranslate2. The previous default;
+  #                    switch back here if Parakeet misbehaves on your audio.
+  # `sophist doctor` shows which backend, execution provider and GPU are used.
+  backend: "parakeet"
+
+  # --- parakeet backend -----------------------------------------------------
+  # onnx-asr model name (or a Hugging Face repo id with an onnx-asr export).
+  #   nemo-parakeet-tdt-0.6b-v2 - English-only. Default: Sophist is English-only
+  #                               and v2 scored the lower English WER.
+  #   nemo-parakeet-tdt-0.6b-v3 - multilingual (25 European languages); a bit
+  #                               worse on English in docs/stt-eval.md.
+  parakeet_model: "nemo-parakeet-tdt-0.6b-v2"
+
+  # fp32 runs entirely on the GPU. int8 is a smaller download but ONNX
+  # Runtime has no CUDA kernels for its quantized ops, so they run on the
+  # CPU and each chunk takes ~10-20x longer. Leave this on fp32.
+  parakeet_quantization: "fp32"
+
+  # --- faster_whisper backend -----------------------------------------------
   # faster-whisper model. large-v3 is the right pick on a 24GB GPU; it
   # gives the best accuracy at ~3GB VRAM and ~10x realtime.
   # Smaller options: distil-large-v3, medium, small, base, tiny
   model: "large-v3"
 
   # English-only mode. Faster + skips spurious foreign-language transcription.
+  # (Whisper only. Parakeet has no language switch; the default v2 model
+  # is English-only by construction.)
   english_only: true
 
   # float16 for CUDA. int8_float16 for slightly faster, slightly less accurate.
   compute_type: "float16"
+
+  # --- both backends ----------------------------------------------------------
 
   # Seconds of silence to consider an utterance complete.
   vad_silence_seconds: 0.8
