@@ -26,6 +26,14 @@ Timestamps are ISO-8601 UTC strings. IDs are opaque strings.
 ```
 `is_user` is true for the mic stream and for the bot's `self_user_id`.
 
+### `transcript.partial` (added in wave 2, WP7)
+Live, provisional text while someone is still talking. Replaced by the final
+`transcript.utterance`; never quoted by plays.
+```json
+{"stream":"loopback|mic|bot","text":"so what if we do a five percent can","is_user":false,"ts":"…"}
+```
+An empty `text` means the partial for that stream ended (clear the live line).
+
 ### `collab.topic`
 Published by the fast lane every round that produced output.
 ```json
