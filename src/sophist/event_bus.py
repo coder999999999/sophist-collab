@@ -144,3 +144,8 @@ class Topics:
     COLLAB_LOOKUP = "collab.lookup"
     COLLAB_SUGGESTION = "collab.suggestion"
     COLLAB_GOAL_CHANGED = "collab.goal_changed"
+    # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
+    # LLM call with tokens / latency / dollars.
+    BRAIN_CALL = "brain.call"
+    # Same payload as GET /api/brain/settings, after a runtime change.
+    BRAIN_SETTINGS_CHANGED = "brain.settings_changed"

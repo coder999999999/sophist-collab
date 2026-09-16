@@ -12,15 +12,16 @@ gets another shot.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import structlog
 
-from ..config import LLMConfig
 from .goal import Goal
+
+if TYPE_CHECKING:
+    from .ledger import BrainLedger
+    from .providers import BrainSettings
 
 logger = structlog.get_logger(__name__)
 
@@ -231,9 +232,9 @@ _SUGGESTION_SCHEMA_HINT = """Schema:
 
 
 class CollabLLM:
-    def __init__(self, config: LLMConfig, client: httpx.AsyncClient) -> None:
-        self._config = config
-        self._client = client
+    def __init__(self, settings: BrainSettings, ledger: BrainLedger) -> None:
+        self._settings = settings
+        self._ledger = ledger
 
     async def summarize(
         self,
@@ -430,45 +431,20 @@ class CollabLLM:
             return None
 
     async def _chat_json(self, *, system: str, user: str) -> dict[str, Any] | None:
-        """Call /api/chat with format=json. Returns the parsed dict or None."""
-        cfg = self._config
-        body = {
-            "model": cfg.model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            "stream": False,
-            "format": "json",
-            "options": {
-                "temperature": cfg.temperature,
-                "num_ctx": cfg.num_ctx,
-                "num_predict": cfg.max_tokens,
-            },
-        }
-        try:
-            response = await self._client.post(
-                f"{cfg.endpoint}/api/chat",
-                json=body,
-                timeout=60.0,
-            )
-            response.raise_for_status()
-        except httpx.HTTPError:
-            logger.exception("collab.llm.http_failed", endpoint=cfg.endpoint)
-            return None
-        payload = response.json()
-        content = payload.get("message", {}).get("content", "")
-        if not content:
-            logger.warning("collab.llm.empty_response", payload=payload)
-            return None
-        try:
-            return json.loads(content)
-        except json.JSONDecodeError:
-            logger.warning(
-                "collab.llm.bad_json",
-                preview=content[:300],
-            )
-            return None
+        """One JSON call on the deep lane's provider, metered by the ledger."""
+        provider, sel = self._settings.resolve("deep")
+        lane_cfg = self._settings.lane_config("deep")
+        result = await provider.complete_json(
+            model=sel.model,
+            system=system,
+            user=user,
+            schema={"type": "object"},
+            schema_name="collab",
+            max_tokens=lane_cfg.max_tokens,
+            temperature=lane_cfg.temperature,
+        )
+        await self._ledger.record(lane="deep", action="round", result=result, system=system, user=user)
+        return result.data
 
 
 def _quote_present(quote: str, buffer: list[BufferedLine]) -> bool:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
 from ..config import masked_config_dump
@@ -131,6 +131,31 @@ def build_api_router(ctx: Context) -> APIRouter:
         if snap is None:
             return {"summary": None}
         return {"summary": snap}
+
+    # ── Brain providers + ledger (sidekick v3) ─────────────────────────────
+
+    def _pipeline() -> Any:
+        if ctx.collab_pipeline is None:
+            raise HTTPException(503, "Collab pipeline not initialized")
+        return ctx.collab_pipeline
+
+    @router.get("/brain/settings")
+    async def get_brain_settings() -> dict:
+        return await _pipeline().settings.snapshot()  # type: ignore[no-any-return]
+
+    @router.put("/brain/settings")
+    async def put_brain_settings(body: dict[str, Any] = Body(...)) -> dict:
+        from ..collab.providers import SettingsError
+
+        try:
+            return await _pipeline().settings.update(body)  # type: ignore[no-any-return]
+        except SettingsError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @router.get("/brain/ledger")
+    async def get_brain_ledger(recent: int = 50) -> dict:
+        p = _pipeline()
+        return p.ledger.snapshot(p.settings, recent=max(0, min(recent, 500)))  # type: ignore[no-any-return]
 
     @router.post("/speakers/rename")
     async def rename_speaker(req: SpeakerRename) -> dict:

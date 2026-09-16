@@ -16,7 +16,7 @@ from rich.table import Table
 
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
-from .config import load_config
+from .config import Config, load_config
 from .context import Context
 from .diarization.embedder import SpeakerEmbedder
 from .diarization.pyannote import PyannoteDiarizer
@@ -61,6 +61,15 @@ def start(config_path: str) -> None:
         sys.exit(1)
     except Exception as e:
         console.print(f"[red]✗ Invalid config:[/red] {e}")
+        sys.exit(1)
+
+    # Brain provider check BEFORE loading any models: a cloud lane without
+    # consent or without a key is a config error, not a runtime surprise.
+    from .collab.providers import BrainSettings, build_providers
+    brain_errors = BrainSettings(cfg.brain, build_providers(cfg.brain)).startup_errors()
+    if brain_errors:
+        for err in brain_errors:
+            console.print(f"[red]✗[/red] {err}")
         sys.exit(1)
 
     ctx = Context.create(cfg)
@@ -151,7 +160,10 @@ async def _run(ctx: Context) -> None:
     # Static stage info — model names, devices, etc.
     ctx.metrics.stage("transcribe").set_info(model=cfg.transcription.model, device="cuda")
     ctx.metrics.stage("diarize").set_info(model="pyannote-3.1", device="cuda")
-    ctx.metrics.stage("llm").set_info(model=cfg.llm.model)
+    ctx.metrics.stage("llm").set_info(
+        model=f"fast {cfg.brain.fast.provider}:{cfg.brain.fast.model} · "
+        f"deep {cfg.brain.deep.provider}:{cfg.brain.deep.model}"
+    )
 
     # v2 collab brain. Phase 1: instantiated at startup, started when
     # capture begins. Subscribes to TRANSCRIPT_UTTERANCE directly; doesn't
@@ -159,6 +171,8 @@ async def _run(ctx: Context) -> None:
     # and argue mode through ctx.collab_pipeline.handle_utterance.
     from .collab import CollabPipeline
     ctx.collab_pipeline = CollabPipeline(ctx_config=cfg, bus=ctx.bus)
+    # Dev console LLM tab: full prompts/replies keyed by ledger call id.
+    ctx.collab_pipeline.ledger.llm_log = ctx.llm_log
     console.print("[green]✓[/green] Collab brain ready (summarizer wired)")
 
     ctx.orchestrator = CaptureOrchestrator(ctx)
@@ -314,29 +328,8 @@ async def _doctor(config_path: str) -> None:
         console.print(f"[red]✗ Invalid config:[/red] {e}")
         return
 
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        try:
-            r = await client.get(f"{cfg.llm.endpoint}/api/tags")
-            r.raise_for_status()
-            models = [m["name"] for m in r.json().get("models", [])]
-            console.print(f"[green]✓[/green] ollama reachable at {cfg.llm.endpoint}")
-            # Exact-match only. The old family-prefix fallback would happily
-            # accept qwen2.5:3b when the config wanted qwen2.5:14b, then the
-            # actual /api/chat call would 404 at runtime — the worst possible
-            # false positive for a "doctor" command.
-            if cfg.llm.model in models:
-                console.print(f"[green]✓[/green] LLM model present: {cfg.llm.model}")
-            else:
-                console.print(f"[yellow]![/yellow] LLM model not found: {cfg.llm.model}")
-                if models:
-                    console.print(f"  Installed models: {', '.join(models)}")
-                else:
-                    console.print("  No models installed.")
-                console.print(f"  Run: ollama pull {cfg.llm.model}")
-                ok = False
-        except Exception:
-            console.print(f"[red]✗[/red] ollama not reachable at {cfg.llm.endpoint}. Is it running?")
-            ok = False
+    if not await _doctor_brain(cfg):
+        ok = False
 
     if not cfg.diarization.hf_token or cfg.diarization.hf_token == "YOUR_HUGGINGFACE_TOKEN":
         console.print(
@@ -351,6 +344,64 @@ async def _doctor(config_path: str) -> None:
         console.print("\n[green]All checks passed. Ready to start.[/green]")
     else:
         console.print("\n[yellow]Fix the issues above before running 'sophist start'.[/yellow]")
+
+
+async def _doctor_brain(cfg: Config) -> bool:
+    """Provider availability for the two-lane brain, in doctor's style."""
+    import os
+
+    from .collab.providers import BrainSettings, build_providers
+
+    ok = True
+    brain = cfg.brain
+    endpoint = brain.providers.ollama.endpoint
+    local_models: list[str] | None = None
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        try:
+            r = await client.get(f"{endpoint}/api/tags")
+            r.raise_for_status()
+            local_models = [m["name"] for m in r.json().get("models", [])]
+            console.print(f"[green]✓[/green] ollama reachable at {endpoint}")
+        except Exception:
+            console.print(
+                f"[red]✗[/red] ollama not reachable at {endpoint}. Start Ollama "
+                "(or fix brain.providers.ollama.endpoint; use 127.0.0.1, not localhost)."
+            )
+
+    for lane_name, lane in (("fast", brain.fast), ("deep", brain.deep)):
+        label = f"brain.{lane_name}: {lane.provider} · {lane.model}"
+        if lane.provider != "ollama":
+            console.print(f"[green]✓[/green] {label} (cloud)")
+            continue
+        if local_models is None:
+            console.print(f"[red]✗[/red] {label} — Ollama unreachable")
+            ok = False
+        elif lane.model in local_models:
+            # Exact match only: a family-prefix match would pass qwen2.5:3b
+            # when the lane wants qwen2.5:14b and then 404 at runtime.
+            console.print(f"[green]✓[/green] {label}")
+        else:
+            console.print(f"[yellow]![/yellow] {label} — model not installed. Run: ollama pull {lane.model}")
+            if local_models:
+                console.print(f"  Installed models: {', '.join(local_models)}")
+            ok = False
+
+    for pid in ("openai", "openrouter"):
+        preset = getattr(brain.providers, pid)
+        if os.environ.get(preset.api_key_env, "").strip():
+            console.print(f"[green]✓[/green] {pid}: {preset.api_key_env} is set (cloud, opt-in)")
+        else:
+            console.print(f"[dim]·[/dim] {pid}: {preset.api_key_env} not set (cloud provider unavailable; optional)")
+
+    if brain.cloud_transcript_consent:
+        console.print("[yellow]![/yellow] brain.cloud_transcript_consent: true — transcript text may be sent to cloud lanes")
+    else:
+        console.print("[green]✓[/green] brain.cloud_transcript_consent: false (transcript text stays local)")
+
+    for err in BrainSettings(brain, build_providers(brain)).startup_errors():
+        console.print(f"[red]✗[/red] {err}")
+        ok = False
+    return ok
 
 
 @main.command("list-devices")

@@ -25,7 +25,9 @@ from ..config import Config
 from ..event_bus import EventBus, Topics
 from .argue import ArgueGate, evaluate_argue
 from .goal import Goal, GoalStore
+from .ledger import BrainLedger
 from .llm import BufferedLine, CollabLLM, LookupRequest
+from .providers import BrainSettings, build_providers
 from .retrieval import LookupSource, build_sources
 from .suggestions import SuggestionGate
 from .summarizer import Summarizer
@@ -45,13 +47,15 @@ class CollabPipeline:
     def __init__(self, ctx_config: Config, bus: EventBus) -> None:
         self._bus = bus
         self._http = httpx.AsyncClient()
+        self.settings = BrainSettings(ctx_config.brain, build_providers(ctx_config.brain, client=self._http), bus)
+        self.ledger = BrainLedger(bus)
         # Mic display name — used to distinguish participant mode (user
         # speaking via mic) from observer mode (WASAPI-loopback only,
         # user is silent). In observer mode we skip the suggestion LLM
         # call entirely — "you could ask / mention" is a category error
         # when the user isn't in the conversation.
         self._mic_display_name = ctx_config.capture.mic_display_name
-        self.llm = CollabLLM(ctx_config.llm, self._http)
+        self.llm = CollabLLM(self.settings, self.ledger)
         self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
         self.summarizer = Summarizer(
             config=ctx_config.collab,
