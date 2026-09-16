@@ -192,3 +192,6 @@ $RECYCLE.BIN/
 
 sessions/
 scripts/stt_eval/out/
+
+# Diarization eval scratch (synthetic clips, truth, results).
+scripts/diar_eval/out/

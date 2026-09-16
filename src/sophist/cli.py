@@ -111,13 +111,21 @@ async def _run(ctx: Context) -> None:
         f"{stt.get('provider', '?')} on {stt.get('device', '?')})"
     )
 
-    ctx.diarizer = PyannoteDiarizer(cfg.diarization)
-    await ctx.diarizer.load()
-    console.print("[green]✓[/green] Diarizer loaded (pyannote)")
+    diarizer = PyannoteDiarizer(cfg.diarization)
+    await diarizer.load()
+    ctx.diarizer = diarizer
+    console.print(
+        f"[green]✓[/green] Diarizer loaded ({diarizer.active_pipeline}, cuda, exclusive output)"
+    )
+    if diarizer.fallback_notice:
+        console.print(f"[yellow]![/yellow] {diarizer.fallback_notice}")
 
-    ctx.embedder = SpeakerEmbedder(cfg.diarization)
-    await ctx.embedder.load()
-    console.print("[green]✓[/green] Speaker embedder loaded (wespeaker)")
+    # Reuses the diarization pipeline's embedding network when it exposes
+    # one; falls back to loading wespeaker standalone.
+    embedder = SpeakerEmbedder(cfg.diarization, shared_from=diarizer)
+    await embedder.load()
+    ctx.embedder = embedder
+    console.print(f"[green]✓[/green] Speaker embedder loaded ({embedder.source})")
 
     ctx.speaker_registry = SpeakerRegistry(
         threshold=cfg.diarization.embedding_threshold,
@@ -154,7 +162,7 @@ async def _run(ctx: Context) -> None:
     ctx.metrics = MetricsCollector(ctx.bus)
     # Static stage info — model names, devices, etc.
     ctx.metrics.stage("transcribe").set_info(**ctx.transcriber.info())
-    ctx.metrics.stage("diarize").set_info(model="pyannote-3.1", device="cuda")
+    ctx.metrics.stage("diarize").set_info(model=diarizer.active_pipeline, device="cuda")
     ctx.metrics.stage("llm").set_info(model=cfg.llm.model)
 
     # v2 collab brain. Phase 1: instantiated at startup, started when
@@ -343,6 +351,8 @@ async def _doctor(config_path: str) -> None:
         ok = False
     else:
         console.print("[green]✓[/green] hf_token configured")
+        if not await _doctor_diarization(cfg.diarization.pipeline, cfg.diarization.hf_token):
+            ok = False
 
     if ok:
         console.print("\n[green]All checks passed. Ready to start.[/green]")
@@ -398,6 +408,81 @@ def _doctor_transcription(tcfg: TranscriptionConfig) -> bool:
         f"(CTranslate2 {ctranslate2.__version__}) — {torch.cuda.get_device_name(0)}"
     )
     return True
+
+
+async def _doctor_diarization(pipeline_id: str, token: str) -> bool:
+    """Report the diarization pipeline + device and check gated-repo access.
+
+    Uses huggingface_hub.auth_check (metadata only, no weight download), so
+    it is cheap and tells the user exactly which terms page to accept.
+    """
+    from .diarization.pyannote import required_repos
+
+    ok = True
+    try:
+        import torch
+        device = (
+            f"cuda:0 ({torch.cuda.get_device_name(0)})"
+            if torch.cuda.is_available()
+            else "none (CUDA unavailable, diarization will fail)"
+        )
+    except ImportError:
+        device = "none (torch not installed)"
+    console.print(f"[green]✓[/green] diarization pipeline: {pipeline_id} · device: {device}")
+
+    try:
+        from .diarization._pyannote_env import import_pyannote
+        pa = import_pyannote()
+        console.print(f"[green]✓[/green] pyannote.audio {pa.__version__} (telemetry disabled)")
+    except RuntimeError as e:
+        console.print(f"[red]✗[/red] {e}")
+        return False
+
+    try:
+        from huggingface_hub import auth_check
+        from huggingface_hub.errors import GatedRepoError, RepositoryNotFoundError
+    except ImportError:
+        console.print("[yellow]![/yellow] huggingface_hub too old to check model access. Run: uv sync")
+        return False
+
+    def _check(repo: str) -> str | None:
+        try:
+            auth_check(repo, token=token)
+        except GatedRepoError:
+            return (
+                f"terms not accepted for {repo}. Open https://huggingface.co/{repo} "
+                "while logged in and click 'Agree and access repository'."
+            )
+        except RepositoryNotFoundError:
+            return (
+                f"{repo} not found or hf_token is invalid. Check diarization.pipeline "
+                "and create a read token at https://huggingface.co/settings/tokens"
+            )
+        except Exception as e:  # network etc.
+            return f"could not check access to {repo}: {e}"
+        return None
+
+    from .diarization.pyannote import COMMUNITY_1, LEGACY_3_1
+
+    loop = asyncio.get_running_loop()
+    for repo in required_repos(pipeline_id):
+        problem = await loop.run_in_executor(None, _check, repo)
+        if problem is None:
+            console.print(f"[green]✓[/green] Hugging Face access: {repo}")
+            continue
+        if pipeline_id == COMMUNITY_1 and "terms not accepted" in problem:
+            fallback_problems = [
+                p for p in [await loop.run_in_executor(None, _check, r) for r in required_repos(LEGACY_3_1)] if p
+            ]
+            if not fallback_problems:
+                console.print(
+                    f"[yellow]![/yellow] Hugging Face access: {problem} "
+                    f"Until then Sophist falls back to {LEGACY_3_1}, which you already have."
+                )
+                continue
+        console.print(f"[red]✗[/red] Hugging Face access: {problem}")
+        ok = False
+    return ok
 
 
 @main.command("list-devices")

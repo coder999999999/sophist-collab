@@ -39,7 +39,7 @@ def test_keeps_segments_exactly_at_threshold():
 
 
 def test_merges_consecutive_same_speaker_with_small_gap():
-    """Two same-speaker segments separated by <300ms should merge into one,
+    """Two same-speaker segments separated by less than the merge gap should merge into one,
     because pyannote splitting on a short within-utterance pause is exactly
     what creates phantom 'mid-sentence speaker change' labels."""
     segments = [
@@ -64,14 +64,29 @@ def test_does_not_merge_across_different_speakers():
 
 
 def test_does_not_merge_same_speaker_across_large_gap():
-    """A genuine pause (>=300ms) between same-speaker segments is a real
-    turn boundary; don't collapse it."""
+    """A genuine pause (>= the 0.8 s merge gap) between same-speaker segments
+    is a real turn boundary; don't collapse it."""
     segments = [
         _seg("SPEAKER_00", 0.0, 1.0),
         _seg("SPEAKER_00", 2.0, 3.0),   # 1s gap, same speaker
     ]
     result = _postprocess_segments(segments)
     assert len(result) == 2
+
+
+def test_merge_gap_boundary():
+    """0.7 s pause merges (longer segments embed more reliably, see
+    docs/diar-eval.md); exactly 0.8 s does not (strict <)."""
+    merged = _postprocess_segments([
+        _seg("SPEAKER_00", 0.0, 1.0),
+        _seg("SPEAKER_00", 1.7, 2.5),
+    ])
+    assert len(merged) == 1
+    split = _postprocess_segments([
+        _seg("SPEAKER_00", 0.0, 1.0),
+        _seg("SPEAKER_00", 1.8, 2.5),
+    ])
+    assert len(split) == 2
 
 
 def test_merge_then_drop_in_correct_order():

@@ -14,7 +14,7 @@ CUDA runtime 12 and cuDNN 9 at load time. A stock Windows box with the CUDA
 log `cudnn64_9.dll ... is missing (Error 126)` and *silently fall back to
 the CPU provider*. Measured on the reference 4090 machine before the fix.
 
-Our torch wheel (`+cu124`) already ships every one of those DLLs in
+Our torch wheel (`+cu128`, CUDA 12.8 / cuDNN 9) already ships every one of those DLLs in
 `site-packages/torch/lib`. So:
 
 1. `pyproject.toml` pins `onnxruntime-gpu` to 1.24.x, the last PyPI build
