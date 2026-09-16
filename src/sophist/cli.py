@@ -188,7 +188,9 @@ async def _run(ctx: Context) -> None:
     ctx.vad_mic = VadSegmenter(
         silence_threshold_seconds=cfg.transcription.vad_silence_seconds,
         min_chunk_seconds=cfg.transcription.min_chunk_seconds,
-        min_bypass_seconds=cfg.transcription.min_bypass_seconds,
+        # Your own short replies ("yes", "sure") matter; loopback noise
+        # filtering doesn't apply to a single known speaker.
+        min_bypass_seconds=min(cfg.transcription.min_bypass_seconds, 0.4),
     )
     ctx.vad_mic.load()
     console.print("[green]✓[/green] VAD loaded (silero, CPU, x2)")

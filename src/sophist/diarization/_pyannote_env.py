@@ -40,6 +40,9 @@ def import_pyannote() -> ModuleType:
     # pyannote turns TF32 off for its own reproducibility and warns on every
     # pipeline call. Nothing for the user to act on.
     warnings.filterwarnings("ignore", message=r"\s*TensorFloat-32 \(TF32\) has been disabled")
+    from .._torchcodec import guard_torchcodec
+
+    guard_torchcodec()
     try:
         import pyannote.audio
     except ImportError as exc:

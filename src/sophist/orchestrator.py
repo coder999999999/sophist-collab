@@ -649,7 +649,10 @@ class CaptureOrchestrator:
 
         text = " ".join(s.text.strip() for s in transcript_segments).strip()
         logger.info("mic.transcribed", text_chars=len(text))
-        if len(text) < 10:
+        # The user's own mic is a single known speaker with no diarization to
+        # confuse, so keep short replies ("Yes, sure.", "Okay.") that the
+        # loopback path drops as noise. Only a lone character is discarded.
+        if len(text.strip(" .,!?-")) < 2:
             return
 
         display = ctx.speaker_registry.get_display_name(USER_LABEL)

@@ -204,7 +204,7 @@ def predict_rounds(utts: list[ReplayUtterance], cfg: FastLaneConfig) -> list[flo
             return False
         if new_words >= cfg.min_new_words:
             return True
-        if turn_closed and new_words >= 6 and (last_round is None or now - last_round >= 4.0):
+        if turn_closed and new_words >= 6 and (last_round is None or now - last_round >= 6.0):
             return True
         ref = last_round if last_round is not None else pending
         return now - ref >= cfg.max_interval_seconds

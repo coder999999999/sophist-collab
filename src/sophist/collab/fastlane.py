@@ -50,7 +50,7 @@ _TURN_MIN_WORDS = 6
 # ...and only if the last round started at least this long ago. Measured
 # live: without it, quick back-and-forth fires a round on nearly every
 # line (~1.5 s apart), which keeps the GPU busy for little new signal.
-_TURN_MIN_GAP_SECONDS = 4.0
+_TURN_MIN_GAP_SECONDS = 6.0
 # Mode hysteresis: switching away from an established mode needs this
 # much confidence, so the chip doesn't flicker round to round.
 _MODE_SWITCH_CONFIDENCE = 0.6

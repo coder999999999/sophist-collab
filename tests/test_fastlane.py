@@ -62,6 +62,8 @@ async def test_cadence_words_turn_close_and_interval() -> None:
     await _feed(p, utt("u3", "Bob", "and bob replies with a full sentence"))  # speaker change
     assert not p.fast.should_run()  # too soon after the last round
     clock.advance(4.1)
+    assert not p.fast.should_run()  # turn-change rounds need a 6 s gap
+    clock.advance(2.0)
     assert p.fast.should_run()
     await p.fast.run_round()
 
