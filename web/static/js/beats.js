@@ -40,9 +40,8 @@ export function initConversation(ctx) {
   }, { passive: true });
 
   function scrollToBottom({ smooth = false } = {}) {
-    // Compact overlay shows newest plays first; the transcript is hidden.
-    const body = document.body.classList;
-    if (body.contains("compact") && !body.contains("show-transcript")) return;
+    if (!document.body.classList.contains("show-transcript")) return; // stream view: nothing to pin
+
     if (smooth) {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
       setTimeout(() => scrollToBottom(), 450);

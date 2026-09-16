@@ -110,8 +110,9 @@ the recorded session replayed into the UI.
 - Stream = `#latest` promoted to the main column: newest first, kind
   chip colored by mode accent, one-line title, `▸` affordance. Cards
   older than 10 min fade; dismissed ones go.
-- Per-mode ordering: kinds in the mode's emphasis list sort above the
-  rest.
+- Per-mode emphasis: kinds in the mode's list (and anything you asked
+  for) get the mode accent; the rest stay dim. Order stays newest first
+  so a new card is always at the top.
 - Tool bar (`.footer`) becomes: Catch me up · Help me respond ·
   Look up [text] · Transcript. "Look up" runs `deep.lookup` with the
   typed query and the latest anchor. Pins and console move to overflow.

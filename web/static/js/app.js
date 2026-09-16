@@ -1,8 +1,9 @@
 // Sophist Sidekick web UI — bootstrap.
 //
-// One column of beats with inline play chips (docs/sidekick-plan.md §5),
-// built against the frozen contract in docs/sidekick-contract.md.
-// ?demo=1 swaps the REST/WS transport for js/demo.js; nothing else changes.
+// Headline + a stream of plays, with the transcript one tap away
+// (docs/stream-plan.md), built against the contract in
+// docs/sidekick-contract.md. ?demo=1 swaps the REST/WS transport for
+// js/demo.js; nothing else changes. ?transcript=1 opens on the transcript.
 
 import { $, h, isPopoverOpen, closePopover, storageGet, storageSet, toast } from "./dom.js";
 import { createLiveTransport } from "./api.js";
@@ -20,7 +21,7 @@ import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
 
-const COMPACT_KEY = "sophist:compact";
+const TRANSCRIPT_KEY = "sophist:transcript";
 
 async function main() {
   const params = new URLSearchParams(location.search);
@@ -36,7 +37,7 @@ async function main() {
   const store = createStore();
   const ctx = { transport, store, params, isDemo, forceInitial: false };
 
-  initCompact(ctx);
+  initView(ctx);
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
@@ -46,7 +47,7 @@ async function main() {
   ctx.topbar = initTopbar(ctx);
   ctx.headline = initHeadline(ctx);
   initTray(ctx);
-  initCompactFooter(ctx);
+  initToolbar(ctx);
   initKeyboard(ctx);
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
@@ -116,62 +117,63 @@ async function fetchSnapshot(transport) {
   };
 }
 
-// ── Compact overlay ─────────────────────────────────────────────────────────
+// ── View: stream (default) or transcript ────────────────────────────────────
 
-function initCompact(ctx) {
-  const p = ctx.params.get("compact");
-  const on = p === "1" ? true : p === "0" ? false : storageGet(COMPACT_KEY, false) === true;
-  document.body.classList.toggle("compact", on);
+function initView(ctx) {
+  const p = ctx.params.get("transcript");
+  const on = p === "1" ? true : p === "0" ? false : storageGet(TRANSCRIPT_KEY, false) === true;
+  document.body.classList.toggle("show-transcript", on);
 
-  ctx.setCompact = (value) => {
-    document.body.classList.toggle("compact", value);
-    document.body.classList.remove("show-transcript");
-    storageSet(COMPACT_KEY, value);
-    const url = new URL(location.href);
-    url.searchParams.set("compact", value ? "1" : "0");
-    history.replaceState(null, "", url);
-    ctx.plays?.renderLatest();
-    ctx.topbar?.renderCompact();
-    syncTranscriptBtn();
-    if (value) $("scroller").scrollTop = 0;
-    else ctx.conv?.scrollToBottom();
-  };
-
+  ctx.isTranscript = () => document.body.classList.contains("show-transcript");
   ctx.setTranscript = (value) => {
     document.body.classList.toggle("show-transcript", value);
+    storageSet(TRANSCRIPT_KEY, value);
     syncTranscriptBtn();
     if (value) ctx.conv?.scrollToBottom();
     else {
-      ctx.plays?.renderLatest();
+      ctx.plays?.renderStream();
       $("scroller").scrollTop = 0;
     }
   };
 
   function syncTranscriptBtn() {
-    const btn = $("cf-transcript");
-    if (!btn) return;
-    const showing = document.body.classList.contains("show-transcript");
-    btn.textContent = showing ? "Show plays" : "Show transcript";
+    const btn = $("tb-transcript");
+    const showing = ctx.isTranscript();
+    btn.textContent = showing ? "Plays" : "Transcript";
     btn.setAttribute("aria-pressed", String(showing));
+    btn.title = showing ? "Back to the plays" : "Show the transcript";
   }
   ctx.syncTranscriptBtn = syncTranscriptBtn;
 }
 
-function initCompactFooter(ctx) {
+function initToolbar(ctx) {
   const { store } = ctx;
-  const respond = $("cf-respond");
-  $("cf-catchup").addEventListener("click", () => {
+  const respond = $("tb-respond");
+  const form = $("tb-lookup");
+  const input = $("tb-lookup-input");
+  $("tb-catchup").addEventListener("click", () => {
     if (ctx.catchup.isOpen()) ctx.catchup.close();
-    else ctx.catchup.openPanel();
+    else {
+      if (ctx.isTranscript()) ctx.conv.jumpToLive();
+      else $("scroller").scrollTop = 0;
+      ctx.catchup.openPanel();
+    }
   });
   respond.addEventListener("click", () => {
     const u = store.lastNonUserUtterance();
     if (!u) return;
     ctx.actions.startAct({ action: "respond", anchorId: u.id });
   });
-  $("cf-transcript").addEventListener("click", () => {
-    ctx.setTranscript(!document.body.classList.contains("show-transcript"));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.replace(/\s+/g, " ").trim();
+    if (!text) return;
+    const latest = store.utterances[store.utterances.length - 1];
+    ctx.actions.startAct({ action: "lookup", anchorId: latest?.id || null, text });
+    input.value = "";
+    if (!ctx.isTranscript()) $("scroller").scrollTop = 0;
   });
+  $("tb-transcript").addEventListener("click", () => ctx.setTranscript(!ctx.isTranscript()));
   const sync = () => {
     const u = store.lastNonUserUtterance();
     respond.disabled = !u;

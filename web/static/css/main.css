@@ -1,6 +1,6 @@
-/* Sophist Sidekick — one column of beats with inline plays.
-   Visual reference: the approved sidekick-ui design canvas (desktop, phone,
-   compact overlay). Dark by default, light via prefers-color-scheme. */
+/* Sophist Sidekick — headline strip, a stream of plays, the transcript one
+   tap away (docs/stream-plan.md). Dark by default, light via
+   prefers-color-scheme. */
 
 :root {
   color-scheme: dark;
@@ -390,6 +390,9 @@ a:hover { color: var(--accent-hover); }
 .column { max-width: var(--column); padding: 0 var(--gutter) 24px; }
 
 .spine { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; }
+/* Stream is the default view; the transcript is one tap away. */
+body:not(.show-transcript) .spine, body:not(.show-transcript) .live-lines { display: none; }
+body.show-transcript .stream { display: none; }
 
 .divider {
   display: flex; align-items: center; gap: 10px; padding: 14px 12px 6px;
@@ -436,9 +439,10 @@ a:hover { color: var(--accent-hover); }
 .play-row:hover { background: var(--hover); border-color: var(--border); }
 .play-kind {
   flex-shrink: 0; width: 64px;
-  font: 500 11px var(--mono); letter-spacing: 0.4px; text-transform: uppercase; color: var(--accent-mode);
+  font: 500 11px var(--mono); letter-spacing: 0.4px; text-transform: uppercase; color: var(--dim);
   transition: color 500ms ease;
 }
+.play-kind.emph { color: var(--accent-mode); }
 .play-title { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .play.open .play-title { white-space: normal; }
 .play-src { flex-shrink: 0; margin-left: auto; font: 400 11px var(--mono); color: var(--faint); white-space: nowrap; }
@@ -523,7 +527,7 @@ a:hover { color: var(--accent-hover); }
 .catchup-empty { margin: 0; font-size: 13px; color: var(--dim); }
 .catchup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 
-/* first run + listening */
+/* first run */
 .firstrun {
   max-width: 520px; margin: 48px auto 24px; padding: 24px;
   border: 1px solid var(--border); border-radius: 14px; background: var(--raised);
@@ -535,23 +539,44 @@ a:hover { color: var(--accent-hover); }
 .fr-fields { display: flex; flex-direction: column; gap: 4px; }
 .fr-foot { margin: 0; font-size: 12px; color: var(--dim); }
 .firstrun .btn-lg { align-self: flex-start; }
-.listening { display: flex; gap: 14px; align-items: flex-start; max-width: 520px; margin: 56px auto 0; padding: 0 12px; }
-.listening-dot { width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; background: var(--live); animation: pulse 2s ease-in-out infinite; flex-shrink: 0; }
-.listening-title { margin: 0; font-size: 16px; }
-.listening-sub { margin: 4px 0 0; color: var(--dim); }
 
-/* compact "latest plays" (hidden outside compact mode) */
-.latest { display: none; }
-.latest-title { margin: 0; padding: 12px 6px 6px; font: 400 11px var(--mono); letter-spacing: 0.4px; text-transform: uppercase; color: var(--faint); }
-.latest-list { display: flex; flex-direction: column; gap: 4px; }
-.latest-empty { margin: 8px 6px; font-size: 13px; color: var(--dim); }
-.latest-acts .act-line { padding: 4px 6px 6px; }
+/* ── Stream (default view) ───────────────────────────────────────────────── */
 
-/* ── Footer ──────────────────────────────────────────────────────────────── */
+.stream { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; }
+.stream-list { display: flex; flex-direction: column; gap: 6px; }
+.stream-list .play { background: var(--raised); border: 1px solid var(--border); animation: card-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.stream-list .play.tap { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.stream-list .play-row { min-height: 42px; padding: 8px 12px; border-radius: 9px; }
+.stream-list .play-row:hover { border-color: transparent; background: var(--hover); }
+.stream-list .play-body { padding: 0 12px 12px 12px; }
+.stream-acts .act-line { padding: 4px 6px 6px; }
+@keyframes card-in { from { opacity: 0; transform: translateY(-6px); } }
+.stream-empty { display: flex; flex-direction: column; gap: 10px; padding: 8px 4px 0; }
+.firstrun:not([hidden]) ~ .stream .stream-empty { display: none; }
+.stream-empty-title { margin: 0; font-size: 14px; font-weight: 500; color: var(--text-3); }
+.stream-empty-sub { margin: 0; font-size: 13px; color: var(--dim); max-width: 520px; }
+.ghost-cards { display: flex; flex-direction: column; gap: 6px; }
+.ghost-card {
+  display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 12px;
+  border: 1px dashed var(--border-strong); border-radius: 10px; opacity: 0.55;
+}
+.ghost-line { display: block; height: 10px; width: var(--w, 50%); border-radius: 5px; background: var(--border-strong); }
+
+/* ── Footer tool bar ─────────────────────────────────────────────────────── */
 
 .footer { flex-shrink: 0; background: var(--raised); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
-.footer-main { display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 44px; padding: 0 var(--gutter); }
-.footer-compact { display: none; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 56px; padding: 8px var(--gutter); }
+.toolbar-spacer { flex: 1 1 auto; }
+.lookup {
+  position: relative; display: flex; align-items: center; flex: 1 1 200px; min-width: 160px; max-width: 360px; margin: 0;
+}
+.lookup-icon { position: absolute; left: 11px; color: var(--dim); pointer-events: none; }
+.lookup input {
+  width: 100%; height: 36px; padding: 0 12px 0 32px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font-size: 13px;
+}
+.lookup input::placeholder { color: var(--faint); }
+.lookup input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 
 /* ── Toasts ──────────────────────────────────────────────────────────────── */
 
@@ -592,39 +617,25 @@ a:hover { color: var(--accent-hover); }
 .pin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: -10px; }
 .pin-path { font: 400 11px var(--mono); color: var(--faint); }
 
-/* ── Compact overlay (?compact=1) ────────────────────────────────────────── */
-
-body.compact { --gutter: 12px; }
-body.compact .topbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; min-height: 0; }
-body.compact .meter { margin-left: auto; height: 28px; padding: 0 8px; font-size: 11px; border-color: transparent; }
-body.compact .meter-long { display: none; }
-body.compact .meter-short { display: inline; }
-body.compact .headline-inner { padding: 8px 12px; gap: 6px; }
-body.compact .hl-row { gap: 10px; }
-body.compact .hl-emoji { width: 34px; height: 34px; border-radius: 10px; font-size: 18px; }
-body.compact .hl-topic { font-size: 14px; }
-body.compact .ticker { font-size: 11px; }
-body.compact #live-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-body.compact.is-live .start-btn { display: none; }
-body.compact .cloud-chip { order: 11; }
-body.compact .column { padding-bottom: 12px; }
-body.compact:not(.show-transcript) .spine,
-body.compact:not(.show-transcript) .listening { display: none; }
-body.compact:not(.show-transcript) .latest { display: block; }
-body.compact .catchup-pill { display: none; }
-body.compact .catchup { padding-top: 8px; }
-body.compact .play-body { padding-left: 10px; }
-body.compact .footer-main { display: none; }
-body.compact .footer-compact { display: flex; align-items: center; gap: 8px; padding: 10px; }
-body.compact .footer-compact .btn { height: 40px; padding: 0 12px; }
-body.compact .footer-compact #cf-transcript { margin-left: auto; }
-body.compact .firstrun { margin-top: 16px; padding: 16px; }
-body.compact .demo-strip { padding: 0 12px; }
-
-/* ── Tablet / narrow desktop ─────────────────────────────────────────────── */
+/* ── Narrow windows (an always-on-top strip next to Discord) ─────────────── */
 
 @media (max-width: 860px) {
   .topbar { flex-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  :root { --gutter: 14px; }
+  .topbar { gap: 8px; padding: 8px 14px; min-height: 0; }
+  .meter { height: 28px; padding: 0 8px; font-size: 11px; border-color: transparent; }
+  .meter-long { display: none; }
+  .meter-short { display: inline; }
+  .headline-inner { padding: 8px 14px; gap: 6px; }
+  .hl-row { gap: 10px; }
+  .hl-emoji { width: 36px; height: 36px; border-radius: 10px; font-size: 19px; }
+  .hl-topic { font-size: 15px; }
+  .ticker { font-size: 11px; }
+  #live-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .toolbar { padding: 8px 14px; }
+  .lookup { max-width: none; }
 }
 
 /* ── Phone (≤ 480px) ─────────────────────────────────────────────────────── */
@@ -636,7 +647,6 @@ body.compact .demo-strip { padding: 0 12px; }
   .brand { display: none; }
   .mode-chip { height: 30px; }
   .icon-btn { width: 44px; height: 44px; }
-  .compact-btn { display: none; }
   .live { margin-left: auto; }
   .start-btn, .btn { height: 44px; }
   .topbar-spacer { display: none; }
@@ -667,7 +677,12 @@ body.compact .demo-strip { padding: 0 12px; }
   .act-x { width: 44px; height: 44px; }
   .catchup-pill { width: 100%; height: 44px; font-size: 14px; }
   .catchup-meta { margin-left: auto; }
-  .footer-main { height: 56px; justify-content: space-between; }
+  .toolbar { padding: 10px 16px; gap: 8px; }
+  .toolbar .btn { flex: 1 1 40%; }
+  .lookup { order: -1; flex: 1 1 100%; }
+  .lookup input { height: 44px; font-size: 15px; }
+  .toolbar-spacer { display: none; }
+  #pins-btn { margin-left: auto; }
   .demo-strip { flex-wrap: wrap; padding: 4px 16px; gap: 6px 10px; }
   .demo-text { flex: 1 1 60%; }
   .demo-btn { height: 44px; padding: 0 12px; }
@@ -685,19 +700,6 @@ body.compact .demo-strip { padding: 0 12px; }
   .check input { margin-top: 0; }
   .devconsole-tabs { overflow-x: auto; }
   .devconsole-hint { display: none; }
-
-  /* The compact overlay is usually this narrow too: keep its two-row header. */
-  body.compact .topbar { padding: 8px 12px; gap: 6px 8px; }
-  body.compact .brand { display: inline-flex; }
-  body.compact .compact-btn { display: inline-flex; width: 40px; height: 40px; }
-  body.compact .icon-btn { width: 40px; height: 40px; }
-  body.compact .mode-chip { height: 26px; }
-  body.compact .meter { order: 0; margin-left: auto; min-height: 40px; }
-  body.compact .live { margin-left: 0; }
-  body.compact .demo-text { display: none; }
-  body.compact .demo-strip { flex-wrap: nowrap; }
-  body.compact .demo-btn { height: 32px; }
-  body.compact .demo-btn:first-of-type { margin-left: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

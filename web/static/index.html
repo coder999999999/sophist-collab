@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="css/main.css?v=sidekick2" />
+  <link rel="stylesheet" href="css/main.css?v=sidekick3" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -44,10 +44,6 @@
     </button>
 
     <span id="live" class="live" data-state="stopped"><span class="live-dot" aria-hidden="true"></span><span id="live-label">stopped</span></span>
-
-    <button id="compact-btn" class="icon-btn compact-btn" type="button" aria-pressed="false" aria-label="Compact overlay">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="11" width="7" height="7" rx="1"/></svg>
-    </button>
 
     <button id="start-btn" class="btn btn-primary start-btn" type="button">Start</button>
   </header>
@@ -115,41 +111,42 @@
         <p class="fr-foot">Audio stays on this PC. You can change all of this later under the gear.</p>
       </section>
 
-      <section id="listening" class="listening" aria-live="polite" hidden>
-        <span class="listening-dot" aria-hidden="true"></span>
-        <div>
-          <p class="listening-title">Listening… topic in ~15 s</p>
-          <p class="listening-sub">Lines show up here as people talk. Tap one to look it up, fact-check it, or get help responding.</p>
+      <section id="stream" class="stream" aria-label="Plays">
+        <div id="stream-acts" class="stream-acts"></div>
+        <div id="stream-list" class="stream-list"></div>
+        <div id="stream-empty" class="stream-empty">
+          <p class="stream-empty-title">Plays land here as the call goes</p>
+          <div class="ghost-cards" aria-hidden="true">
+            <div class="ghost-card"><span class="play-kind">fact</span><span class="ghost-line" style="--w: 64%"></span></div>
+            <div class="ghost-card"><span class="play-kind">ask</span><span class="ghost-line" style="--w: 46%"></span></div>
+            <div class="ghost-card"><span class="play-kind">check</span><span class="ghost-line" style="--w: 72%"></span></div>
+          </div>
+          <p class="stream-empty-sub">Facts on names that come up, questions you could ask, claims worth checking. Quiet until there's something worth saying.</p>
         </div>
       </section>
 
       <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, help me respond, explain, pin.</p>
       <div id="spine" class="spine" role="log" aria-label="Conversation" aria-live="off"></div>
-
-      <section id="latest" class="latest" aria-label="Latest plays">
-        <h2 class="latest-title">latest plays</h2>
-        <div id="latest-acts" class="latest-acts"></div>
-        <div id="latest-list" class="latest-list"></div>
-        <p id="latest-empty" class="latest-empty">Plays show up here as the conversation goes.</p>
-      </section>
     </div>
   </main>
 
   <footer class="footer">
-    <div class="footer-main">
+    <div class="toolbar" role="toolbar" aria-label="Sidekick tools">
+      <button id="tb-catchup" class="btn" type="button">Catch me up</button>
+      <button id="tb-respond" class="btn" type="button">Help me respond</button>
+      <form id="tb-lookup" class="lookup" role="search">
+        <svg class="lookup-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="tb-lookup-input" type="text" placeholder="Look up anything…" aria-label="Look something up" autocomplete="off" maxlength="120" enterkeyhint="search" />
+      </form>
+      <span class="toolbar-spacer" aria-hidden="true"></span>
       <button id="pins-btn" class="ghost" type="button">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"/></svg>
         <span id="pins-count">0 pinned</span>
       </button>
-      <button id="devconsole-pill" class="ghost mono" type="button" title="Dev console (Ctrl+`)">
+      <button id="tb-transcript" class="btn btn-quiet" type="button" aria-pressed="false">Transcript</button>
+      <button id="devconsole-pill" class="ghost mono" type="button" title="Dev console (Ctrl+`)" aria-label="Dev console">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"/><path d="M12 19h8"/></svg>
-        console
       </button>
-    </div>
-    <div class="footer-compact">
-      <button id="cf-catchup" class="btn" type="button">Catch me up</button>
-      <button id="cf-respond" class="btn" type="button">Help me respond</button>
-      <button id="cf-transcript" class="btn btn-quiet" type="button" aria-pressed="false">Show transcript</button>
     </div>
   </footer>
 
@@ -194,6 +191,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=sidekick2"></script>
+  <script type="module" src="js/app.js?v=sidekick3"></script>
 </body>
 </html>

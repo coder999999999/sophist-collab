@@ -30,6 +30,18 @@ export const MODE_HINT = {
   support: "Customer or account talk. Account facts, next steps.",
 };
 
+// Play kinds each register emphasizes (mirrors collab/modes.py plus the
+// deep-lane kinds that fit). Others still show, just without the accent.
+export const MODE_KINDS = {
+  unknown: [],
+  casual: ["fact", "remind"],
+  debate: ["fact", "check", "counter", "steelman", "point", "ask"],
+  interview_candidate: ["scaffold", "ask", "fact"],
+  interview_interviewer: ["ask", "remind", "point"],
+  meeting: ["fact", "remind", "ask", "point", "check"],
+  support: ["fact", "remind", "ask"],
+};
+
 export function effectiveMode(store) {
   const override = store.goal?.mode_override || null;
   const t = store.topic;

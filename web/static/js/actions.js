@@ -14,7 +14,7 @@ const ACTIONS = [
 export function initActions(ctx) {
   const { store, conv, transport } = ctx;
   const spine = $("spine");
-  const compactActs = $("latest-acts");
+  const streamActs = $("stream-acts");
   let selected = null; // beat id
   let selText = null;
   let selUttId = null;
@@ -176,11 +176,9 @@ export function initActions(ctx) {
       conv.keepBottom(() => home.append(a.el));
       els.push(a);
     }
-    if (compactActs) {
-      const b = mk();
-      compactActs.append(b.el);
-      els.push(b);
-    }
+    const b = mk();
+    streamActs.append(b.el);
+    els.push(b);
     lines.set(key, line);
     return line;
   }
@@ -257,7 +255,7 @@ export function initActions(ctx) {
     for (const line of lines.values()) clearTimeout(line.timer);
     lines.clear();
     homes.clear();
-    compactActs?.replaceChildren();
+    streamActs.replaceChildren();
   });
 
   return {

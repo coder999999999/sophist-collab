@@ -1,6 +1,6 @@
 // Topbar: cost·latency meter (+ ledger popover), cloud warning chip, live
-// dot, Start/Stop, compact toggle — plus the mode chip (+ override popover),
-// which lives in the headline strip but is wired here.
+// dot, Start/Stop — plus the mode chip (+ override popover), which lives in
+// the headline strip but is wired here.
 
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
@@ -18,7 +18,6 @@ export function initTopbar(ctx) {
   const live = $("live");
   const liveLabel = $("live-label");
   const startBtn = $("start-btn");
-  const compactBtn = $("compact-btn");
 
   // ── Mode ──────────────────────────────────────────────────────────────────
 
@@ -157,7 +156,7 @@ export function initTopbar(ctx) {
   }
   cloudChip.addEventListener("click", () => ctx.settings.open(cloudChip));
 
-  // ── Live + Start/Stop + compact ───────────────────────────────────────────
+  // ── Live + Start/Stop ─────────────────────────────────────────────────────
 
   function renderLive() {
     let state = store.isListening ? "live" : "stopped";
@@ -173,14 +172,6 @@ export function initTopbar(ctx) {
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
 
-  function renderCompact() {
-    const on = document.body.classList.contains("compact");
-    compactBtn.setAttribute("aria-pressed", String(on));
-    compactBtn.setAttribute("aria-label", on ? "Leave compact overlay" : "Compact overlay");
-    compactBtn.title = on ? "Back to the full view" : "Compact overlay for a narrow always-on-top window";
-  }
-  compactBtn.addEventListener("click", () => ctx.setCompact(!document.body.classList.contains("compact")));
-
   // ── Wiring ────────────────────────────────────────────────────────────────
 
   store.on("reset", () => { renderMode(); renderMeter(); renderCloud(); renderLive(); });
@@ -195,7 +186,4 @@ export function initTopbar(ctx) {
   renderMode();
   renderMeter();
   renderLive();
-  renderCompact();
-
-  return { renderCompact };
 }

@@ -1,8 +1,9 @@
-// Play chips: one line under the beat that holds anchor_utterance_id,
-// expand in place, feedback actions, fade when stale, compact "latest" list,
-// and a throttled aria-live announcement.
+// Play cards: the stream (newest first, the default view) and one line under
+// the beat that holds anchor_utterance_id in the transcript view. Expand in
+// place, feedback actions, fade when stale, throttled aria-live announcement.
 
 import { $, h, icon, fmtMs, fmtUsdPrecise, shortModel, isUrl, shortDomain, shortPath, copyText, toast, tsMs } from "./dom.js";
+import { MODE_KINDS, effectiveMode } from "./modes.js";
 
 export const KIND_LABEL = {
   fact: "fact", check: "check", ask: "ask", point: "point", counter: "counter", steelman: "steelman",
@@ -12,7 +13,7 @@ const SOURCE_LABEL = { notes: "notes", web: "web", wikipedia: "wikipedia", model
 const VERDICT_LABEL = { supports: "Supports", contradicts: "Contradicts", unclear: "Unclear" };
 const STALE_MS = 5 * 60 * 1000;
 const VISIBLE_UNEXPANDED = 2;
-const LATEST_COUNT = 5;
+const STREAM_COUNT = 40;
 const ANNOUNCE_GAP_MS = 8000;
 
 export function initPlays(ctx) {
@@ -22,9 +23,9 @@ export function initPlays(ctx) {
   const orphans = new Set(); // plays that arrived before any beat existed
   const views = new Map(); // play id → Set<view>
   const mainViews = new Map(); // play id → view inside the conversation
-  const latestViews = new Map(); // play id → view inside the compact list
+  const streamViews = new Map(); // play id → view inside the stream
   const moreBtns = new Map(); // beat id → "+N earlier" button
-  const latestHost = $("latest-list");
+  const streamHost = $("stream-list");
   let viewSeq = 0;
 
   // ── Placement ─────────────────────────────────────────────────────────────
@@ -100,25 +101,30 @@ export function initPlays(ctx) {
     reconcile(p.plays, desired);
   }
 
-  function renderLatest() {
-    if (!document.body.classList.contains("compact") || !latestHost) return;
+  function renderStream() {
     const ids = [];
-    for (let i = store.playOrder.length - 1; i >= 0 && ids.length < LATEST_COUNT; i--) {
+    for (let i = store.playOrder.length - 1; i >= 0 && ids.length < STREAM_COUNT; i--) {
       const id = store.playOrder[i];
       if (store.plays.has(id) && !store.ui.dismissed.has(id)) ids.push(id);
     }
     const keep = new Set(ids);
-    for (const [id, v] of latestViews) {
+    for (const [id, v] of streamViews) {
       if (keep.has(id)) continue;
       views.get(id)?.delete(v);
-      latestViews.delete(id);
+      streamViews.delete(id);
     }
     const desired = ids.map((id) => {
-      if (!latestViews.has(id)) latestViews.set(id, buildView(store.plays.get(id)));
-      return latestViews.get(id).root;
+      if (!streamViews.has(id)) streamViews.set(id, buildView(store.plays.get(id)));
+      return streamViews.get(id).root;
     });
-    reconcile(latestHost, desired);
-    $("latest-empty").hidden = ids.length > 0;
+    reconcile(streamHost, desired);
+    $("stream-empty").hidden = ids.length > 0;
+  }
+
+  function emphasized(play) {
+    if (play.origin === "tap") return true;
+    const kinds = MODE_KINDS[effectiveMode(store).mode] || [];
+    return kinds.includes(play.kind);
   }
 
   // ── Chip view ─────────────────────────────────────────────────────────────
@@ -216,6 +222,7 @@ export function initPlays(ctx) {
     const open = store.ui.expanded.has(play.id);
     const pinned = store.isPinned(play.id);
     view.kind.textContent = KIND_LABEL[play.kind] || play.kind || "play";
+    view.kind.classList.toggle("emph", emphasized(play));
     view.title.textContent = play.title || "";
     view.src.textContent = sourceTag(play);
     view.root.classList.toggle("open", open);
@@ -292,7 +299,7 @@ export function initPlays(ctx) {
       store.ui.dismissed.add(id);
       store.ui.expanded.delete(id);
       if (beatId) renderBeat(beatId);
-      renderLatest();
+      renderStream();
       vote(id, "dismiss");
       if (hadFocus) {
         const p = beatId && conv.getParts(beatId);
@@ -304,7 +311,7 @@ export function initPlays(ctx) {
         onAction: () => {
           store.ui.dismissed.delete(id);
           if (beatId) renderBeat(beatId);
-          renderLatest();
+          renderStream();
         },
       });
     }
@@ -341,12 +348,12 @@ export function initPlays(ctx) {
     orphans.clear();
     views.clear();
     mainViews.clear();
-    latestViews.clear();
+    streamViews.clear();
     moreBtns.clear();
     for (const id of store.playOrder) attach(store.plays.get(id));
     for (const beatId of beatPlays.keys()) renderBeat(beatId);
-    latestHost?.replaceChildren();
-    renderLatest();
+    streamHost.replaceChildren();
+    renderStream();
   });
 
   store.on("play", ({ play, isNew }) => {
@@ -357,12 +364,22 @@ export function initPlays(ctx) {
     syncPlay(play.id);
     if (prev && prev !== beatId) renderBeat(prev);
     if (beatId) renderBeat(beatId);
-    renderLatest();
+    renderStream();
     if (!isNew) return;
     announce(play);
+    if (!ctx.isTranscript()) {
+      if (play.origin === "tap") $("scroller").scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (stick) conv.scrollToBottom();
     else if (play.origin === "tap") mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
+
+  const resyncAll = () => {
+    for (const id of views.keys()) syncPlay(id);
+  };
+  store.on("topic", resyncAll);
+  store.on("goal", resyncAll);
 
   store.on("utterance", () => {
     if (!orphans.size) return;
@@ -394,7 +411,7 @@ export function initPlays(ctx) {
   }, 15000);
 
   return {
-    renderLatest,
+    renderStream,
     // Make a play visible + expanded in the conversation; returns its element.
     reveal(id) {
       const beatId = playBeat.get(id);

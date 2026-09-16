@@ -49,7 +49,7 @@ export function initTray(ctx) {
     if (p.type === "play") target = ctx.plays.reveal(p.id);
     if (!target && p.anchor_utterance_id) target = document.querySelector(`.utt[data-uid="${CSS.escape(p.anchor_utterance_id)}"]`);
     dlg.close();
-    if (document.body.classList.contains("compact") && !document.body.classList.contains("show-transcript")) ctx.setTranscript(true);
+    if (!ctx.isTranscript()) ctx.setTranscript(true);
     if (target) requestAnimationFrame(() => conv.flash(target));
   }
 
