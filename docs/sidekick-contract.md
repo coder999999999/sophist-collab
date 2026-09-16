@@ -1,0 +1,112 @@
+# Sidekick v3 — frozen backend ⇄ UI contract
+
+The brain agent implements this; the UI agent builds against it (demo
+mode first). If you must change it, change this file in the same
+commit and say so in your final report. Everything is JSON. REST is
+under `/api`. Events arrive on the existing `/ws/events` WebSocket as
+`{"topic": "<topic>", "data": {...}}` (unchanged envelope).
+
+Timestamps are ISO-8601 UTC strings. IDs are opaque strings.
+
+## Enumerations
+
+- `Mode`: `unknown | casual | debate | interview_candidate | interview_interviewer | meeting | support`
+- `PlayKind`: `fact | check | ask | point | counter | steelman | scaffold | remind | explain | catchup`
+- `Action` (tap-to-work): `lookup | fact_check | respond | explain | catch_up`
+- `Chattiness`: `quiet | normal | chatty` (default `normal`; replaces verbosity + argue mode)
+- `ProviderId`: `ollama | openai | openrouter`
+- `Lane`: `fast | deep`
+- `Vote`: `up | down | pin | dismiss`
+
+## Events (server → UI)
+
+### `transcript.utterance` (existing, one field added)
+```json
+{"id":"u1","speaker_label":"Speaker_A","display_name":"Alice","text":"we tested rollback on staging","timestamp":"…","source":"loopback|mic|bot","is_user":false}
+```
+`is_user` is true for the mic stream and for the bot's `self_user_id`.
+
+### `collab.topic`
+Published by the fast lane every round that produced output.
+```json
+{"topic":"Whether to ship the Atlas migration this sprint","mode":"debate","mode_confidence":0.82,"mode_source":"auto|user",
+ "beat_break":false,"catchup":["Alice: \"we tested rollback on staging\"","Bob: \"staging traffic isn't realistic\""],
+ "anchor_utterance_id":"u7","latency_ms":1310,"ts":"…"}
+```
+`beat_break: true` means a topic shift happened at `anchor_utterance_id`; the UI draws a topic divider before that utterance.
+
+### `collab.play`
+```json
+{"id":"p12","kind":"fact","title":"Stripe webhook bug is ticket #4421, closed last Friday",
+ "body":"Longer text shown when expanded (may be empty).","quote":"the stripe webhook bug","anchor_utterance_id":"u8",
+ "source":"notes|web|wikipedia|model","url":"https://… or local path or null","verdict":"supports|contradicts|unclear|null",
+ "origin":"auto|tap","request_id":"r3 or null","lane":"fast|deep","provider":"ollama","model":"qwen2.5:14b-instruct-q4_K_M",
+ "latency_ms":4800,"cost_usd":0.0,"ts":"…"}
+```
+- `title` ≤ 90 chars, one line. `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
+- For `catchup` kind, `body` is newline-separated bullets and `anchor_utterance_id` is the latest utterance.
+
+### `brain.act_state`
+Progress for a tap action.
+```json
+{"request_id":"r3","action":"respond","anchor_utterance_id":"u9","state":"running|done|error","message":"Looking up \"5% canary\" on the web…","ts":"…"}
+```
+
+### `brain.call`
+One per LLM call (ledger row).
+```json
+{"id":"c41","lane":"fast","action":"round|lookup|fact_check|respond|explain|catch_up","provider":"ollama","model":"…",
+ "input_tokens":1480,"output_tokens":142,"ttft_ms":null,"total_ms":1310,"cost_usd":0.0,"ok":true,"error":null,"ts":"…"}
+```
+
+### `collab.goal_changed`
+```json
+{"text":"1:1 with my manager","mode_override":null,"chattiness":"normal"}
+```
+
+### `brain.settings_changed`
+Same payload as `GET /api/brain/settings`.
+
+### Existing and unchanged
+`capture.state`, `speaker.renamed`, `speaker.merged`, `speaker.confidence_update`, `error`, `discord.state`, `discord_bot.*`, dev-console topics.
+
+### Removed
+`collab.summary`, `collab.lookup`, `collab.suggestion`.
+
+## REST
+
+| Method + path | Body | Response |
+|---|---|---|
+| `GET /api/state` | | existing, plus `"topic"`: latest `collab.topic` or null, `"capture"`: capture state |
+| `GET /api/collab/topic` | | latest `collab.topic` payload or `{}` |
+| `GET /api/collab/plays?limit=50` | | `{"plays":[collab.play…]}` newest last, ring buffer for reconnect |
+| `GET /api/collab/utterances?limit=300` | | `{"utterances":[transcript.utterance…]}` newest last, ring buffer for reconnect |
+| `GET /api/collab/goal` | | `{"text","mode_override","chattiness"}` |
+| `PUT /api/collab/goal` | any subset of `{"text":str, "mode_override":Mode\|null, "chattiness":Chattiness}` | the full goal |
+| `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"` |
+| `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
+| `GET /api/brain/settings` | | see below |
+| `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
+| `GET /api/brain/ledger` | | see below |
+| `GET /api/devices`, `POST /api/capture/start`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
+
+`GET /api/brain/settings`:
+```json
+{"fast":{"provider":"ollama","model":"qwen2.5:3b-instruct"},
+ "deep":{"provider":"ollama","model":"qwen2.5:14b-instruct-q4_K_M"},
+ "cloud_transcript_consent":false,
+ "providers":[
+   {"id":"ollama","label":"Local (Ollama)","cloud":false,"available":true,"reason":null,"models":["qwen2.5:14b-instruct-q4_K_M","qwen2.5:3b-instruct","llama3.1:8b-instruct-q4_K_M"]},
+   {"id":"openai","label":"OpenAI","cloud":true,"available":false,"reason":"Set the OPENAI_API_KEY environment variable and restart.","models":["gpt-5.4-mini","gpt-5.6-luna"]},
+   {"id":"openrouter","label":"OpenRouter","cloud":true,"available":false,"reason":"Set the OPENROUTER_API_KEY environment variable and restart.","models":["anthropic/claude-haiku-4.5","google/gemini-3.5-flash-lite","deepseek/deepseek-v4-flash"]}
+ ]}
+```
+`models` for cloud providers are suggestions; any model string is accepted. A cloud provider with a key but without consent is `available:true` and choosing it without consent returns 400 `"Tick 'send transcript text to cloud models' first."`.
+
+`GET /api/brain/ledger`:
+```json
+{"totals":{"calls":44,"cost_usd":0.04},
+ "lanes":{"fast":{"provider":"ollama","model":"…","calls":41,"p50_ms":1300,"p95_ms":2100,"cost_usd":0.0},
+          "deep":{"provider":"ollama","model":"…","calls":3,"p50_ms":4800,"p95_ms":6200,"cost_usd":0.0}},
+ "recent":[brain.call…]}
+```
