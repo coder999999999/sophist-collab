@@ -435,8 +435,11 @@ body.show-transcript .stream { display: none; }
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px;
   padding: 4px 10px; border: 1px solid transparent; border-radius: 8px;
   background: transparent; text-align: left;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
 }
 .play-row:hover { background: var(--hover); border-color: var(--border); }
+.play-row:focus-visible { outline-offset: -2px; }
+.play-row:active { transform: scale(0.995); }
 .play-thread {
   flex-shrink: 0; padding: 1px 7px; border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent-mode) 45%, transparent);
@@ -580,6 +583,13 @@ body.show-transcript .stream { display: none; }
 }
 .lookup input::placeholder { color: var(--faint); }
 .lookup input:focus-visible { outline-offset: 0; border-color: var(--accent); }
+.lookup-kbd {
+  position: absolute; right: 8px; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid var(--border-strong); font: 400 10px var(--mono); color: var(--faint); pointer-events: none;
+}
+.lookup input:focus + .lookup-kbd, .lookup input:not(:placeholder-shown) + .lookup-kbd { display: none; }
+.toolbar .btn { transition: border-color 120ms ease, background 120ms ease, transform 120ms ease; }
+.toolbar .btn:active:not(:disabled) { transform: translateY(1px); }
 
 /* ── Toasts ──────────────────────────────────────────────────────────────── */
 
@@ -702,10 +712,14 @@ body.show-transcript .stream { display: none; }
   .headline-inner { padding: 10px 16px; }
   .hl-emoji { width: 40px; height: 40px; font-size: 21px; border-radius: 11px; }
   .hl-topic { font-size: 16px; }
-  .meter { order: 11; height: 32px; padding: 0 8px 0 0; border: 0; font-size: 12px; color: var(--dim); min-height: 44px; }
+  .meter { height: 32px; padding: 0 8px 0 0; border: 0; font-size: 12px; color: var(--dim); min-height: 44px; }
   .meter-long { display: none; }
   .meter-short { display: inline; }
-  .cloud-chip { order: 12; height: 32px; min-height: 44px; border: 0; padding: 0; margin-left: auto; }
+  /* One row: the cloud and Discord chips shrink to their icons (the
+     aria-label and settings popover carry the words). */
+  .cloud-chip, .discord-chip { width: 36px; height: 36px; padding: 0; justify-content: center; }
+  #cloud-text, #discord-text { display: none; }
+  .lookup-kbd { display: none; }
   .demo-text { display: none; }
   .skip-link { min-height: 44px; display: inline-flex; align-items: center; }
   .beat { padding: 8px 10px; }

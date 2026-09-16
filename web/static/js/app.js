@@ -188,25 +188,74 @@ function initToolbar(ctx) {
 }
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
+// Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
+// j/k or ↑/↓ move through cards, Enter opens one, / focuses Look up,
+// c = Catch me up, r = Help me respond, t = Transcript. Never while typing.
 
 function initKeyboard(ctx) {
+  const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");
+
+  function moveCard(delta) {
+    const rows = [...document.querySelectorAll("#stream-list .play-row")];
+    if (!rows.length) return false;
+    const i = rows.indexOf(document.activeElement);
+    const next = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + delta));
+    rows[next].focus({ preventScroll: true });
+    rows[next].scrollIntoView({ block: "nearest" });
+    return true;
+  }
+
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
-    if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
-    if (isPopoverOpen()) {
-      closePopover();
-    } else if (ctx.drawer.isOpen()) {
-      ctx.drawer.close();
-    } else if (ctx.catchup.isOpen()) {
-      ctx.catchup.close({ restoreFocus: true });
-    } else if (ctx.actions.hasSelection()) {
-      window.getSelection()?.removeAllRanges();
-      ctx.actions.clearSelection({ restoreFocus: true });
-    } else {
+    if (e.defaultPrevented) return;
+    if (e.key === "Escape") {
+      if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
+      if (isPopoverOpen()) {
+        closePopover();
+      } else if (ctx.drawer.isOpen()) {
+        ctx.drawer.close();
+      } else if (ctx.catchup.isOpen()) {
+        ctx.catchup.close({ restoreFocus: true });
+      } else if (ctx.actions.hasSelection()) {
+        window.getSelection()?.removeAllRanges();
+        ctx.actions.clearSelection({ restoreFocus: true });
+      } else if (typing(document.activeElement)) {
+        document.activeElement.blur();
+      } else {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
-    e.preventDefault();
-    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
+    let handled = true;
+    switch (e.key) {
+      case "j": case "ArrowDown":
+        if (ctx.isTranscript()) return;
+        handled = moveCard(1);
+        break;
+      case "k": case "ArrowUp":
+        if (ctx.isTranscript()) return;
+        handled = moveCard(-1);
+        break;
+      case "/":
+        $("tb-lookup-input").focus();
+        break;
+      case "c":
+        $("tb-catchup").click();
+        break;
+      case "r":
+        if ($("tb-respond").disabled) return;
+        $("tb-respond").click();
+        break;
+      case "t":
+        $("tb-transcript").click();
+        break;
+      default:
+        handled = false;
+    }
+    if (handled) e.preventDefault();
   });
 }
 

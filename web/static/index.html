@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="css/main.css?v=sidekick4" />
+  <link rel="stylesheet" href="css/main.css?v=sidekick5" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -126,24 +126,26 @@
       </section>
 
       <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, help me respond, explain, pin.</p>
+      <p id="stream-hint" class="sr-only">Shortcuts: j and k move through plays, Enter opens one, slash focuses Look up, c catches you up, r drafts a response, t shows the transcript.</p>
       <div id="spine" class="spine" role="log" aria-label="Conversation" aria-live="off"></div>
     </div>
   </main>
 
   <footer class="footer">
     <div class="toolbar" role="toolbar" aria-label="Sidekick tools">
-      <button id="tb-catchup" class="btn" type="button">Catch me up</button>
-      <button id="tb-respond" class="btn" type="button">Help me respond</button>
+      <button id="tb-catchup" class="btn" type="button" title="Catch me up (c)" aria-keyshortcuts="c">Catch me up</button>
+      <button id="tb-respond" class="btn" type="button" title="Help me respond (r)" aria-keyshortcuts="r">Help me respond</button>
       <form id="tb-lookup" class="lookup" role="search">
         <svg class="lookup-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="tb-lookup-input" type="text" placeholder="Look up anything…" aria-label="Look something up" autocomplete="off" maxlength="120" enterkeyhint="search" />
+        <input id="tb-lookup-input" type="text" placeholder="Look up anything…" aria-label="Look something up" aria-keyshortcuts="/" autocomplete="off" maxlength="120" enterkeyhint="search" />
+        <kbd class="lookup-kbd" aria-hidden="true">/</kbd>
       </form>
       <span class="toolbar-spacer" aria-hidden="true"></span>
       <button id="pins-btn" class="ghost" type="button">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"/></svg>
         <span id="pins-count">0 pinned</span>
       </button>
-      <button id="tb-transcript" class="btn btn-quiet" type="button" aria-pressed="false">Transcript</button>
+      <button id="tb-transcript" class="btn btn-quiet" type="button" aria-pressed="false" title="Show the transcript (t)" aria-keyshortcuts="t">Transcript</button>
       <button id="devconsole-pill" class="ghost mono" type="button" title="Dev console (Ctrl+`)" aria-label="Dev console">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"/><path d="M12 19h8"/></svg>
       </button>
@@ -214,6 +216,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=sidekick4"></script>
+  <script type="module" src="js/app.js?v=sidekick5"></script>
 </body>
 </html>
