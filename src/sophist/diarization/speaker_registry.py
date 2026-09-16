@@ -89,6 +89,8 @@ class SpeakerRegistry:
     # Private state.
     _centroids: dict[str, SpeakerCentroid] = field(default_factory=dict)
     _display_names: dict[str, str] = field(default_factory=dict)
+    # Merged-away label -> surviving label (see observe_external).
+    _aliases: dict[str, str] = field(default_factory=dict)
     _next_index: int = 0
 
     def _next_label(self) -> str:
@@ -249,6 +251,29 @@ class SpeakerRegistry:
         else:
             self._update_centroid(USER_LABEL, embedding, similarity=1.0, now=now)
 
+    def observe_external(self, stable_label: str) -> str:
+        """Record a label assigned by a diarizer that already keeps labels
+        stable for the session (Streaming Sortformer), without embeddings.
+
+        Keeps the dev console Speakers tab, rename and merge working. Returns
+        the label to publish: if the user merged this label into another
+        one, the surviving label (the diarizer keeps emitting the old one).
+        """
+        label = stable_label
+        seen: set[str] = set()
+        while label in self._aliases and label not in seen:
+            seen.add(label)
+            label = self._aliases[label]
+        now = self.clock()
+        centroid = self._centroids.get(label)
+        if centroid is None:
+            centroid = SpeakerCentroid(vector=np.zeros(0, dtype=np.float32))
+            self._centroids[label] = centroid
+        centroid.observations += 1
+        centroid.last_seen_monotonic = now
+        centroid.last_similarity = 1.0
+        return label
+
     def reset(self) -> None:
         """Drop all session state. Called when capture starts so each session
         begins with a clean speaker table. Display names are also cleared —
@@ -257,6 +282,7 @@ class SpeakerRegistry:
         would actively mislead."""
         self._centroids.clear()
         self._display_names.clear()
+        self._aliases.clear()
         self._next_index = 0
         logger.info("speaker_registry.reset")
 
@@ -303,6 +329,10 @@ class SpeakerRegistry:
         dst.last_seen_monotonic = max(dst.last_seen_monotonic, src.last_seen_monotonic)
 
         del self._centroids[src_label]
+        # Diarizers with their own stable labels (observe_external) keep
+        # emitting src_label; route it to dst from now on.
+        self._aliases[src_label] = dst_label
+        self._aliases.pop(dst_label, None)
         # If the src had a custom display name and the dst didn't, inherit it
         # so the user's earlier rename doesn't get lost in the merge.
         src_name = self._display_names.pop(src_label, None)
