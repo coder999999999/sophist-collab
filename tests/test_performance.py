@@ -57,3 +57,17 @@ def test_single_discord_speaker_routes_chunk_to_bypass(monkeypatch: pytest.Monke
     assert orch._discord_single_speaker(pcm) is False
     rpc.is_active = lambda: False
     assert orch._discord_single_speaker(pcm) is False
+
+
+def test_speaker_during_unknown_member_still_attributes() -> None:
+    rpc = _rpc([[95.0, None, "12345678"]])
+    rpc.members = {}
+    member = rpc.speaker_during(100.0, 5.0)
+    assert member is not None and member.user_id == "12345678"
+    assert rpc.attribution_misses.get("unknown_member") == 1
+
+
+def test_speaker_during_counts_no_event_miss() -> None:
+    rpc = _rpc([])
+    assert rpc.speaker_during(100.0, 5.0) is None
+    assert rpc.attribution_misses.get("no_speaking_event_in_window") == 1

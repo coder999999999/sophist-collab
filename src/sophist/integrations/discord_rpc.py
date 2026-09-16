@@ -430,6 +430,12 @@ class DiscordRPCClient:
     _client_id: str = ""
     # Human-readable reason the last start() failed, for the UI chip.
     last_error: str | None = None
+    # Attribution diagnostics (surfaced in logs + snapshot).
+    attribution_hits: int = 0
+    attribution_misses: dict[str, int] = field(default_factory=dict)
+    speaking_events: int = 0
+    _last_miss_log: float = 0.0
+    _last_member_refresh: float = 0.0
     connecting: bool = False
     _start_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -627,6 +633,7 @@ class DiscordRPCClient:
                 overlap_per_user[uid] = overlap_per_user.get(uid, 0.0) + (o_end - o_start)
 
         if not overlap_per_user:
+            self._note_miss("no_speaking_event_in_window")
             return None
 
         # Winner = user with the most cumulative speaking time within the
@@ -635,7 +642,40 @@ class DiscordRPCClient:
             overlap_per_user.keys(),
             key=lambda u: (overlap_per_user[u], u),
         )
-        return self.members.get(winner_uid)
+        member = self.members.get(winner_uid)
+        if member is None:
+            # Discord says this user is talking but we never saw their voice
+            # state (joined while events were missed). Still attribute to
+            # them, and refresh the member list to learn their name.
+            self._note_miss("unknown_member")
+            self._schedule_member_refresh()
+            member = DiscordVoiceMember(user_id=winner_uid, username=f"Discord user …{winner_uid[-4:]}")
+        self.attribution_hits += 1
+        return member
+
+    def _note_miss(self, reason: str) -> None:
+        self.attribution_misses[reason] = self.attribution_misses.get(reason, 0) + 1
+        now = self._now()
+        if now - self._last_miss_log >= 15.0:
+            self._last_miss_log = now
+            logger.info(
+                "discord.attribution_miss",
+                reason=reason,
+                hits=self.attribution_hits,
+                misses=dict(self.attribution_misses),
+                speaking_events=self.speaking_events,
+                members=len(self.members),
+            )
+
+    def _schedule_member_refresh(self) -> None:
+        now = self._now()
+        if now - self._last_member_refresh < 20.0 or not self.connected:
+            return
+        self._last_member_refresh = now
+        try:
+            asyncio.get_running_loop().create_task(self._refresh_selected_channel())
+        except RuntimeError:
+            pass
 
     def snapshot(self) -> dict[str, Any]:
         """For /api/discord/state and the dev console."""
@@ -644,6 +684,11 @@ class DiscordRPCClient:
             "connected": self.connected,
             "connecting": self.connecting,
             "last_error": self.last_error,
+            "attribution": {
+                "hits": self.attribution_hits,
+                "misses": dict(self.attribution_misses),
+                "speaking_events": self.speaking_events,
+            },
             "mode": self.mode,
             "is_active": self.is_active(),
             "channel_id": self.current_channel_id,
@@ -984,6 +1029,7 @@ class DiscordRPCClient:
         # Use a single shared "now" for the timestamp store and the history
         # entry so they stay consistent.
         now = self._now()
+        self.speaking_events += 1
         self._speaking_starts[uid] = now
         # Append a still-open entry: end_ts will be set on SPEAKING_STOP, or
         # treated as "now" by attribution math while still open.

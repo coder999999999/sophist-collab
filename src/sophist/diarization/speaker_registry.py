@@ -34,6 +34,12 @@ _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # registry centroid from each mic chunk, so loopback echoes of the same
 # voice match here instead of spawning a phantom Speaker_X.
 USER_LABEL = "Speaker_USER"
+# Shared bucket for voices that match nobody once max_speakers is reached.
+UNKNOWN_LABEL = "Speaker_UNKNOWN"
+# Past the cap, only give a voice to its closest speaker if it's at least
+# this similar; below it the match would be a guess (live logs showed forced
+# assignments at 0.15-0.38).
+_CAP_MIN_SIMILARITY = 0.45
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:
@@ -191,7 +197,18 @@ class SpeakerRegistry:
 
         # 3. New speaker, unless we're at the cap: then the closest voice wins.
         if self.max_speakers and best_label is not None:
-            voices = [lbl for lbl in self._centroids if lbl != USER_LABEL]
+            voices = [lbl for lbl in self._centroids if lbl not in (USER_LABEL, UNKNOWN_LABEL)]
+            if len(voices) >= self.max_speakers and best_similarity < _CAP_MIN_SIMILARITY:
+                # Nobody is even close: labelling this as a real person would
+                # be a confident wrong answer. One shared "unknown" bucket.
+                if UNKNOWN_LABEL not in self._centroids:
+                    self._centroids[UNKNOWN_LABEL] = SpeakerCentroid(
+                        vector=np.zeros(0, dtype=np.float32), observations=0, last_seen_monotonic=now
+                    )
+                    self._display_names[UNKNOWN_LABEL] = "Unknown voice"
+                self._centroids[UNKNOWN_LABEL].observations += 1
+                logger.debug("speaker.cap_unknown", similarity=round(best_similarity, 3))
+                return UNKNOWN_LABEL
             if len(voices) >= self.max_speakers:
                 self._centroids[best_label].last_seen_monotonic = now
                 self._centroids[best_label].observations += 1

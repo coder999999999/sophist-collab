@@ -425,8 +425,11 @@ def test_max_speakers_caps_new_labels_to_closest_voice():
     reg = SpeakerRegistry(max_speakers=2)
     assert reg.resolve_segment(_seg(0.0, 3.0), _vec(1, 0, 0)) == "Speaker_A"
     assert reg.resolve_segment(_seg(4.0, 7.0), _vec(0, 1, 0)) == "Speaker_B"
-    # A third, unmatched voice closest to B goes to B instead of Speaker_C.
-    assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0.1, 0.5, 0.86)) == "Speaker_B"
+    # A third voice that is somewhat like B (cos ~0.5) goes to B, not Speaker_C.
+    assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0.1, 0.55, 0.83)) == "Speaker_B"
+    # A voice like nobody (cos ~0) goes to the shared unknown bucket.
+    assert reg.resolve_segment(_seg(12.0, 15.0), _vec(0, 0, 1)) == "Speaker_UNKNOWN"
+    assert reg.get_display_name("Speaker_UNKNOWN") == "Unknown voice"
 
 
 def test_no_cap_by_default():
@@ -434,3 +437,12 @@ def test_no_cap_by_default():
     reg.resolve_segment(_seg(0.0, 3.0), _vec(1, 0, 0))
     reg.resolve_segment(_seg(4.0, 7.0), _vec(0, 1, 0))
     assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0, 0, 1)) == "Speaker_C"
+
+
+
+def test_unknown_bucket_does_not_count_toward_cap():
+    reg = SpeakerRegistry(max_speakers=2)
+    reg.resolve_segment(_seg(0.0, 3.0), _vec(1, 0, 0))
+    reg.resolve_segment(_seg(4.0, 7.0), _vec(0, 1, 0))
+    assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0, 0, 1)) == "Speaker_UNKNOWN"
+    assert reg.resolve_segment(_seg(12.0, 15.0), _vec(0.98, 0.1, 0)) == "Speaker_A"
