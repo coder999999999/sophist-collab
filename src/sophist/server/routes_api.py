@@ -13,6 +13,7 @@ import structlog
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..config import masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
 
@@ -276,7 +277,7 @@ def build_api_router(ctx: Context) -> APIRouter:
     @router.get("/config")
     async def get_config() -> dict:
         """Active config with secrets masked. Read-only for the dev console."""
-        return _serialize_config_masked(ctx.config.model_dump())
+        return masked_config_dump(ctx.config)
 
     @router.get("/logs")
     async def get_logs(limit: int = 500) -> dict:
@@ -414,27 +415,3 @@ def build_api_router(ctx: Context) -> APIRouter:
         return {"ok": True, "enabled": effective}
 
     return router
-
-
-# Fields whose values are masked when surfaced to the dev console.
-# `token` covers the Discord bot token (discord_bot.token) — anyone with
-# it can control the bot, so never let it slip into /api/config.
-_MASKED_KEYS = frozenset(
-    {"hf_token", "auth_token", "api_key", "password", "token", "client_secret"}
-)
-
-
-def _serialize_config_masked(obj: Any) -> Any:
-    """Recursively walk the config dict, masking sensitive values."""
-    if isinstance(obj, dict):
-        out: dict[str, Any] = {}
-        for k, v in obj.items():
-            if k in _MASKED_KEYS and isinstance(v, str) and v:
-                # Show enough prefix to confirm it's the right secret without leaking it.
-                out[k] = v[:3] + "*" * max(0, len(v) - 3) if len(v) > 3 else "***"
-            else:
-                out[k] = _serialize_config_masked(v)
-        return out
-    if isinstance(obj, list):
-        return [_serialize_config_masked(v) for v in obj]
-    return obj

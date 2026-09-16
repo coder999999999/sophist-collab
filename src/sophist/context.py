@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .integrations.discord_bot.orchestrator import BotCaptureOrchestrator
     from .integrations.discord_rpc import DiscordRPCClient
     from .orchestrator import CaptureOrchestrator
+    from .recording import SessionRecorder
     from .server.llm_log import LLMCallLog
     from .server.log_buffer import LogRingBuffer
     from .server.metrics import MetricsCollector
@@ -65,6 +66,9 @@ class Context:
     # config.capture.capture_source; flipped at runtime via
     # POST /api/capture/source or /sophist start.
     capture_source: CaptureSource = "wasapi"
+    # Session recorder (WP0). Follows capture.state; None when not wired
+    # (tests) — callers must handle that.
+    recorder: SessionRecorder | None = field(default=None, repr=False)
 
     @classmethod
     def create(cls, config: Config) -> Context:

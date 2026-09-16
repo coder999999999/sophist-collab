@@ -413,6 +413,16 @@ server:
   # Open the web UI in the default browser on startup.
   auto_open_browser: true
 
+recording:
+  # Session recording: every capture session writes
+  # sessions/<timestamp>/{meta.json, transcript.jsonl, events.jsonl} so the
+  # brain can be replayed and benchmarked later. Transcript TEXT only —
+  # audio is never written. sessions/ is gitignored. Opt out with false.
+  enabled: true
+  dir: "sessions"
+  # Reserved for the STT bench (not wired yet). Leave false.
+  audio: false
+
 logging:
   level: "INFO"        # DEBUG, INFO, WARNING, ERROR
   format: "pretty"     # pretty (dev) or json (prod)

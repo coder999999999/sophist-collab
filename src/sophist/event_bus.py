@@ -42,12 +42,14 @@ class EventBus:
             except asyncio.QueueFull:
                 logger.warning("event_bus.queue_full", topic=topic)
 
-    async def subscribe(
+    async def open_queue(
         self,
         topics: list[str] | None = None,
         maxsize: int = 256,
-    ) -> AsyncIterator[Event]:
-        """Subscribe to specific topics, or all if topics is None."""
+    ) -> asyncio.Queue[Event]:
+        """Register a subscriber queue and return it. The registration is
+        complete when this returns, so events published afterwards are
+        guaranteed to land. Pair with `close_queue`."""
         queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=maxsize)
         async with self._lock:
             if topics is None:
@@ -55,17 +57,34 @@ class EventBus:
             else:
                 for t in topics:
                     self._topic_queues[t].append(queue)
+        return queue
+
+    async def close_queue(
+        self,
+        queue: asyncio.Queue[Event],
+        topics: list[str] | None = None,
+    ) -> None:
+        async with self._lock:
+            if topics is None:
+                if queue in self._wildcard_queues:
+                    self._wildcard_queues.remove(queue)
+            else:
+                for t in topics:
+                    if queue in self._topic_queues[t]:
+                        self._topic_queues[t].remove(queue)
+
+    async def subscribe(
+        self,
+        topics: list[str] | None = None,
+        maxsize: int = 256,
+    ) -> AsyncIterator[Event]:
+        """Subscribe to specific topics, or all if topics is None."""
+        queue = await self.open_queue(topics, maxsize)
         try:
             while True:
                 yield await queue.get()
         finally:
-            async with self._lock:
-                if topics is None:
-                    self._wildcard_queues.remove(queue)
-                else:
-                    for t in topics:
-                        if queue in self._topic_queues[t]:
-                            self._topic_queues[t].remove(queue)
+            await self.close_queue(queue, topics)
 
 
 class Topics:

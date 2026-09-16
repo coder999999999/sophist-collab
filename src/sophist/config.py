@@ -378,6 +378,22 @@ class ServerConfig(BaseModel):
     auto_open_browser: bool = True
 
 
+class RecordingConfig(BaseModel):
+    """Session recording (WP0). On capture start the recorder creates
+    `<dir>/<local-timestamp>/` with `meta.json` (masked config snapshot),
+    `transcript.jsonl` (every transcript.utterance) and `events.jsonl`
+    (every collab.* and brain.* event). Feedback votes land in
+    `feedback.jsonl`. Transcript text only — audio is never written unless
+    `audio: true` (reserved for the STT bench; not wired yet).
+    """
+
+    enabled: bool = True
+    # Relative paths resolve against the current working directory (the
+    # repo root when launched via `uv run sophist start`). Gitignored.
+    dir: str = "sessions"
+    audio: bool = False
+
+
 class LoggingConfig(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["pretty", "json"] = "pretty"
@@ -393,6 +409,7 @@ class Config(BaseModel):
     discord: DiscordConfig = DiscordConfig()
     discord_bot: DiscordBotConfig = DiscordBotConfig()
     server: ServerConfig = ServerConfig()
+    recording: RecordingConfig = RecordingConfig()
     logging: LoggingConfig = LoggingConfig()
 
 
@@ -428,3 +445,32 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
             }),
         })
     return cfg
+
+
+# Fields whose values are masked whenever config is surfaced (dev console
+# /api/config, session meta.json). `token` covers the Discord bot token.
+_MASKED_KEYS = frozenset(
+    {"hf_token", "auth_token", "api_key", "password", "token", "client_secret"}
+)
+
+
+def mask_secrets(obj: object) -> object:
+    """Recursively walk a config dump, masking sensitive string values."""
+    if isinstance(obj, dict):
+        out: dict[str, object] = {}
+        for k, v in obj.items():
+            if k in _MASKED_KEYS and isinstance(v, str) and v:
+                # Enough prefix to recognise the secret without leaking it.
+                out[k] = v[:3] + "*" * max(0, len(v) - 3) if len(v) > 3 else "***"
+            else:
+                out[k] = mask_secrets(v)
+        return out
+    if isinstance(obj, list):
+        return [mask_secrets(v) for v in obj]
+    return obj
+
+
+def masked_config_dump(cfg: Config) -> dict[str, object]:
+    dumped = mask_secrets(cfg.model_dump(mode="json"))
+    assert isinstance(dumped, dict)
+    return dumped
