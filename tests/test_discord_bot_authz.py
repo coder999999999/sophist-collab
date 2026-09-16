@@ -83,13 +83,22 @@ def _cog(**bot_kwargs: Any) -> Any:
     return build_sophist_cog(_ctx(**bot_kwargs), SimpleNamespace())
 
 
-def test_every_command_is_gated_including_nested_subgroups() -> None:
-    """`persona set` etc. live in a subgroup — group-level `checks=` only
-    propagate one parent level, so the cog check has to cover them."""
+_EXPECTED_COMMANDS = {
+    "sophist join",
+    "sophist leave",
+    "sophist start",
+    "sophist stop",
+    "sophist status",
+    "sophist post-results",
+}
+
+
+def test_command_surface_matches_what_the_gate_tests_walk() -> None:
+    """The gate tests below iterate `walk_commands()`, so they only prove
+    coverage for what it yields. Pin the surface so a new command or
+    subgroup forces this list — and a look at its gating — to be updated."""
     names = {c.qualified_name for c in _cog().walk_commands()}
-    assert "sophist join" in names
-    assert "sophist persona set" in names  # nested one level deeper
-    assert "sophist post-results" in names
+    assert names == _EXPECTED_COMMANDS
 
 
 @pytest.mark.asyncio
@@ -183,7 +192,9 @@ async def test_pycord_actually_invokes_the_gate_for_every_command() -> None:
         assert await command.can_run(_FakeCommandCtx(4242, name, bot)) is True, name
         assert await command.can_run(_FakeCommandCtx(1337, name, bot)) is False, name
         checked += 1
-    assert checked >= 9, f"expected the full command surface, walked only {checked}"
+    assert checked == len(_EXPECTED_COMMANDS), (
+        f"expected the full command surface, walked only {checked}"
+    )
 
 
 @pytest.mark.asyncio

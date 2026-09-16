@@ -79,9 +79,8 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
             """Gate every `/sophist *` command on the operator allowlist.
 
             py-cord runs this from `ApplicationCommand.can_run` for every
-            command in the cog, including nested subgroups like
-            `/sophist persona set` — each level's `invoke` calls `prepare`,
-            which runs the checks. One cog-level hook is used rather than
+            command in the cog, including any nested subgroup added later —
+            each level's `invoke` calls `prepare`, which runs the checks. One cog-level hook is used rather than
             per-command decorators so a command added later cannot ship
             without a gate. Anything registered OUTSIDE the cog is not
             covered: in particular autocomplete callbacks run no checks at
