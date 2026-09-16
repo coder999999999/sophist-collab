@@ -7,7 +7,7 @@ from typing import Literal
 
 import structlog
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = structlog.get_logger(__name__)
 
@@ -142,43 +142,135 @@ class DiarizationConfig(BaseModel):
     centroid_update_threshold: float = Field(default=0.75, ge=0.3, le=0.99)
 
 
-class LLMConfig(BaseModel):
-    endpoint: str = "http://localhost:11434"
-    # Default: qwen2.5:14b-instruct-q4_K_M. Per docs/issues.md §4c, smaller
-    # models hedge instead of arguing — 14b is the sweet spot on a 4090 for
-    # rebuttal quality while still leaving ~8 GB free for Whisper + pyannote.
-    # Pull with:
-    #   ollama pull qwen2.5:14b-instruct-q4_K_M
-    #
-    # Model picker (better → faster, more VRAM → less):
-    #   qwen2.5:14b-instruct-q4_K_M   — recommended on 24 GB cards (default)
-    #   qwen2.5:7b-instruct-q4_K_M    — surprisingly strong for size
-    #   qwen2.5:3b-instruct           — fast, weaker counter-arguments
-    #   llama3.1:8b-instruct-q4_K_M   — fallacy-classification only
-    #   gemma2:9b-instruct-q4_K_M     — different failure modes, worth A/B'ing
+ProviderId = Literal["ollama", "openai", "openrouter"]
+CLOUD_PROVIDERS: frozenset[str] = frozenset({"openai", "openrouter"})
+
+
+class LaneConfig(BaseModel):
+    provider: ProviderId = "ollama"
+    model: str
+    max_tokens: int = Field(ge=32, le=4096)
+    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+
+
+class FastLaneConfig(LaneConfig):
+    """The fast lane: ONE small structured call per round (topic, mode,
+    triggers, at most one play). Must stay cheap and quick."""
+
+    # Measured on the reference 4090 (18-line meeting transcript, warm):
+    #   qwen2.5:3b-instruct         p50 ~1.6-1.8 s, valid JSON, but 0/24
+    #                               catchup quotes verifiable and mode stuck
+    #                               at "unknown" (so no triggers/plays ever)
+    #   llama3.1:8b-instruct-q4_K_M p50 ~1.7-3.7 s (GPU shared), 24/24
+    #                               quotes verifiable, correct mode, triggers
+    #   qwen2.5:14b-instruct-q4_K_M p50 ~5.0-5.4 s
+    # → 8B is the fastest model whose rounds survive the quote checks.
+    model: str = "llama3.1:8b-instruct-q4_K_M"
+    max_tokens: int = Field(default=350, ge=32, le=4096)
+    # Cadence: a round fires when this many new words arrived since the
+    # last round, OR a speaker turn closed, OR `max_interval_seconds`
+    # passed with any new text. Silent rounds are skipped entirely.
+    min_new_words: int = Field(default=25, ge=1, le=500)
+    max_interval_seconds: float = Field(default=8.0, ge=1.0, le=120.0)
+    # Transcript lines sent per round.
+    buffer_lines: int = Field(default=40, ge=5, le=200)
+
+
+class DeepLaneConfig(LaneConfig):
+    """The deep lane: bigger model for lookups, fact-checks and tap actions."""
+
     model: str = "qwen2.5:14b-instruct-q4_K_M"
-    # Cap on tokens the LLM may generate per call. Counter-arguments are
-    # 2-3 sentences anyway and useful responses run ~100-150 tokens; 200
-    # gives headroom without letting the model rant. Higher → slower
-    # rendering. Don't go above ~300 unless you really want longer answers.
-    max_tokens: int = 200
-    temperature: float = 0.4
-    # Ollama context window in tokens (KV cache size). Passed as
-    # `options.num_ctx` on every /api/chat request — Ollama's per-request
-    # value overrides the server default, so what we send here is what
-    # actually runs. 16384 is the sweet spot on a 24 GB 4090 for
-    # qwen2.5:14b: ~3 GB of KV cache, leaves ~8 GB for whisper + pyannote.
-    # Push to 32768 if you switch to qwen2.5:7b. Going above ~32k on a 14b
-    # quant will OOM or silently CPU-offload (which kills latency).
-    num_ctx: int = 16384
-    # Lines of prior transcript included as context per analysis call.
-    # Expanded now that the model can actually see them (num_ctx >> 2048).
-    # ~60 lines is ~3-5 minutes of dialogue, enough for the LLM to track
-    # who said what.
-    context_window_lines: int = 60
-    # Don't fire the LLM unless regex flagged something OR this many new lines
-    # have accumulated. Saves compute.
-    min_lines_to_trigger: int = 6
+    max_tokens: int = Field(default=500, ge=32, le=4096)
+    temperature: float = Field(default=0.3, ge=0.0, le=2.0)
+
+
+class OllamaProviderConfig(BaseModel):
+    # 127.0.0.1, not localhost: on this class of Windows machine `localhost`
+    # resolves to ::1 first and Ollama listens on IPv4 only.
+    endpoint: str = "http://127.0.0.1:11434"
+    # KV cache size per request. The fast-lane prompt is ~2k tokens and the
+    # deep lane's catch-up a few k; 8192 keeps both lanes loaded side by
+    # side on a 24 GB card next to the speech models.
+    num_ctx: int = Field(default=8192, ge=2048, le=131072)
+    # How long Ollama keeps a model in VRAM after a call. Long enough that
+    # both lanes stay warm for a whole conversation.
+    keep_alive: str = "30m"
+
+
+class OpenAICompatPresetConfig(BaseModel):
+    base_url: str
+    # Name of the environment variable holding the key. Keys are NEVER read
+    # from YAML.
+    api_key_env: str
+    # Suggestions for the UI model picker; any model string is accepted.
+    models: list[str] = Field(default_factory=list)
+
+
+class ProvidersConfig(BaseModel):
+    ollama: OllamaProviderConfig = OllamaProviderConfig()
+    openai: OpenAICompatPresetConfig = OpenAICompatPresetConfig(
+        base_url="https://api.openai.com/v1",
+        api_key_env="OPENAI_API_KEY",
+        models=["gpt-5.4-mini", "gpt-5.6-luna"],
+    )
+    openrouter: OpenAICompatPresetConfig = OpenAICompatPresetConfig(
+        base_url="https://openrouter.ai/api/v1",
+        api_key_env="OPENROUTER_API_KEY",
+        models=[
+            "anthropic/claude-haiku-4.5",
+            "google/gemini-3.5-flash-lite",
+            "deepseek/deepseek-v4-flash",
+        ],
+    )
+
+
+class ModelPrice(BaseModel):
+    """USD per 1M tokens. YAML keys: `in`, `out`, optional `cache_read`."""
+
+    model_config = {"populate_by_name": True}
+
+    input: float = Field(default=0.0, ge=0.0, alias="in")
+    output: float = Field(default=0.0, ge=0.0, alias="out")
+    cache_read: float | None = Field(default=None, ge=0.0)
+
+
+def _default_prices() -> dict[str, ModelPrice]:
+    # Estimates from docs/sidekick-plan.md §4.3 (Sept 2026). Verify against
+    # the vendor's pricing page before trusting the meter to the cent.
+    # Keys match the model string; an OpenRouter "vendor/model" id also
+    # matches a key equal to the part after the slash.
+    return {
+        "gpt-5.4-mini": ModelPrice(input=0.75, output=4.50),
+        "gpt-5.6-luna": ModelPrice(input=0.20, output=1.20),
+        "claude-haiku-4.5": ModelPrice(input=1.00, output=5.00, cache_read=0.10),
+        "gemini-3.5-flash-lite": ModelPrice(input=0.30, output=2.50),
+        "deepseek-v4-flash": ModelPrice(input=0.14, output=0.28),
+    }
+
+
+class BrainConfig(BaseModel):
+    """Two-lane brain + LLM providers (sidekick v3, WP1/WP2).
+
+    Provider + model per lane can also be switched at runtime from the UI
+    (PUT /api/brain/settings); runtime changes are in-memory only.
+    """
+
+    fast: FastLaneConfig = FastLaneConfig()
+    deep: DeepLaneConfig = DeepLaneConfig()
+    # Must be true before any cloud provider (openai / openrouter) is used:
+    # with a cloud lane, the TEXT of the transcript window is sent to that
+    # vendor. Audio never leaves the machine.
+    cloud_transcript_consent: bool = False
+    providers: ProvidersConfig = ProvidersConfig()
+    prices: dict[str, ModelPrice] = Field(default_factory=_default_prices)
+    # Per-call HTTP timeout.
+    timeout_seconds: float = Field(default=60.0, ge=5.0, le=600.0)
+
+    @field_validator("prices", mode="after")
+    @classmethod
+    def _merge_default_prices(cls, v: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        # User entries add to / override the built-in table.
+        return {**_default_prices(), **v}
 
 
 class TurnConfig(BaseModel):
@@ -204,42 +296,29 @@ class TurnConfig(BaseModel):
 
 
 SourceName = Literal["notes", "web", "wikipedia"]
-ArgueMode = Literal["off", "steelman", "push_back", "devils_advocate"]
-Verbosity = Literal["off", "low", "medium", "high"]
+Chattiness = Literal["quiet", "normal", "chatty"]
 
 
 class CollabConfig(BaseModel):
-    """Sophist Collab brain (v2) — the quiet co-pilot.
-
-    Replaces v1's AnalysisConfig + PersonaConfig. Goal-driven (no persona),
-    suggestions are soft (no "say this"), quote-don't-paraphrase. See
-    PRODUCT.md.
+    """Sidekick context: goal, lookup sources, chattiness. The LLM lanes
+    live under `brain:`. Goal-driven (no persona), plays are suggestions
+    (never "say this"), quote-don't-paraphrase. See PRODUCT.md and
+    docs/sidekick-plan.md.
     """
 
     # Free-text goal: "1:1 with my manager", "customer call with Acme",
     # "brainstorm with design team — look up references they mention." The
-    # brain reads this on every summarize/lookup/suggestion pass.
+    # brain reads this on every fast-lane round and deep-lane action.
     goal: str = ""
     # Which retrieval backends to consult. Defaults skip web (off by default
     # until the user opts in, since it hits the internet).
     sources: list[SourceName] = Field(default_factory=lambda: ["notes", "wikipedia"])
-    # Suggestion-stream chattiness. "off" disables the additive layer
-    # entirely (lookups still fire); higher tiers raise the LLM's threshold
-    # for emitting "you could ask / you could mention" pills.
-    verbosity: Verbosity = "low"
-    # Rolling-summary cadence. Phase 1 default is ~10s of new audio before
-    # the summarizer re-runs; small enough to feel live, big enough to
-    # batch the LLM cost.
-    summary_interval_seconds: int = Field(default=10, ge=2, le=120)
-    # Cap on retrieval calls per rolling 60s. Each lookup is real cost
-    # (model time + possibly a network call). 6/min keeps the inline-card
-    # stream scannable.
+    # How often the brain offers plays: quiet doubles the per-mode
+    # cooldowns, chatty halves them. Adjustable live from the UI.
+    chattiness: Chattiness = "normal"
+    # Cap on AUTO lookups / fact-checks per rolling 60s (tap actions are not
+    # capped — you asked). Each one is a retrieval + a deep-lane call.
     lookup_budget_per_minute: int = Field(default=6, ge=1, le=60)
-    # v0.2 argue-mode switcher. Off by default for the quiet-co-pilot
-    # baseline. Steelman supports the user's own statements; push_back
-    # surfaces contradicting evidence against other speakers' claims;
-    # devils_advocate pressure-tests strong assertions from anyone.
-    argue_mode: ArgueMode = "off"
     # Markdown directory indexed at startup for the notes lookup source.
     # None disables the notes source even if it's listed above.
     notes_path: Path | None = None
@@ -407,6 +486,22 @@ class ServerConfig(BaseModel):
     auto_open_browser: bool = True
 
 
+class RecordingConfig(BaseModel):
+    """Session recording (WP0). On capture start the recorder creates
+    `<dir>/<local-timestamp>/` with `meta.json` (masked config snapshot),
+    `transcript.jsonl` (every transcript.utterance) and `events.jsonl`
+    (every collab.* and brain.* event). Feedback votes land in
+    `feedback.jsonl`. Transcript text only — audio is never written unless
+    `audio: true` (reserved for the STT bench; not wired yet).
+    """
+
+    enabled: bool = True
+    # Relative paths resolve against the current working directory (the
+    # repo root when launched via `uv run sophist start`). Gitignored.
+    dir: str = "sessions"
+    audio: bool = False
+
+
 class LoggingConfig(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["pretty", "json"] = "pretty"
@@ -417,11 +512,12 @@ class Config(BaseModel):
     capture: CaptureConfig = CaptureConfig()
     transcription: TranscriptionConfig = TranscriptionConfig()
     diarization: DiarizationConfig = DiarizationConfig()
-    llm: LLMConfig = LLMConfig()
+    brain: BrainConfig = BrainConfig()
     collab: CollabConfig = CollabConfig()
     discord: DiscordConfig = DiscordConfig()
     discord_bot: DiscordBotConfig = DiscordBotConfig()
     server: ServerConfig = ServerConfig()
+    recording: RecordingConfig = RecordingConfig()
     logging: LoggingConfig = LoggingConfig()
 
 
@@ -440,6 +536,7 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
     # first-run trap on Windows.
     with p.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
+    _warn_retired_keys(raw)
     cfg = Config(**raw)
     # Back-compat for the pre-mic config field `capture.device_index`. If the
     # user hasn't set the new `loopback_device_index`, promote the old value
@@ -457,3 +554,52 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
             }),
         })
     return cfg
+
+
+def _warn_retired_keys(raw: dict[str, object]) -> None:
+    """Old keys are ignored (pydantic drops unknown fields); say so once so
+    someone editing them isn't left wondering why nothing changes."""
+    if "llm" in raw:
+        logger.warning(
+            "config.retired_block",
+            block="llm",
+            replacement="brain (brain.fast / brain.deep / brain.providers.ollama.endpoint)",
+        )
+    collab = raw.get("collab")
+    if isinstance(collab, dict):
+        for key, repl in (
+            ("verbosity", "collab.chattiness"),
+            ("argue_mode", "debate mode (detected automatically, or pinned from the UI)"),
+            ("summary_interval_seconds", "brain.fast.max_interval_seconds"),
+        ):
+            if key in collab:
+                logger.warning("config.retired_key", key=f"collab.{key}", replacement=repl)
+
+
+# Fields whose values are masked whenever config is surfaced (dev console
+# /api/config, session meta.json). `token` covers the Discord bot token.
+_MASKED_KEYS = frozenset(
+    {"hf_token", "auth_token", "api_key", "password", "token", "client_secret"}
+)
+
+
+def mask_secrets(obj: object) -> object:
+    """Recursively walk a config dump, masking sensitive string values."""
+    if isinstance(obj, dict):
+        out: dict[str, object] = {}
+        for k, v in obj.items():
+            if k in _MASKED_KEYS and isinstance(v, str) and v:
+                # Enough prefix to recognise the secret without leaking it.
+                out[k] = v[:3] + "*" * max(0, len(v) - 3) if len(v) > 3 else "***"
+            else:
+                out[k] = mask_secrets(v)
+        return out
+    if isinstance(obj, list):
+        return [mask_secrets(v) for v in obj]
+    return obj
+
+
+def masked_config_dump(cfg: Config) -> dict[str, object]:
+    dumped = mask_secrets(cfg.model_dump(mode="json"))
+    assert isinstance(dumped, dict)
+    return dumped

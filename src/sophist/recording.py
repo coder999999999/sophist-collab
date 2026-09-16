@@ -1,0 +1,197 @@
+"""Session recording (WP0).
+
+Every capture session becomes a directory the bench (WP3) can replay:
+
+    sessions/<local-timestamp>/
+        meta.json         masked config snapshot + start/stop times
+        transcript.jsonl  one transcript.utterance payload per line
+        events.jsonl      every collab.* and brain.* event: {"topic","data","ts"}
+        feedback.jsonl    play votes from POST /api/collab/feedback (WP9)
+
+The recorder is always subscribed to the bus (wildcard) and follows
+`capture.state`: "listening" opens a new session directory, "stopped"
+closes it. Because a single subscription sees events in publish order,
+every utterance published after the "listening" state lands in the new
+session — no race with the orchestrator.
+
+Transcript text only. Audio is never written (`recording.audio` is
+reserved for the STT bench and not wired yet).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import IO, Any
+
+import structlog
+
+from .config import Config, masked_config_dump
+from .event_bus import Event, EventBus, Topics
+
+logger = structlog.get_logger(__name__)
+
+_EVENT_PREFIXES = ("collab.", "brain.")
+
+
+class SessionRecorder:
+    def __init__(self, bus: EventBus, config: Config) -> None:
+        self._bus = bus
+        self._config = config
+        self._rec_cfg = config.recording
+        self._task: asyncio.Task[None] | None = None
+        self._dir: Path | None = None
+        self._transcript: IO[str] | None = None
+        self._events: IO[str] | None = None
+        self._meta: dict[str, Any] = {}
+        self._counts = {"utterances": 0, "events": 0, "feedback": 0}
+
+    # ── Lifecycle ───────────────────────────────────────────────────────────
+
+    async def open(self) -> None:
+        """Subscribe to the bus. Idempotent. No-op when recording is off."""
+        if not self._rec_cfg.enabled:
+            logger.info("recording.disabled")
+            return
+        if self._task is not None and not self._task.done():
+            return
+        # Register before returning so a capture.state published right
+        # after open() is never missed.
+        queue = await self._bus.open_queue(topics=None, maxsize=2048)
+        self._task = asyncio.create_task(self._listen(queue))
+
+    async def close(self) -> None:
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        self._task = None
+        self.stop_session()
+
+    @property
+    def current_dir(self) -> Path | None:
+        return self._dir
+
+    # ── Session files ───────────────────────────────────────────────────────
+
+    def start_session(self, capture: dict[str, Any] | None = None) -> Path:
+        """Open a fresh session directory. Closes any open session first."""
+        self.stop_session()
+        root = Path(self._rec_cfg.dir)
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%dT%H-%M-%S")
+        path = root / stamp
+        suffix = 1
+        while path.exists():
+            suffix += 1
+            path = root / f"{stamp}-{suffix}"
+        try:
+            path.mkdir(parents=True, exist_ok=False)
+        except OSError as e:
+            logger.error(
+                "recording.mkdir_failed",
+                path=str(path),
+                error=str(e),
+                hint="Check recording.dir in config.yaml is writable, or set recording.enabled: false.",
+            )
+            raise
+        self._dir = path
+        self._counts = {"utterances": 0, "events": 0, "feedback": 0}
+        self._meta = {
+            "started_at": _utc_now(),
+            "stopped_at": None,
+            "capture": capture or {},
+            "config": masked_config_dump(self._config),
+        }
+        self._write_meta()
+        # Line-buffered so a crash loses at most the line being written.
+        self._transcript = (path / "transcript.jsonl").open("a", encoding="utf-8", buffering=1)
+        self._events = (path / "events.jsonl").open("a", encoding="utf-8", buffering=1)
+        logger.info("recording.session_started", path=str(path))
+        return path
+
+    def stop_session(self) -> None:
+        if self._dir is None:
+            return
+        for fh in (self._transcript, self._events):
+            if fh is not None:
+                try:
+                    fh.close()
+                except OSError:
+                    pass
+        self._transcript = None
+        self._events = None
+        self._meta["stopped_at"] = _utc_now()
+        self._meta["counts"] = dict(self._counts)
+        try:
+            self._write_meta()
+        except OSError:
+            logger.warning("recording.meta_write_failed", path=str(self._dir))
+        logger.info("recording.session_stopped", path=str(self._dir), **self._counts)
+        self._dir = None
+
+    def record_utterance(self, payload: dict[str, Any]) -> None:
+        if self._transcript is None:
+            return
+        self._transcript.write(json.dumps(payload, ensure_ascii=False, default=str) + "\n")
+        self._counts["utterances"] += 1
+
+    def record_event(self, topic: str, payload: dict[str, Any]) -> None:
+        if self._events is None:
+            return
+        line = {"topic": topic, "data": payload, "ts": _utc_now()}
+        self._events.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+        self._counts["events"] += 1
+
+    def append_feedback(self, record: dict[str, Any]) -> bool:
+        """Append one vote to feedback.jsonl. False when not recording."""
+        if self._dir is None:
+            return False
+        with (self._dir / "feedback.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+        self._counts["feedback"] += 1
+        return True
+
+    # ── Internals ───────────────────────────────────────────────────────────
+
+    async def _listen(self, queue: asyncio.Queue[Event]) -> None:
+        try:
+            while True:
+                ev = await queue.get()
+                self._handle(ev.topic, ev.payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("recording.listen_crashed")
+        finally:
+            await self._bus.close_queue(queue, topics=None)
+
+    def _handle(self, topic: str, payload: dict[str, Any]) -> None:
+        try:
+            if topic == Topics.CAPTURE_STATE:
+                state = payload.get("state")
+                if state == "listening":
+                    self.start_session(capture=dict(payload))
+                elif state == "stopped":
+                    self.stop_session()
+            elif topic == Topics.TRANSCRIPT_UTTERANCE:
+                self.record_utterance(payload)
+            elif topic.startswith(_EVENT_PREFIXES):
+                self.record_event(topic, payload)
+        except Exception:
+            logger.exception("recording.write_failed", topic=topic)
+
+    def _write_meta(self) -> None:
+        if self._dir is None:
+            return
+        (self._dir / "meta.json").write_text(
+            json.dumps(self._meta, indent=2, ensure_ascii=False, default=str),
+            encoding="utf-8",
+        )
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat()
