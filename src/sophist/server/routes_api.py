@@ -6,6 +6,8 @@ frozen contract in docs/sidekick-contract.md.
 
 from __future__ import annotations
 
+import asyncio
+
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -362,12 +364,27 @@ def build_api_router(ctx: Context) -> APIRouter:
             return {
                 "enabled": False,
                 "connected": False,
+                "connecting": False,
+                "last_error": None,
                 "mode": "off",
                 "is_active": False,
                 "channel_id": None,
                 "channel_name": None,
                 "members": [],
             }
+        return ctx.discord_rpc.snapshot()
+
+    @router.post("/discord/connect")
+    async def discord_connect() -> dict:
+        """(Re)try the Discord RPC connection. Returns immediately; progress
+        and the result arrive as discord.state events (connecting, connected,
+        last_error). Discord shows its Authorize dialog if needed."""
+        if ctx.discord_rpc is None:
+            raise HTTPException(
+                503, "Discord integration is off. Set discord.enabled: true in config/config.yaml and restart."
+            )
+        if not ctx.discord_rpc.connected:
+            asyncio.create_task(ctx.discord_rpc.start())
         return ctx.discord_rpc.snapshot()
 
     @router.post("/discord/mode")

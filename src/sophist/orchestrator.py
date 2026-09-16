@@ -85,6 +85,12 @@ class CaptureOrchestrator:
 
         # Start the sidekick brain (fast-lane loop). It reads
         # TRANSCRIPT_UTTERANCE from the bus.
+        # Discord RPC gives exact speaker names. If it isn't connected yet
+        # (Discord started late, or the Authorize dialog was dismissed), try
+        # again now in the background; capture doesn't wait for it.
+        if ctx.discord_rpc is not None and not ctx.discord_rpc.connected:
+            asyncio.create_task(ctx.discord_rpc.start())
+
         if ctx.collab_pipeline is not None:
             await ctx.collab_pipeline.start()
         # Start the v1 synthesizer if any consumer still wires one up. With

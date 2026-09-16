@@ -419,3 +419,18 @@ def test_four_speaker_conversation_yields_four_labels():
     assert len(labels_seen) <= 5, f"Too many labels: {sorted(labels_seen)}"
     # And realistically should be exactly 4.
     assert len(labels_seen) == 4, f"Expected 4 labels, got {sorted(labels_seen)}"
+
+
+def test_max_speakers_caps_new_labels_to_closest_voice():
+    reg = SpeakerRegistry(max_speakers=2)
+    assert reg.resolve_segment(_seg(0.0, 3.0), _vec(1, 0, 0)) == "Speaker_A"
+    assert reg.resolve_segment(_seg(4.0, 7.0), _vec(0, 1, 0)) == "Speaker_B"
+    # A third, unmatched voice closest to B goes to B instead of Speaker_C.
+    assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0.1, 0.5, 0.86)) == "Speaker_B"
+
+
+def test_no_cap_by_default():
+    reg = SpeakerRegistry()
+    reg.resolve_segment(_seg(0.0, 3.0), _vec(1, 0, 0))
+    reg.resolve_segment(_seg(4.0, 7.0), _vec(0, 1, 0))
+    assert reg.resolve_segment(_seg(8.0, 11.0), _vec(0, 0, 1)) == "Speaker_C"

@@ -84,6 +84,12 @@ class SpeakerRegistry:
     # wrong-but-above-threshold match makes subsequent wrong matches even
     # more likely. Set equal to `threshold` to disable (always update).
     centroid_update_threshold: float = 0.75
+    # Cap on distinct voices (excluding the local mic user). Once reached, a
+    # voice that matches nobody is given to its closest existing speaker
+    # instead of minting Speaker_G, _H, _I... Compressed call audio makes
+    # one person drift below the match threshold often; unbounded labels
+    # were the main visible diarization failure. None = no cap.
+    max_speakers: int | None = None
     # Injectable monotonic clock — tests substitute a FakeClock here.
     clock: Callable[[], float] = field(default=time.monotonic)
     # Private state.
@@ -183,7 +189,19 @@ class SpeakerRegistry:
                 )
                 return recent
 
-        # 3. New speaker.
+        # 3. New speaker, unless we're at the cap: then the closest voice wins.
+        if self.max_speakers and best_label is not None:
+            voices = [lbl for lbl in self._centroids if lbl != USER_LABEL]
+            if len(voices) >= self.max_speakers:
+                self._centroids[best_label].last_seen_monotonic = now
+                self._centroids[best_label].observations += 1
+                logger.debug(
+                    "speaker.cap_assigned",
+                    stable=best_label,
+                    similarity=round(best_similarity, 3),
+                    cap=self.max_speakers,
+                )
+                return best_label
         new_label = self._next_label()
         if embedding is not None:
             centroid_vec = embedding.astype(np.float32, copy=True)

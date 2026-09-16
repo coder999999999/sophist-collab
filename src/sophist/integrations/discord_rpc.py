@@ -90,6 +90,52 @@ OP_PONG = 4
 # connectivity; `rpc.voice.read` unlocks voice channel + speaking events.
 _DEFAULT_SCOPES = ["rpc", "rpc.voice.read"]
 
+# Where the Discord RPC access token is remembered between runs, so the
+# "Authorize" dialog only appears once. Local to this Windows user; the token
+# only grants read access to voice state through the local Discord client.
+_TOKEN_CACHE = os.path.join(
+    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Sophist", "discord_rpc_token.json"
+)
+
+
+def _load_cached_token(client_id: str, path: str = _TOKEN_CACHE) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError):
+        return None
+    if data.get("client_id") != client_id:
+        return None
+    if float(data.get("expires_at") or 0) <= time.time() + 60:
+        return None
+    token = data.get("access_token")
+    return token if isinstance(token, str) and token else None
+
+
+def _save_cached_token(
+    client_id: str, token: str, expires_in: float | None, path: str = _TOKEN_CACHE
+) -> None:
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fp:
+            json.dump(
+                {
+                    "client_id": client_id,
+                    "access_token": token,
+                    "expires_at": time.time() + float(expires_in or 7 * 24 * 3600),
+                },
+                fp,
+            )
+    except OSError as e:
+        logger.warning("discord.token_cache_write_failed", error=str(e))
+
+
+def _clear_cached_token(path: str = _TOKEN_CACHE) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
 _PIPE_BASE = r"\\.\pipe\discord-ipc-"
 _TOKEN_URL = "https://discord.com/api/oauth2/token"
 
@@ -382,6 +428,10 @@ class DiscordRPCClient:
     # Set in start() based on whether config provides a client_id.
     _using_streamkit: bool = False
     _client_id: str = ""
+    # Human-readable reason the last start() failed, for the UI chip.
+    last_error: str | None = None
+    connecting: bool = False
+    _start_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
         # Honor configured default. Caller can later flip with set_mode().
@@ -390,7 +440,21 @@ class DiscordRPCClient:
     # ── Public API ──────────────────────────────────────────────────────────
 
     async def start(self) -> None:
-        """Connect to Discord IPC + authorize + subscribe. Idempotent."""
+        """Connect to Discord IPC + authorize + subscribe. Idempotent and
+        safe to call again after a failure (e.g. the user dismissed the
+        Authorize dialog): the UI's Connect button and capture start retry."""
+        if self.connected or self._start_lock.locked():
+            return
+        async with self._start_lock:
+            self.connecting = True
+            await self._publish_state()
+            try:
+                await self._start_locked()
+            finally:
+                self.connecting = False
+                await self._publish_state()
+
+    async def _start_locked(self) -> None:
         if self.connected:
             return
         if not self.config.enabled:
@@ -449,6 +513,7 @@ class DiscordRPCClient:
                 self._event_task = None
                 raise
             self.connected = True
+            self.last_error = None
             await self._publish_state()
             logger.info(
                 "discord.ready",
@@ -457,6 +522,7 @@ class DiscordRPCClient:
             )
         except Exception as e:
             logger.warning("discord.start_failed", error=str(e))
+            self.last_error = _friendly_rpc_error(e)
             await self._cleanup_connection()
 
     async def stop(self) -> None:
@@ -563,6 +629,8 @@ class DiscordRPCClient:
         return {
             "enabled": self.config.enabled,
             "connected": self.connected,
+            "connecting": self.connecting,
+            "last_error": self.last_error,
             "mode": self.mode,
             "is_active": self.is_active(),
             "channel_id": self.current_channel_id,
@@ -606,6 +674,16 @@ class DiscordRPCClient:
         # OAuth2 → Redirects page. The token-exchange step below DOES pass
         # redirect_uri because Discord's /api/oauth2/token endpoint follows
         # the standard OAuth2 spec and requires it.
+        cached = _load_cached_token(self._client_id)
+        if cached:
+            try:
+                await self._request("AUTHENTICATE", args={"access_token": cached})
+                self._access_token = cached
+                logger.info("discord.authenticated_from_cache")
+                return
+            except Exception as e:
+                logger.info("discord.cached_token_rejected", error=str(e))
+                _clear_cached_token()
         scopes = self.config.scopes or _DEFAULT_SCOPES
         logger.info(
             "discord.authorize_request",
@@ -615,6 +693,7 @@ class DiscordRPCClient:
         auth_resp = await self._request(
             "AUTHORIZE",
             args={"client_id": self._client_id, "scopes": scopes},
+            timeout=120.0,  # waits for the user to click Authorize in Discord
         )
         code = auth_resp.get("data", {}).get("code")
         if not code:
@@ -658,6 +737,7 @@ class DiscordRPCClient:
         await self._request(
             "AUTHENTICATE", args={"access_token": self._access_token}
         )
+        _save_cached_token(self._client_id, self._access_token, token_data.get("expires_in"))
         logger.debug("discord.authenticated")
 
     async def _subscribe_global(self) -> None:
@@ -933,6 +1013,7 @@ class DiscordRPCClient:
         cmd: str,
         args: dict[str, Any] | None = None,
         evt: str | None = None,
+        timeout: float = 30.0,
     ) -> dict[str, Any]:
         """Send a command and await its response (matched by nonce)."""
         assert self._conn is not None
@@ -946,7 +1027,7 @@ class DiscordRPCClient:
         self._pending[nonce] = future
         try:
             await self._conn.send(OP_FRAME, payload)
-            return await asyncio.wait_for(future, timeout=30.0)
+            return await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError as e:
             self._pending.pop(nonce, None)
             raise RuntimeError(f"Discord RPC command {cmd} timed out") from e
@@ -970,3 +1051,18 @@ class DiscordRPCClient:
         if self._conn is not None:
             await self._conn.close()
             self._conn = None
+
+
+def _friendly_rpc_error(e: Exception) -> str:
+    msg = str(e)
+    low = msg.lower()
+    if "cancelled authorization" in low or "canceled authorization" in low:
+        return (
+            "Authorization was cancelled in Discord. Click Connect and approve "
+            "'Streamkit' in the Discord window."
+        )
+    if "timed out" in low:
+        return "Discord didn't answer. Click Connect, then approve 'Streamkit' in the Discord window."
+    if any(k in low for k in ("pipe", "filenotfound", "no such file", "not running", "cannot find")):
+        return "Discord isn't running. Open the Discord desktop app, then click Connect."
+    return f"Couldn't connect to Discord: {msg[:160]}"

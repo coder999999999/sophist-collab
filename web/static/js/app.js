@@ -16,6 +16,7 @@ import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
 import { initTray } from "./tray.js";
 import { initPartials } from "./partials.js";
+import { initDiscord } from "./discord.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
 
 const COMPACT_KEY = "sophist:compact";
@@ -48,6 +49,7 @@ async function main() {
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
   const partials = initPartials();
+  const discord = initDiscord(ctx);
 
   store.on("error", (d) => {
     if (d?.message) toast(d.source ? `${d.source}: ${d.message}` : d.message, { kind: "error", timeout: 12000 });
@@ -77,6 +79,7 @@ async function main() {
     onEvent(topic, data) {
       try { routeDevConsoleEvent(topic, data); } catch { /* console tabs are optional */ }
       try { partials.handle(topic, data); } catch { /* live lines are cosmetic */ }
+      try { discord.handle(topic, data); } catch { /* chip is cosmetic */ }
       if (topic === "transcript.partial") return;
       if (buffer) buffer.push([topic, data]);
       else store.apply(topic, data);

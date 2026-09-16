@@ -718,3 +718,15 @@ body.compact .demo-strip { padding: 0 12px; }
 .live-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: live-pulse 1.2s ease-in-out infinite; }
 @keyframes live-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+
+/* Discord link chip (top bar) */
+.discord-chip {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--dim); font: 400 11px var(--mono); white-space: nowrap; cursor: pointer;
+}
+.discord-chip.ok { color: var(--live, #85d4a1); border-color: color-mix(in srgb, var(--live, #85d4a1) 45%, transparent); cursor: default; }
+.discord-chip.bad { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.discord-chip.bad:hover { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.discord-chip:disabled { opacity: 1; }

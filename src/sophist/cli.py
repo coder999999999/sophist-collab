@@ -174,6 +174,7 @@ async def _run(ctx: Context) -> None:
         short_segment_seconds=cfg.diarization.short_segment_seconds,
         recent_fallback_seconds=cfg.diarization.recent_fallback_seconds,
         centroid_update_threshold=cfg.diarization.centroid_update_threshold,
+        max_speakers=cfg.diarization.max_speakers,
     )
 
     # Two VAD instances — one per stream. silero's `model.reset_states()` is
