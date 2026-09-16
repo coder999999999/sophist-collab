@@ -1,26 +1,10 @@
-// Topbar: mode chip (+ override popover), topic line, cost·latency meter
-// (+ ledger popover), cloud warning chip, live dot, Start/Stop, compact toggle.
+// Topbar: cost·latency meter (+ ledger popover), cloud warning chip, live
+// dot, Start/Stop, compact toggle — plus the mode chip (+ override popover),
+// which lives in the headline strip but is wired here.
 
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
-
-export const MODE_LABEL = {
-  unknown: "detecting",
-  casual: "casual",
-  debate: "debate",
-  interview_candidate: "interview · you answer",
-  interview_interviewer: "interview · you ask",
-  meeting: "meeting",
-  support: "support",
-};
-const MODE_HINT = {
-  casual: "Banter. Very quiet; only names and references.",
-  debate: "Claims and rebuttals. Evidence, counters, steelman.",
-  interview_candidate: "You're answering. Scaffolds and questions to ask.",
-  interview_interviewer: "You're asking. Follow-ups and inconsistencies.",
-  meeting: "Agenda, decisions, tickets, names.",
-  support: "Customer or account talk. Account facts, next steps.",
-};
+import { MODE_HINT, MODE_LABEL, effectiveMode } from "./modes.js";
 
 export function initTopbar(ctx) {
   const { store, transport } = ctx;
@@ -28,8 +12,6 @@ export function initTopbar(ctx) {
   const modeLabel = $("mode-label");
   const modeConf = $("mode-conf");
   const modePop = $("mode-pop");
-  const topicBtn = $("topic-btn");
-  const topicText = $("topic-text");
   const meter = $("meter");
   const ledgerPop = $("ledger-pop");
   const cloudChip = $("cloud-chip");
@@ -40,16 +22,8 @@ export function initTopbar(ctx) {
 
   // ── Mode ──────────────────────────────────────────────────────────────────
 
-  function currentMode() {
-    const override = store.goal?.mode_override || null;
-    const t = store.topic;
-    if (override) return { mode: override, manual: true, conf: 1 };
-    if (t?.mode_source === "user") return { mode: t.mode, manual: true, conf: 1 };
-    return { mode: t?.mode || "unknown", manual: false, conf: t?.mode_confidence ?? 0 };
-  }
-
   function renderMode() {
-    const m = currentMode();
+    const m = effectiveMode(store);
     const label = MODE_LABEL[m.mode] || m.mode;
     modeLabel.textContent = label;
     const confText = m.manual ? "manual" : m.mode === "unknown" ? "" : m.conf.toFixed(2);
@@ -110,41 +84,6 @@ export function initTopbar(ctx) {
     } else {
       togglePopover(modePop, modeChip);
     }
-  });
-
-  // ── Topic line ────────────────────────────────────────────────────────────
-
-  let shownTopic = null;
-  let fadeTimer = null;
-  function renderTopic() {
-    const t = store.topic?.topic || "";
-    let text = t;
-    let placeholder = false;
-    if (!t) {
-      placeholder = true;
-      text = store.isListening ? "Listening… topic in ~15 s" : store.utterances.length ? "No topic yet" : "Not listening";
-    }
-    if (text === shownTopic) return;
-    const first = shownTopic === null;
-    shownTopic = text;
-    const apply = () => {
-      topicText.textContent = text;
-      topicBtn.classList.toggle("placeholder", placeholder);
-      topicBtn.title = placeholder ? "" : text;
-      topicBtn.setAttribute("aria-label", placeholder ? text : `Topic: ${text}. Show full text`);
-      topicText.classList.remove("fading");
-    };
-    clearTimeout(fadeTimer);
-    if (first) apply();
-    else {
-      topicText.classList.add("fading");
-      fadeTimer = setTimeout(apply, 160);
-    }
-  }
-  topicBtn.addEventListener("click", () => {
-    const on = !topicBtn.classList.contains("expanded");
-    topicBtn.classList.toggle("expanded", on);
-    topicBtn.setAttribute("aria-expanded", String(on));
   });
 
   // ── Meter + ledger ────────────────────────────────────────────────────────
@@ -244,18 +183,16 @@ export function initTopbar(ctx) {
 
   // ── Wiring ────────────────────────────────────────────────────────────────
 
-  store.on("reset", () => { renderMode(); renderTopic(); renderMeter(); renderCloud(); renderLive(); });
-  store.on("topic", () => { renderMode(); renderTopic(); });
+  store.on("reset", () => { renderMode(); renderMeter(); renderCloud(); renderLive(); });
+  store.on("topic", renderMode);
   store.on("goal", renderMode);
   store.on("ledger", renderMeter);
   store.on("settings", () => { renderCloud(); if (!ledgerPop.hidden) renderLedger(); });
-  store.on("capture", () => { renderLive(); renderTopic(); });
+  store.on("capture", renderLive);
   store.on("connection", renderLive);
   store.on("ui", renderLive);
-  store.on("utterance", renderTopic);
 
   renderMode();
-  renderTopic();
   renderMeter();
   renderLive();
   renderCompact();

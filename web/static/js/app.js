@@ -14,6 +14,7 @@ import { initCatchup } from "./catchup.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
+import { initHeadline } from "./headline.js";
 import { initTray } from "./tray.js";
 import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
@@ -43,6 +44,7 @@ async function main() {
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
   ctx.topbar = initTopbar(ctx);
+  ctx.headline = initHeadline(ctx);
   initTray(ctx);
   initCompactFooter(ctx);
   initKeyboard(ctx);

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="css/main.css?v=sidekick1" />
+  <link rel="stylesheet" href="css/main.css?v=sidekick2" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -22,19 +22,11 @@
     </span>
     <h1 class="sr-only">Sophist Sidekick</h1>
 
-    <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
-      <span id="mode-label" class="mode-label">detecting</span>
-      <span id="mode-conf" class="mode-conf" hidden></span>
-      <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-    </button>
-
     <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings: goal, chattiness, audio, models" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-pop">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
 
-    <button id="topic-btn" class="topic" type="button" aria-expanded="false">
-      <span id="topic-text" class="topic-text"></span>
-    </button>
+    <span class="topbar-spacer" aria-hidden="true"></span>
 
     <button id="cloud-chip" class="cloud-chip" type="button" hidden>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.4 11 4 4 0 0 1 17.5 19z"/></svg>
@@ -59,6 +51,25 @@
 
     <button id="start-btn" class="btn btn-primary start-btn" type="button">Start</button>
   </header>
+
+  <section id="headline" class="headline placeholder" data-mode="unknown" aria-label="What's being discussed">
+    <div class="headline-inner">
+      <div class="hl-row">
+        <span id="hl-emoji" class="hl-emoji" aria-hidden="true">👂</span>
+        <div class="hl-text">
+          <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
+            <span id="mode-label" class="mode-label">detecting</span>
+            <span id="mode-conf" class="mode-conf" hidden></span>
+            <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <h2 id="hl-topic" class="hl-topic">Press Start to listen in</h2>
+        </div>
+      </div>
+      <div id="ticker" class="ticker" aria-label="Recent quotes" hidden>
+        <div id="ticker-track" class="ticker-track"></div>
+      </div>
+    </div>
+  </section>
 
   <div id="mode-pop" class="popover" role="dialog" aria-label="Conversation mode" hidden></div>
   <div id="settings-pop" class="popover popover-wide" role="dialog" aria-labelledby="settings-title" hidden></div>
@@ -183,6 +194,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=sidekick1"></script>
+  <script type="module" src="js/app.js?v=sidekick2"></script>
 </body>
 </html>
