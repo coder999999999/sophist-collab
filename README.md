@@ -60,3 +60,25 @@ uv run sophist collab start
 ```
 
 For now, see CLAUDE.md for the build order.
+
+## Benchmarking model setups (`sophist bench`)
+
+`sophist bench` replays a conversation through one or more fast-lane /
+deep-lane model combos and prints speed, dollars and judged quality
+side by side, with a one-line recommendation. It replays your newest
+recorded session (`sessions/`) or a bundled 5-minute meeting fixture,
+and never needs a microphone.
+
+```powershell
+# What would a cloud fast lane cost? No model is called.
+uv run sophist bench --dry-run --fast openrouter:google/gemini-3.5-flash-lite
+
+# Run it (sends transcript text to OpenRouter; needs OPENROUTER_API_KEY)
+uv run sophist bench --fast openrouter:google/gemini-3.5-flash-lite --taps 3 --yes-send-transcript
+
+# Local only: every installed Ollama model as the fast lane
+uv run sophist bench --taps 3
+```
+
+Reports land in `bench/<timestamp>/report.md` and `results.json`. See
+[docs/bench.md](docs/bench.md) for how to read the table.

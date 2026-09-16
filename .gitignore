@@ -191,6 +191,8 @@ $RECYCLE.BIN/
 .claude/settings.local.json
 
 sessions/
+# `sophist bench` reports (anchored: src/sophist/bench/ is code).
+/bench/
 scripts/stt_eval/out/
 
 # Diarization eval scratch (synthetic clips, truth, results).

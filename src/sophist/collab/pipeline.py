@@ -14,6 +14,8 @@ Lifecycle:
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -44,7 +46,12 @@ class CollabPipeline:
         *,
         providers: dict[str, LLMProvider] | None = None,
         sources: dict[str, LookupSource] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        # `clock` drives the fast-lane cadence, play cooldowns and the lookup
+        # budget/dedup windows. Live it is time.monotonic; `sophist bench`
+        # injects a virtual clock so a replay follows the same rules without
+        # sleeping through the conversation's silences.
         self._bus = bus
         self._http = httpx.AsyncClient()
         brain = ctx_config.brain
@@ -66,8 +73,8 @@ class CollabPipeline:
             state=self.state,
             goal_store=self.goal_store,
             sources=self._sources,
-            budget=LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute),
-            dedup=LookupDedup(),
+            budget=LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute, clock=clock),
+            dedup=LookupDedup(clock=clock),
         )
         self.fast = FastLane(
             config=brain.fast,
@@ -77,6 +84,7 @@ class CollabPipeline:
             goal_store=self.goal_store,
             deep=self.deep,
             sources=list(self._sources.keys()),
+            clock=clock,
         )
         self._listen_task: asyncio.Task[None] | None = None
         self._queue: asyncio.Queue[Event] | None = None

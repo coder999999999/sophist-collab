@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from collections.abc import Callable
 
 
 class LookupBudget:
@@ -28,14 +29,15 @@ class LookupBudget:
     the per-minute cap.
     """
 
-    def __init__(self, per_minute: int) -> None:
+    def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic) -> None:
         if per_minute < 1:
             per_minute = 1
         self._per_minute = per_minute
+        self._clock = clock
         self._stamps: deque[float] = deque()
 
     def allow(self) -> bool:
-        now = time.monotonic()
+        now = self._clock()
         cutoff = now - 60.0
         while self._stamps and self._stamps[0] < cutoff:
             self._stamps.popleft()
@@ -58,15 +60,16 @@ class LookupDedup:
     matches the user's actual cadence over a long call.
     """
 
-    def __init__(self, ttl_seconds: float = 300.0) -> None:
+    def __init__(self, ttl_seconds: float = 300.0, clock: Callable[[], float] = time.monotonic) -> None:
         self._ttl = ttl_seconds
+        self._clock = clock
         self._seen: dict[tuple[str, str], float] = {}
 
     def fresh(self, query: str, source: str) -> bool:
         """True iff this (normalized query, source) wasn't seen recently.
         On True, records it so the next call returns False until TTL."""
         key = (_normalize(query), source.lower())
-        now = time.monotonic()
+        now = self._clock()
         # Cheap GC — only on insert path, bounded by `_seen` size.
         if len(self._seen) > 200:
             self._gc(now)
