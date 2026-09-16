@@ -3,512 +3,314 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sophist · what's in the box</title>
+  <meta name="color-scheme" content="dark light" />
+  <title>Sophist Stack</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b26f' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 2.5 21.5 12 12 21.5 2.5 12z'/%3E%3Cpath d='M12 8 16 12 12 16 8 12z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
   <style>
     :root {
-      --bg: #0f1115;
-      --bg-elev: #161922;
-      --bg-card: #1a1e29;
-      --bg-card-hover: #1f2430;
-      --border: #262b38;
-      --text: #e8eaef;
-      --text-dim: #9aa0ac;
-      --text-faint: #5e6472;
-      --accent: #c9a76d;
-      --accent-dim: #8a7349;
-      --good: #8ec07c;
-      --warn: #d97757;
-      --counter: #6ba3d6;
-      --shadow: 0 1px 0 rgba(255,255,255,0.02), 0 8px 24px rgba(0,0,0,0.4);
-      --mono: "JetBrains Mono", "SF Mono", "Menlo", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      --bg: #12141a; --raised: #181b22; --border: #262a33; --border-strong: #2c313c;
+      --text: #e6e8ee; --text-3: #c9cdd6; --dim: #9aa1ad; --faint: #838b98;
+      --accent: #d9b26f; --ok: #85d4a1; --warn: #e0a458; --info: #7fb4dc;
+      --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", Consolas, ui-monospace, monospace;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f6f3; --raised: #ffffff; --border: #dfe2e8; --border-strong: #cdd2da;
+        --text: #16181d; --text-3: #353a43; --dim: #4c5360; --faint: #5f6774;
+        --accent: #8f6414; --ok: #1c7a44; --warn: #975700; --info: #2c6a97;
+      }
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: var(--sans);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-      -webkit-font-smoothing: antialiased;
-    }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent); }
+    code { font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 20px;
-      background: var(--bg-elev);
-      border-bottom: 1px solid var(--border);
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-    .brand { display: flex; align-items: baseline; gap: 10px; }
-    .brand-mark { color: var(--accent); font-size: 18px; }
-    .brand-name {
-      font-family: var(--mono);
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-    }
-    .brand-sub {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text-faint);
-      margin-left: 4px;
-    }
-    .back-link {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--text-dim);
-      text-decoration: none;
-      padding: 6px 12px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      transition: color 0.12s, border-color 0.12s;
-    }
-    .back-link:hover { color: var(--text); border-color: var(--text-faint); }
+    .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 8px 20px; background: var(--raised); border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+    .brand span { font-weight: 600; color: var(--text); }
+    .brand small { font: 400 12px var(--mono); color: var(--faint); }
+    .back { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); color: var(--text); text-decoration: none; font-size: 13px; }
+    .back:hover { border-color: var(--dim); }
 
-    .wrap {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 32px 24px 80px;
-    }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 28px 20px 64px; }
+    h1 { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+    .lead { margin: 0; max-width: 70ch; color: var(--dim); }
+    .err { margin: 10px 0 0; font: 400 12px var(--mono); color: var(--warn); }
 
-    .intro {
-      margin: 0 0 28px;
-    }
-    .intro h1 {
-      font-family: var(--mono);
-      font-size: 22px;
-      font-weight: 600;
-      color: var(--accent);
-      margin: 0 0 8px;
-      letter-spacing: 0.3px;
-    }
-    .intro p {
-      color: var(--text-dim);
-      max-width: 70ch;
-      margin: 0;
-    }
+    .flow { margin: 22px 0 18px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); font: 400 12px/1.7 var(--mono); color: var(--dim); }
+    .flow b { color: var(--text); font-weight: 500; }
 
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
-      gap: 14px;
-    }
-
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px 18px;
-      box-shadow: var(--shadow);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .card-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .card-title {
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--accent);
-      letter-spacing: 0.3px;
-      margin: 0;
-    }
-    .card-index {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--text-faint);
-    }
-    .card-blurb {
-      color: var(--text-dim);
-      font-size: 14px;
-      margin: 0;
-    }
-    .card-lib {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--text-faint);
-    }
-    .card-lib code {
-      color: var(--text-dim);
-      background: var(--bg-elev);
-      padding: 1px 5px;
-      border-radius: 3px;
-    }
-
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 2px;
-    }
-    .chip {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--text-dim);
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      padding: 3px 8px;
-      border-radius: 4px;
-      white-space: nowrap;
-    }
-    .chip .k { color: var(--text-faint); margin-right: 4px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+    .card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+    .card h2 { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 15px; font-weight: 600; }
+    .card h2 span { font: 400 11px var(--mono); color: var(--faint); }
+    .card p { margin: 0; color: var(--text-3); }
+    .lib { font: 400 11px var(--mono); color: var(--faint); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { display: inline-flex; gap: 6px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 6px; font: 400 11px var(--mono); color: var(--dim); overflow-wrap: anywhere; }
     .chip .v { color: var(--text); }
-    .chip.live .v { color: var(--good); }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge { padding: 1px 7px; border: 1px solid currentColor; border-radius: 4px; font: 500 10px var(--mono); letter-spacing: 0.4px; text-transform: uppercase; }
+    .local { color: var(--ok); } .gpu { color: var(--info); } .opt { color: var(--faint); } .net { color: var(--warn); }
+    .providers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .providers li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+    .providers .why { font-size: 12px; color: var(--dim); }
 
-    .badges {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .badge {
-      font-family: var(--mono);
-      font-size: 10px;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-      padding: 2px 7px;
-      border-radius: 3px;
-      border: 1px solid currentColor;
-    }
-    .badge-local { color: var(--good); }
-    .badge-gpu   { color: var(--counter); }
-    .badge-opt   { color: var(--text-faint); }
-    .badge-net   { color: var(--warn); }
-
-    .privacy {
-      margin-top: 28px;
-      padding: 16px 18px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--good);
-      border-radius: 8px;
-    }
-    .privacy h2 {
-      font-family: var(--mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--good);
-      margin: 0 0 8px;
-      letter-spacing: 0.3px;
-    }
-    .privacy ul {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--text-dim);
-      font-size: 14px;
-    }
-    .privacy ul li { margin: 2px 0; }
-    .privacy .caveat {
-      color: var(--text-faint);
-      font-size: 12px;
-      margin: 10px 0 0;
-    }
-
-    .footer-note {
-      margin-top: 22px;
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--text-faint);
-      text-align: center;
-    }
-    .footer-note a { color: var(--text-dim); text-decoration: none; }
-    .footer-note a:hover { color: var(--text); }
-
-    .err {
-      margin-top: 12px;
-      color: var(--warn);
-      font-family: var(--mono);
-      font-size: 11px;
-    }
+    .privacy { margin-top: 24px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+    .privacy h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+    .privacy ul { margin: 0; padding-left: 18px; color: var(--text-3); }
+    .privacy li { margin: 3px 0; }
+    .privacy .live-line { color: var(--text); }
+    .privacy .caveat { margin: 10px 0 0; font-size: 12px; color: var(--dim); }
+    .foot { margin-top: 20px; text-align: center; font: 400 11px var(--mono); color: var(--faint); }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">◈</span>
-      <span class="brand-name">Sophist</span>
-      <span class="brand-sub">/ what's in the box</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M12 8 16 12 12 16 8 12z"/></svg>
+      <span>Sophist</span><small>/ what's in the box</small>
     </div>
-    <a class="back-link" href="/">← back to chat</a>
+    <a class="back" href="./">Back to the call</a>
   </header>
 
   <main class="wrap">
-    <section class="intro">
-      <h1>The stack, top to bottom</h1>
-      <p>
-        Every model and library that ran the audio you just analyzed.
-        Live values below are pulled from this instance's running config —
-        not docs, not defaults. If the chip is <span style="color:var(--good)">gold-green</span>, it's the actual value in use right now.
-      </p>
-      <p id="config-error" class="err" hidden></p>
-    </section>
+    <h1>The stack, top to bottom</h1>
+    <p class="lead">Every model and library between your speakers and the plays on screen. Values in the chips come from this instance's running config (<code>/api/config</code>) and brain settings (<code>/api/brain/settings</code>); a dash means this backend doesn't report that setting.</p>
+    <p id="load-error" class="err" hidden></p>
+
+    <p class="flow" aria-label="Pipeline">
+      <b>audio</b> (WASAPI loopback + mic, or Discord bot) → <b>VAD</b> → <b>speech-to-text</b> + <b>diarization</b> → utterances →
+      <b>fast lane</b> (topic · mode · quick plays) → triggers / your taps → <b>deep lane</b> (look-ups, fact-checks, responses) → plays
+    </p>
 
     <section class="grid">
-
-      <!-- 1. Audio capture -->
       <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Audio capture</h2>
-          <span class="card-index">01</span>
-        </header>
-        <p class="card-blurb">
-          WASAPI loopback grabs whatever your speakers are playing — Discord,
-          Zoom, YouTube, anything. No virtual audio cable, no driver install,
-          no bot in the call. Optionally also a mic stream for your own voice.
-        </p>
+        <h2>Audio capture <span>01</span></h2>
+        <p>WASAPI loopback records whatever your PC plays (Discord, Teams, Meet, a browser tab). An optional microphone stream marks your own lines, which is what lets Sophist suggest things <em>you</em> could say.</p>
         <div class="chips">
-          <span class="chip live"><span class="k">sample_rate</span><span class="v" data-live="capture.sample_rate">…</span></span>
-          <span class="chip"><span class="k">format</span><span class="v">int16 mono</span></span>
+          <span class="chip">source <span class="v" data-live="capture.capture_source">…</span></span>
+          <span class="chip">sample_rate <span class="v" data-live="capture.sample_rate">…</span></span>
         </div>
-        <div class="card-lib">lib: <code>PyAudioWPatch</code> · Windows-only WASAPI fork of PortAudio</div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
+        <div class="lib">lib: PyAudioWPatch (WASAPI fork of PortAudio)</div>
+        <div class="badges"><span class="badge local">local</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Discord bot capture <span>02</span></h2>
+        <p>Alternative to loopback: Sophist's own Discord application joins the voice channel and receives one audio stream per member, so speakers are known without diarization. It never speaks. No selfbot.</p>
+        <div class="chips">
+          <span class="chip">enabled <span class="v" data-live="discord_bot.enabled">…</span></span>
+        </div>
+        <div class="lib">lib: py-cord</div>
+        <div class="badges"><span class="badge opt">opt-in</span><span class="badge net">Discord API</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Voice activity detection <span>03</span></h2>
+        <p>Cuts the stream into speech chunks so the GPU models only run on talk, not silence.</p>
+        <div class="chips">
+          <span class="chip">model <span class="v">silero-vad</span></span>
+          <span class="chip">silence <span class="v" data-live="transcription.vad_silence_seconds" data-suffix=" s">…</span></span>
+          <span class="chip">min_chunk <span class="v" data-live="transcription.min_chunk_seconds" data-suffix=" s">…</span></span>
+        </div>
+        <div class="badges"><span class="badge local">local</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Speech-to-text <span>04</span></h2>
+        <p>Configurable. Either faster-whisper (Whisper via CTranslate2) or NVIDIA Parakeet TDT 0.6B v3 through ONNX Runtime, chosen by <code>transcription.backend</code>. Both run on your GPU; English only.</p>
+        <div class="chips">
+          <span class="chip">backend <span class="v" data-live="transcription.backend">…</span></span>
+          <span class="chip">model <span class="v" data-live="transcription.model">…</span></span>
+          <span class="chip">compute <span class="v" data-live="transcription.compute_type">…</span></span>
+        </div>
+        <div class="lib">libs: faster-whisper · onnx-asr + onnxruntime-gpu (Parakeet weights are CC-BY-4.0, NVIDIA)</div>
+        <div class="badges"><span class="badge local">local</span><span class="badge gpu">CUDA</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Speaker diarization <span>05</span></h2>
+        <p>Configurable. "Who spoke when" inside each chunk, from a pyannote pipeline (speaker-diarization-3.1 or community-1, set by <code>diarization.pipeline</code>). The Hugging Face token is only used to download the gated weights.</p>
+        <div class="chips">
+          <span class="chip">pipeline <span class="v" data-live="diarization.pipeline">…</span></span>
+          <span class="chip">max_speakers <span class="v" data-live="diarization.max_speakers">…</span></span>
+        </div>
+        <div class="lib">lib: pyannote.audio</div>
+        <div class="badges"><span class="badge local">local</span><span class="badge gpu">CUDA</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Speaker identity <span>06</span></h2>
+        <p>pyannote's labels reset every chunk. Each segment is embedded into a voice vector and matched against this call's speakers, so "Alice" stays Alice for the whole call. Rename speakers in the dev console.</p>
+        <div class="chips">
+          <span class="chip">threshold <span class="v" data-live="diarization.embedding_threshold">…</span></span>
+        </div>
+        <div class="lib">code: src/sophist/diarization/speaker_registry.py</div>
+        <div class="badges"><span class="badge local">local</span><span class="badge gpu">CUDA</span></div>
+      </article>
+
+      <article class="card">
+        <h2>Brain: fast lane <span>07</span></h2>
+        <p>One small structured call every few seconds while people talk: the topic, the register (casual, debate, interview, meeting, support), what to look up, and at most one play. Skips silent stretches.</p>
+        <div class="chips">
+          <span class="chip">provider <span class="v" data-brain="fast.provider">…</span></span>
+          <span class="chip">model <span class="v" data-brain="fast.model">…</span></span>
+        </div>
+        <div class="lib">switch it in the UI: gear → Models</div>
+        <div class="badges" data-lane-badges="fast"></div>
+      </article>
+
+      <article class="card">
+        <h2>Brain: deep lane <span>08</span></h2>
+        <p>A bigger model for look-ups, fact-checks, "help me respond", explanations, and catch-ups: anything a trigger or your tap asks for. A few seconds is fine here.</p>
+        <div class="chips">
+          <span class="chip">provider <span class="v" data-brain="deep.provider">…</span></span>
+          <span class="chip">model <span class="v" data-brain="deep.model">…</span></span>
+        </div>
+        <div class="lib">every call is metered: tokens, latency, and cost in the top bar</div>
+        <div class="badges" data-lane-badges="deep"></div>
+      </article>
+
+      <article class="card">
+        <h2>Model providers <span>09</span></h2>
+        <p>Local Ollama is the default for both lanes. OpenAI and OpenRouter (which also reaches Anthropic, Google, and others) are opt-in per lane, need an API key in an environment variable, and need the cloud consent box ticked.</p>
+        <ul id="providers" class="providers"><li class="why">Provider list unavailable from this backend.</li></ul>
+        <div class="chips">
+          <span class="chip">cloud consent <span class="v" data-brain="cloud_transcript_consent">…</span></span>
         </div>
       </article>
 
-      <!-- 2. VAD -->
       <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Voice activity detection</h2>
-          <span class="card-index">02</span>
-        </header>
-        <p class="card-blurb">
-          Slices the continuous capture stream into utterances so the heavier
-          models only run on actual speech. Tiny model, runs in CPU; the bouncer
-          at the door of the GPU pipeline.
-        </p>
+        <h2>Retrieval <span>10</span></h2>
+        <p>Where look-ups and fact-checks get their facts: your local markdown notes (embedded on this PC), Wikipedia, and a web search. Results are cut down to a few lines and tied to the exact quote that triggered them.</p>
         <div class="chips">
-          <span class="chip"><span class="k">model</span><span class="v">silero-vad v5</span></span>
-          <span class="chip live"><span class="k">silence</span><span class="v" data-live="transcription.vad_silence_seconds" data-suffix="s">…</span></span>
+          <span class="chip">sources <span class="v" data-live="collab.sources">…</span></span>
+          <span class="chip">notes <span class="v" data-live="collab.notes_path">…</span></span>
         </div>
-        <div class="card-lib">lib: <code>silero-vad</code> (PyTorch model, ~1.8 MB)</div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-        </div>
+        <div class="lib">libs: sentence-transformers (bge-small-en-v1.5) · Wikipedia API · DuckDuckGo HTML</div>
+        <div class="badges"><span class="badge local">notes: local</span><span class="badge net">web + wikipedia: network</span></div>
       </article>
 
-      <!-- 3. STT -->
       <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Speech-to-text</h2>
-          <span class="card-index">03</span>
-        </header>
-        <p class="card-blurb">
-          OpenAI's Whisper, run via the CTranslate2-backed faster-whisper. The
-          weights ship from Hugging Face; inference is 100% on your GPU. The
-          actual transcripts the chat cards show.
-        </p>
+        <h2>Web UI and server <span>11</span></h2>
+        <p>The page you're on. FastAPI and uvicorn serve REST plus a WebSocket event stream; the browser side is plain ES modules and CSS with no framework and no build step. Works on a phone on your LAN if you bind to 0.0.0.0.</p>
         <div class="chips">
-          <span class="chip live"><span class="k">model</span><span class="v" data-live="transcription.model">…</span></span>
-          <span class="chip live"><span class="k">compute</span><span class="v" data-live="transcription.compute_type">…</span></span>
-          <span class="chip live"><span class="k">english_only</span><span class="v" data-live="transcription.english_only">…</span></span>
+          <span class="chip">bind <span class="v"><span data-live="server.host">…</span>:<span data-live="server.port">…</span></span></span>
         </div>
-        <div class="card-lib">lib: <code>faster-whisper</code> (Whisper via CTranslate2)</div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-          <span class="badge badge-gpu">CUDA</span>
-        </div>
+        <div class="lib">events: /ws/events</div>
+        <div class="badges"><span class="badge local">local</span></div>
       </article>
 
-      <!-- 4. Diarization -->
       <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Speaker diarization</h2>
-          <span class="card-index">04</span>
-        </header>
-        <p class="card-blurb">
-          "Who spoke when" within a chunk. pyannote 3.1's pipeline does VAD +
-          embedding + clustering and hands back per-segment SPEAKER_00 / 01
-          labels. The HF token is needed once to download weights — it
-          doesn't leave your box after that.
-        </p>
+        <h2>Discord RPC <span>12</span></h2>
+        <p>Optional: reads who is speaking from your local Discord client, so loopback capture gets real names instead of "Speaker A". No bot, no server join, no message access.</p>
         <div class="chips">
-          <span class="chip"><span class="k">pipeline</span><span class="v">pyannote/speaker-diarization-3.1</span></span>
-          <span class="chip live"><span class="k">max_speakers</span><span class="v" data-live="diarization.max_speakers">…</span></span>
+          <span class="chip">enabled <span class="v" data-live="discord.enabled">…</span></span>
+          <span class="chip">mode <span class="v" data-live="discord.default_mode">…</span></span>
         </div>
-        <div class="card-lib">lib: <code>pyannote.audio ≥3.3</code></div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-          <span class="badge badge-gpu">CUDA</span>
-        </div>
+        <div class="lib">transport: local named pipe to the Discord desktop app</div>
+        <div class="badges"><span class="badge opt">opt-in</span><span class="badge local">local IPC</span></div>
       </article>
-
-      <!-- 5. Speaker identity -->
-      <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Speaker identity (cross-chunk)</h2>
-          <span class="card-index">05</span>
-        </header>
-        <p class="card-blurb">
-          pyannote's labels reset every chunk. To keep "Speaker_A" stable across
-          a whole conversation, each segment is embedded into a 256-dim voice
-          vector and cosine-matched against a session-local table of speaker
-          centroids.
-        </p>
-        <div class="chips">
-          <span class="chip"><span class="k">embed</span><span class="v">wespeaker-voxceleb-resnet34-LM</span></span>
-          <span class="chip live"><span class="k">threshold</span><span class="v" data-live="diarization.embedding_threshold">…</span></span>
-        </div>
-        <div class="card-lib">code: <code>src/sophist/diarization/speaker_registry.py</code></div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-          <span class="badge badge-gpu">CUDA</span>
-        </div>
-      </article>
-
-      <!-- 6. LLM -->
-      <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">LLM (analysis + rebuttals)</h2>
-          <span class="card-index">06</span>
-        </header>
-        <p class="card-blurb">
-          The brains of the operation. Calls go to your local Ollama instance
-          over HTTP — no API key, no cloud provider, no telemetry. Swap the
-          model in <code>config.yaml</code> to trade VRAM for argument quality.
-        </p>
-        <div class="chips">
-          <span class="chip live"><span class="k">model</span><span class="v" data-live="llm.model">…</span></span>
-          <span class="chip live"><span class="k">endpoint</span><span class="v" data-live="llm.endpoint">…</span></span>
-          <span class="chip live"><span class="k">num_ctx</span><span class="v" data-live="llm.num_ctx">…</span></span>
-          <span class="chip live"><span class="k">temp</span><span class="v" data-live="llm.temperature">…</span></span>
-        </div>
-        <div class="card-lib">lib: <code>httpx</code> against Ollama's <code>/api/chat</code></div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-          <span class="badge badge-gpu">GPU (Ollama)</span>
-        </div>
-      </article>
-
-      <!-- 7. Regex patterns -->
-      <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Regex fallacy layer</h2>
-          <span class="card-index">07</span>
-        </header>
-        <p class="card-blurb">
-          Catches the obvious stuff (appeal to popularity, false dichotomy,
-          ad hominem, ~13 patterns) before paying for an LLM call. Pure
-          Python, microseconds per utterance. Tune in YAML.
-        </p>
-        <div class="chips">
-          <span class="chip live"><span class="k">patterns</span><span class="v" data-live="analysis.patterns_file">…</span></span>
-          <span class="chip live"><span class="k">min_conf</span><span class="v" data-live="analysis.min_confidence">…</span></span>
-        </div>
-        <div class="card-lib">code: <code>src/sophist/analysis/regex_matcher.py</code></div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-        </div>
-      </article>
-
-      <!-- 8. Web / server -->
-      <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Web UI / server</h2>
-          <span class="card-index">08</span>
-        </header>
-        <p class="card-blurb">
-          The page you're reading. FastAPI + uvicorn for the REST/WebSocket
-          backend; vanilla ES modules + plain CSS in the browser. No framework,
-          no bundler, no build step.
-        </p>
-        <div class="chips">
-          <span class="chip"><span class="k">server</span><span class="v">FastAPI + uvicorn</span></span>
-          <span class="chip live"><span class="k">bind</span><span class="v"><span data-live="server.host">…</span>:<span data-live="server.port">…</span></span></span>
-        </div>
-        <div class="card-lib">stream: WebSocket at <code>/ws/events</code></div>
-        <div class="badges">
-          <span class="badge badge-local">local</span>
-        </div>
-      </article>
-
-      <!-- 9. Discord RPC -->
-      <article class="card">
-        <header class="card-head">
-          <h2 class="card-title">Discord RPC (optional)</h2>
-          <span class="card-index">09</span>
-        </header>
-        <p class="card-blurb">
-          When enabled, Sophist talks to your local Discord client's IPC pipe
-          to read who's currently speaking — gives you real usernames instead
-          of "Speaker_A". No bot, no server join, no message access. Stays
-          off by default.
-        </p>
-        <div class="chips">
-          <span class="chip live"><span class="k">enabled</span><span class="v" data-live="discord.enabled">…</span></span>
-          <span class="chip live"><span class="k">mode</span><span class="v" data-live="discord.default_mode">…</span></span>
-        </div>
-        <div class="card-lib">transport: local named pipe to the Discord desktop client</div>
-        <div class="badges">
-          <span class="badge badge-opt">opt-in</span>
-          <span class="badge badge-local">local IPC</span>
-        </div>
-      </article>
-
     </section>
 
-    <section class="privacy">
-      <h2>What does NOT happen</h2>
+    <section class="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">What leaves this PC</h2>
       <ul>
-        <li>No audio leaves your machine. Capture → STT → LLM all run on the same PC.</li>
-        <li>No API keys for OpenAI / Anthropic / Google. No cloud LLM is contacted.</li>
-        <li>No analytics, no telemetry, no crash reporting, no "phone home."</li>
-        <li>No persistent transcript storage by default — the chat stream is in-memory.</li>
+        <li>Audio never leaves this PC, with any settings.</li>
+        <li id="cloud-status" class="live-line">Transcript text: checking brain settings…</li>
+        <li>Web and Wikipedia look-ups send short search queries (a few words), not the transcript.</li>
+        <li>No analytics, no telemetry, no crash reporting.</li>
+        <li>When session recording is on (<code>recording.enabled</code>: <span data-live="recording.enabled">…</span>), calls are saved under <code>sessions/</code> on this PC: transcript and events, not audio.</li>
       </ul>
-      <p class="caveat">
-        Caveats, to be honest: model weights are downloaded once from Hugging Face
-        (whisper, pyannote) and Ollama's registry. That's the only network traffic
-        and it's a one-time setup step. Your Hugging Face token is stored locally
-        in <code>config.yaml</code>; it's never sent anywhere except huggingface.co
-        for the initial weight download.
-      </p>
+      <p class="caveat">Model weights download once from Hugging Face and the Ollama registry. API keys are read from environment variables only and never shown in <code>/api/config</code>.</p>
     </section>
 
-    <p class="footer-note">
-      configured via <code>config/config.yaml</code> · raw values at
-      <a href="/api/config" target="_blank">/api/config</a> ·
-      <a href="/">return to chat</a>
-    </p>
+    <p class="foot">configured in config/config.yaml · raw values at <a href="/api/config" target="_blank" rel="noopener">/api/config</a></p>
   </main>
 
   <script type="module">
-    function pick(obj, path) {
-      return path.split(".").reduce((o, k) => (o == null ? null : o[k]), obj);
-    }
-    function render(value) {
-      if (value === null || value === undefined) return "—";
-      if (typeof value === "boolean") return value ? "yes" : "no";
-      return String(value);
-    }
-    async function populate() {
-      const errEl = document.getElementById("config-error");
+    const pick = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+    const show = (v) => {
+      if (v === undefined || v === null || v === "") return "—";
+      if (typeof v === "boolean") return v ? "yes" : "no";
+      if (Array.isArray(v)) return v.length ? v.join(", ") : "none";
+      return String(v);
+    };
+    const getJson = async (url) => {
       try {
-        const r = await fetch("/api/config");
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const cfg = await r.json();
-        for (const el of document.querySelectorAll("[data-live]")) {
-          const v = pick(cfg, el.dataset.live);
-          const suffix = el.dataset.suffix || "";
-          el.textContent = render(v) + (v == null ? "" : suffix);
-        }
-      } catch (err) {
-        errEl.hidden = false;
-        errEl.textContent = "Couldn't load live config (" + err.message + "). Showing static stack only.";
-        for (const el of document.querySelectorAll("[data-live]")) {
-          if (el.textContent === "…") el.textContent = "—";
-        }
+        const r = await fetch(url);
+        return r.ok ? await r.json() : null;
+      } catch {
+        return null;
       }
+    };
+
+    const [cfg, brain] = await Promise.all([getJson("/api/config"), getJson("/api/brain/settings")]);
+
+    for (const el of document.querySelectorAll("[data-live]")) {
+      const v = cfg ? pick(cfg, el.dataset.live) : undefined;
+      el.textContent = show(v) + (v == null || v === "" ? "" : el.dataset.suffix || "");
     }
-    populate();
+
+    // Brain values: live settings first, then a brain: block in config, then the legacy llm.model.
+    for (const el of document.querySelectorAll("[data-brain]")) {
+      let v = brain ? pick(brain, el.dataset.brain) : undefined;
+      if (v === undefined && cfg) v = pick(cfg, `brain.${el.dataset.brain}`);
+      if (v === undefined && cfg && el.dataset.brain.endsWith(".model")) v = pick(cfg, "llm.model");
+      if (v === undefined && cfg && el.dataset.brain.endsWith(".provider") && pick(cfg, "llm.model")) v = "ollama";
+      el.textContent = show(v);
+    }
+
+    const providers = brain?.providers || [];
+    const cloudIds = new Set(providers.filter((p) => p.cloud).map((p) => p.id));
+    const laneProvider = (lane) => (brain ? brain[lane]?.provider : pick(cfg || {}, `brain.${lane}.provider`)) || (cfg?.llm ? "ollama" : null);
+
+    for (const box of document.querySelectorAll("[data-lane-badges]")) {
+      const id = laneProvider(box.dataset.laneBadges);
+      const cloud = id ? cloudIds.has(id) || (!providers.length && id !== "ollama") : false;
+      const badge = (cls, text) => Object.assign(document.createElement("span"), { className: `badge ${cls}`, textContent: text });
+      box.replaceChildren(...(cloud
+        ? [badge("net", `cloud: ${id}`), badge("opt", "transcript text leaves this PC")]
+        : [badge("local", "local"), badge("gpu", "GPU (Ollama)")]));
+    }
+
+    const list = document.getElementById("providers");
+    if (providers.length) {
+      list.replaceChildren(...providers.map((p) => {
+        const li = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = p.label;
+        const badge = document.createElement("span");
+        badge.className = `badge ${p.cloud ? "net" : "local"}`;
+        badge.textContent = p.cloud ? "cloud" : "local";
+        const state = document.createElement("span");
+        state.className = "why";
+        state.textContent = p.available ? "available" : p.reason || "unavailable";
+        li.append(name, badge, state);
+        return li;
+      }));
+    }
+
+    const status = document.getElementById("cloud-status");
+    const cloudLanes = ["fast", "deep"].filter((l) => {
+      const id = laneProvider(l);
+      return id && (cloudIds.has(id) || (!providers.length && id !== "ollama"));
+    });
+    if (!cfg && !brain) status.textContent = "Transcript text: couldn't read the brain settings from this backend.";
+    else if (cloudLanes.length) status.textContent = `Transcript text is sent to ${cloudLanes.map((l) => `${laneProvider(l)} (${l} lane)`).join(" and ")} because you chose a cloud model and ticked consent.`;
+    else status.textContent = "Transcript text stays on this PC: both brain lanes use a local model.";
+
+    if (!cfg) {
+      const err = document.getElementById("load-error");
+      err.hidden = false;
+      err.textContent = "Couldn't load /api/config. Showing the stack without live values.";
+    }
   </script>
 </body>
 </html>
