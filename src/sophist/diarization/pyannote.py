@@ -35,7 +35,12 @@ LEGACY_3_1 = "pyannote/speaker-diarization-3.1"
 _MIN_SEGMENT_DURATION = 0.5
 # Merge consecutive same-speaker segments whose gap is smaller than this.
 # Short within-utterance pauses shouldn't create a new diarization segment.
-_MERGE_GAP_SECONDS = 0.3
+# Was 0.3. At 0.8 each segment carries more audio, so its embedding is
+# steadier and the registry spawns far fewer phantom Speaker_X labels
+# (docs/diar-eval.md: mean labels 5.7 -> 4.3 with VAD chunks, 7.3 -> 3.7 with
+# arbitrary 3-8 s chunks, true count 3, attribution accuracy unchanged or
+# better). 1.0 cut labels further but started costing accuracy on hard cuts.
+_MERGE_GAP_SECONDS = 0.8
 
 _HF_REPO_URL = re.compile(r"https://(?:huggingface\.co|hf\.co)/([\w.-]+/[\w.-]+)")
 

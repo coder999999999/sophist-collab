@@ -191,3 +191,6 @@ $RECYCLE.BIN/
 .claude/settings.local.json
 
 sessions/
+
+# Diarization eval scratch (synthetic clips, truth, results).
+scripts/diar_eval/out/

@@ -33,6 +33,45 @@ or after touching the capture / orchestrator / speaker-registry code.
 9. Rename "You" via the dev console speakers tab. Confirm the new name
    appears on subsequent mic cards and survives until session end.
 
+## Diarization (pyannote community-1 / 3.1)
+
+Needs `diarization.hf_token` and the gated model terms accepted (see the
+`diarization:` block in `config/config.example.yaml`). Offline regression
+numbers on synthetic audio live in `docs/diar-eval.md`; this checklist is
+the real-call check.
+
+1. **Doctor.** `uv run sophist doctor` shows
+   `diarization pipeline: pyannote/speaker-diarization-community-1 · device: cuda:0 (…)`,
+   `pyannote.audio 4.x (telemetry disabled)` and a green
+   `Hugging Face access:` line per required repo. Not-yet-accepted terms
+   show a red line with the exact page to open.
+2. **Gated error at start.** With a token whose account has NOT accepted
+   community-1, `uv run sophist start` stops with one message naming
+   `https://huggingface.co/pyannote/speaker-diarization-community-1` and the
+   `diarization.pipeline: pyannote/speaker-diarization-3.1` fallback. No
+   traceback wall.
+3. **Load lines.** A normal start prints
+   `Diarizer loaded (pyannote/speaker-diarization-community-1, cuda, exclusive output)`
+   and `Speaker embedder loaded (shared:…)`. `standalone:` there means the
+   pipeline didn't expose its embedding model and a second model was
+   loaded; report it.
+4. **No FFmpeg needed.** On a machine without FFmpeg on PATH, start and
+   run a session. No torchcodec warning is printed and diarization works
+   (audio is passed to pyannote in memory).
+5. **3-speaker call, phantom speakers.** Play a recorded (or live)
+   Teams/Meet call with exactly 3 people for ≥ 5 minutes, WASAPI loopback,
+   Discord RPC off. Dev console Speakers tab: count `Speaker_X` labels.
+   Repeat with `diarization.pipeline: pyannote/speaker-diarization-3.1`.
+   community-1 must show no more labels than 3.1 did. Screenshot both.
+6. **Backchannels.** In the same call, short "yeah"/"right" from a listener
+   while someone talks must not create a new label, and must not steal the
+   long speaker's card text (exclusive output gives each moment to one
+   speaker).
+7. **Latency.** Dev console Pipeline tab: `diarize` p50 should stay well
+   under 150 ms for 3–10 s chunks on a 4090.
+8. **Switch back.** Set `pipeline: pyannote/speaker-diarization-3.1`,
+   restart, confirm it loads without community-1 access.
+
 ## Discord bot (server-side) integration
 
 Requires a real Discord bot — set up per the comment block in
