@@ -14,12 +14,29 @@ export function initConversation(ctx) {
   const bottomListeners = [];
   let atBottom = true;
   let scrollQueued = false;
+  // Leaving the live edge requires user intent (wheel, touch, keys, scrollbar
+  // drag). Layout-driven scroll events (content-visibility settling heights,
+  // scroll anchoring, fonts) must never unpin the view.
+  let intentUntil = 0;
+  const intent = (ms) => () => { intentUntil = Math.max(intentUntil, performance.now() + ms); };
+  scroller.addEventListener("wheel", intent(500), { passive: true });
+  scroller.addEventListener("touchmove", intent(1500), { passive: true });
+  scroller.addEventListener("touchend", intent(1500), { passive: true });
+  scroller.addEventListener("keydown", intent(800));
+  scroller.addEventListener("pointerdown", () => { intentUntil = Infinity; });
+  window.addEventListener("pointerup", () => { if (intentUntil === Infinity) intentUntil = performance.now() + 500; });
+
+  function setAtBottom(value) {
+    if (value === atBottom) return;
+    atBottom = value;
+    for (const fn of bottomListeners) fn(atBottom);
+  }
 
   scroller.addEventListener("scroll", () => {
-    const now = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < BOTTOM_SLOP;
-    if (now === atBottom) return;
-    atBottom = now;
-    for (const fn of bottomListeners) fn(atBottom);
+    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (gap < BOTTOM_SLOP) setAtBottom(true);
+    // Big jumps (find-in-page, assistive tech) count as leaving too.
+    else if (performance.now() < intentUntil || gap > scroller.clientHeight) setAtBottom(false);
   }, { passive: true });
 
   function scrollToBottom({ smooth = false } = {}) {
@@ -28,14 +45,30 @@ export function initConversation(ctx) {
     if (body.contains("compact") && !body.contains("show-transcript")) return;
     if (smooth) {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+      setTimeout(() => scrollToBottom(), 450);
       return;
     }
     if (scrollQueued) return;
     scrollQueued = true;
-    requestAnimationFrame(() => {
-      scrollQueued = false;
+    let lastHeight = -1;
+    let frames = 0;
+    // Re-pin until heights stop changing (content-visibility settles lazily).
+    const step = () => {
+      if (!atBottom) { // the user moved away before/while settling: stop pinning
+        scrollQueued = false;
+        return;
+      }
       scroller.scrollTop = scroller.scrollHeight;
-    });
+      frames += 1;
+      if (frames < 10 && scroller.scrollHeight !== lastHeight) {
+        lastHeight = scroller.scrollHeight;
+        requestAnimationFrame(step);
+        return;
+      }
+      scrollQueued = false;
+      setAtBottom(true);
+    };
+    requestAnimationFrame(step);
   }
 
   function buildDivider(t) {
@@ -99,7 +132,7 @@ export function initConversation(ctx) {
       frag.append(p.el);
     }
     spine.replaceChildren(frag);
-    atBottom = true;
+    setAtBottom(true);
     scrollToBottom();
   }
 
@@ -191,6 +224,7 @@ export function initConversation(ctx) {
     },
     flash(el) {
       if (!el) return;
+      intentUntil = performance.now() + 1500; // a deliberate jump away from live
       el.scrollIntoView({ block: "center", behavior: "smooth" });
       el.classList.remove("flash");
       void el.offsetWidth;
