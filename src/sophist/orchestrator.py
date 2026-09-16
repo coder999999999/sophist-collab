@@ -66,8 +66,8 @@ class CaptureOrchestrator:
                 USER_LABEL, ctx.config.capture.mic_display_name
             )
 
-        # Start the collab brain (v2). Subscribes to TRANSCRIPT_UTTERANCE
-        # and emits COLLAB_SUMMARY on its interval.
+        # Start the sidekick brain (fast-lane loop). It reads
+        # TRANSCRIPT_UTTERANCE from the bus.
         if ctx.collab_pipeline is not None:
             await ctx.collab_pipeline.start()
         # Start the v1 synthesizer if any consumer still wires one up. With
@@ -328,6 +328,7 @@ class CaptureOrchestrator:
                     "text": utterance.text,
                     "timestamp": utterance.timestamp.isoformat(),
                     "source": utterance.source,
+                    "is_user": utterance.speaker_label == USER_LABEL,
                 },
             )
 
@@ -437,6 +438,7 @@ class CaptureOrchestrator:
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
+                "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
 
@@ -509,6 +511,7 @@ class CaptureOrchestrator:
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
+                "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
         logger.info("mic.utterance_published", id=str(utterance.id))

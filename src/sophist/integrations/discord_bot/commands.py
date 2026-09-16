@@ -219,7 +219,8 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
                     f"Could not start recording: {e}", ephemeral=True
                 )
                 return
-            goal = self._ctx.config.collab.goal or "(no goal set)"
+            pipeline = self._ctx.collab_pipeline
+            goal = (pipeline.goal.text if pipeline is not None else self._ctx.config.collab.goal) or "(no goal set)"
             await command_ctx.followup.send(
                 f"Analyzing **{self._client.current_voice_channel_name or '?'}**.\n"
                 f"Goal: {goal[:160] + '…' if len(goal) > 160 else goal}",
@@ -266,8 +267,11 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
         async def status(self, command_ctx: discord.ApplicationContext) -> None:
             await command_ctx.defer(ephemeral=True)
             snap = self._client.snapshot()
-            collab = self._ctx.config.collab
-            goal_preview = collab.goal[:160] + "…" if len(collab.goal) > 160 else collab.goal
+            pipeline = self._ctx.collab_pipeline
+            goal = pipeline.goal if pipeline is not None else None
+            goal_text = goal.text if goal is not None else self._ctx.config.collab.goal
+            goal_preview = goal_text[:160] + "…" if len(goal_text) > 160 else goal_text
+            topic = (pipeline.topic or {}) if pipeline is not None else {}
             lines = [
                 f"**Connected:** {snap['connected']}",
                 f"**In voice:** {snap['voice_channel_name'] or '—'}",
@@ -275,7 +279,8 @@ def build_sophist_cog(ctx: "Context", client: "DiscordBotClient") -> Any:
                 f"**Capture source:** {self._ctx.capture_source}",
                 f"**Post results:** {snap['post_results']}",
                 f"**Goal:** {goal_preview or '(no goal set)'}",
-                f"**Argue mode:** {collab.argue_mode}",
+                f"**Topic:** {topic.get('topic') or '—'} ({topic.get('mode') or 'unknown'})",
+                f"**Chattiness:** {goal.chattiness if goal is not None else self._ctx.config.collab.chattiness}",
                 f"**Voice members:** {len(snap['members'])}",
             ]
             await command_ctx.followup.send("\n".join(lines), ephemeral=True)

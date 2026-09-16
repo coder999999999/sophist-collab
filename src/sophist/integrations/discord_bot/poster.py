@@ -1,14 +1,11 @@
-"""Post Sophist collab output back to a configured Discord text channel.
+"""Post sidekick output back to a configured Discord text channel.
 
-Subscribes to the v2 collab topics: `COLLAB_LOOKUP`, `COLLAB_SUGGESTION`,
-and `COLLAB_SUMMARY`. Formats each into an embed, throttles per-kind, and
+Subscribes to `collab.play` (auto plays only — tap results are personal
+and stay in the UI) and `collab.topic` (posted only when the topic line
+actually changes). Formats each into an embed, throttles per kind, and
 drops excess into a small burst absorber so a flood can't push the bot
 into a 30s+ rate-limit window. Default off — `set_enabled(True)` to start
 posting.
-
-Phase 0 embed shape is a deliberate placeholder: title + a short text body.
-Phase 1 rewrites the embed builders once the actual collab payloads are
-flowing and we know which fields belong on the card.
 """
 
 from __future__ import annotations
@@ -30,16 +27,17 @@ logger = structlog.get_logger(__name__)
 # relevant.
 _QUEUE_MAXSIZE = 10
 
-# Per-kind embed colors. Soft palette — these are co-pilot nudges, not
-# alerts; the visual weight should match.
-_LOOKUP_COLOR = 0x3498DB      # blue — informational
-_SUGGESTION_COLOR = 0x9B59B6  # purple — additive
-_SUMMARY_COLOR = 0x7F8C8D     # slate — passive recap
+# Embed colors. Soft palette — these are sidekick nudges, not alerts.
+_FACT_COLOR = 0x3498DB   # blue — fact / check / explain (informational)
+_PLAY_COLOR = 0x9B59B6   # purple — ask / point / counter / … (additive)
+_TOPIC_COLOR = 0x7F8C8D  # slate — topic line (passive)
+
+_INFO_KINDS = frozenset({"fact", "check", "explain", "catchup", "remind"})
 
 
 @dataclass
 class _ResultPostJob:
-    kind: str  # "lookup" | "suggestion" | "summary"
+    kind: str  # "play" | "topic"
     payload: dict[str, Any]
 
 
@@ -60,6 +58,7 @@ class ResultPoster:
     _subscriber_task: asyncio.Task[None] | None = None
     _worker_task: asyncio.Task[None] | None = None
     _last_post_per_kind: dict[str, float] = field(default_factory=dict)
+    _last_topic: str = ""
     _stopped: bool = False
 
     def __post_init__(self) -> None:
@@ -129,16 +128,17 @@ class ResultPoster:
 
     async def _subscriber_loop(self) -> None:
         try:
-            async for ev in self.bus.subscribe(
-                topics=[
-                    Topics.COLLAB_LOOKUP,
-                    Topics.COLLAB_SUGGESTION,
-                    Topics.COLLAB_SUMMARY,
-                ]
-            ):
+            async for ev in self.bus.subscribe(topics=[Topics.COLLAB_PLAY, Topics.COLLAB_TOPIC]):
                 if self._stopped or not self._enabled:
                     continue
                 kind = _kind_for_topic(ev.topic)
+                if kind == "play" and ev.payload.get("origin") == "tap":
+                    continue  # the user asked for it in the UI; don't broadcast
+                if kind == "topic":
+                    topic_text = str(ev.payload.get("topic") or "").strip()
+                    if not topic_text or topic_text == self._last_topic:
+                        continue
+                    self._last_topic = topic_text
                 # Throttle per-kind. Newer events for a given kind only
                 # land if the floor has elapsed since the last post.
                 floor = self._floor_seconds(kind)
@@ -191,10 +191,9 @@ class ResultPoster:
             logger.exception("discord_bot_poster.subscriber_crashed")
 
     def _floor_seconds(self, kind: str) -> float:
-        # Summary fires periodically already; treat it like the v1
-        # synthesis throttle. Lookups + suggestions share the regular
-        # post-interval floor.
-        if kind == "summary":
+        # The topic line changes often; it gets the slower synthesis floor.
+        # Plays use the regular post-interval floor.
+        if kind == "topic":
             return self.config.min_synthesis_interval_seconds
         return self.config.min_post_interval_seconds
 
@@ -278,11 +277,7 @@ class ResultPoster:
 
 
 def _kind_for_topic(topic: str) -> str:
-    if topic == Topics.COLLAB_LOOKUP:
-        return "lookup"
-    if topic == Topics.COLLAB_SUGGESTION:
-        return "suggestion"
-    return "summary"
+    return "topic" if topic == Topics.COLLAB_TOPIC else "play"
 
 
 def _ellipsize(text: str, max_len: int) -> str:
@@ -297,31 +292,38 @@ def _ellipsize(text: str, max_len: int) -> str:
 
 
 def _build_collab_embed(kind: str, payload: dict[str, Any], discord: Any) -> Any:
-    """Placeholder embed builder for Phase 0.
-
-    Pulls a title-ish field and a body-ish field out of the payload and
-    renders them. The Phase 1 rewrite picks proper anchor/quote/source
-    formatting once the collab pipeline is publishing real payloads.
-    """
-    if kind == "lookup":
-        title = f"Lookup · {payload.get('title') or payload.get('source') or 'result'}"
-        body = payload.get("body") or payload.get("url") or "—"
-        color = _LOOKUP_COLOR
-    elif kind == "suggestion":
-        title = f"Suggestion · {payload.get('kind') or 'note'}"
-        body = payload.get("text") or "—"
-        color = _SUGGESTION_COLOR
-    else:  # summary
-        title = "Conversation so far"
-        bullets = payload.get("recent_bullets") or []
-        now_line = payload.get("now") or ""
-        body_parts: list[str] = []
-        if now_line:
-            body_parts.append(str(now_line))
-        if bullets:
-            body_parts.append("\n".join(f"• {b}" for b in bullets))
-        body = "\n\n".join(body_parts) or "—"
-        color = _SUMMARY_COLOR
+    """Embed for a play (kind glyph + title, body, quote, source) or a
+    topic change (topic + mode + catch-up quotes)."""
+    if kind == "topic":
+        title = f"Topic · {payload.get('topic') or '—'}"
+        parts: list[str] = []
+        mode = payload.get("mode")
+        if mode and mode != "unknown":
+            parts.append(f"Mode: {str(mode).replace('_', ' ')}")
+        catchup = payload.get("catchup") or []
+        if catchup:
+            parts.append("\n".join(f"• {c}" for c in catchup))
+        body = "\n\n".join(parts) or "—"
+        color = _TOPIC_COLOR
+    else:
+        play_kind = str(payload.get("kind") or "play")
+        title = f"{play_kind} · {payload.get('title') or ''}"
+        parts = []
+        if payload.get("body"):
+            parts.append(str(payload["body"]))
+        if payload.get("quote"):
+            parts.append(f"> {payload['quote']}")
+        verdict = payload.get("verdict")
+        if verdict:
+            parts.append(f"Verdict: {verdict}")
+        src = payload.get("source")
+        url = payload.get("url")
+        if url and str(url).startswith("http"):
+            parts.append(f"{src or 'source'}: {url}")
+        elif src and src != "model":
+            parts.append(f"Source: {src}")
+        body = "\n\n".join(parts) or "—"
+        color = _FACT_COLOR if play_kind in _INFO_KINDS else _PLAY_COLOR
     return discord.Embed(
         title=_ellipsize(title, 256),
         description=_ellipsize(str(body), 1500),

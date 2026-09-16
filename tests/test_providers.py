@@ -253,7 +253,7 @@ def _settings(env: dict[str, str], consent: bool = False, **lanes: Any) -> Brain
 
     def tags(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
-            200, json={"models": [{"name": "qwen2.5:3b-instruct"}, {"name": "qwen2.5:14b-instruct-q4_K_M"}]}
+            200, json={"models": [{"name": "qwen2.5:3b-instruct"}, {"name": "llama3.1:8b-instruct-q4_K_M"}, {"name": "qwen2.5:14b-instruct-q4_K_M"}]}
         )
 
     return BrainSettings(cfg, build_providers(cfg, client=_client(tags), env=env))

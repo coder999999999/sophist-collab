@@ -130,7 +130,7 @@ brain:
   # switched live from the UI (in-memory; this file stays the default).
   fast:
     provider: ollama            # ollama | openai | openrouter
-    model: "qwen2.5:3b-instruct"
+    model: "llama3.1:8b-instruct-q4_K_M"
     max_tokens: 350
     temperature: 0.2
     # A round fires on >= min_new_words new words, on a speaker change, or
@@ -184,34 +184,17 @@ collab:
   # Default skips web because it hits the internet — opt in explicitly.
   sources: ["notes", "wikipedia"]
 
-  # Soft-suggestion chattiness.
-  #   off    — lookups only, zero suggestions
-  #   low    — ~1-3 suggestions per 10 minutes
-  #   medium — denser, still grounded in real utterances
-  #   high   — surface anything potentially useful
-  # Default "low" because most calls don't need a co-pilot chiming in.
-  verbosity: "low"
+  # How often plays (facts, questions, points) appear:
+  #   quiet  — half as often as normal
+  #   normal — per-mode defaults (casual ~4 min, meetings/interviews ~1 min,
+  #            debate ~30 s between plays)
+  #   chatty — twice as often
+  # Adjustable live from the UI. Tap actions are never throttled.
+  chattiness: "normal"
 
-  # Rolling-summary cadence in seconds. The summarizer re-runs when at
-  # least this much new audio has arrived. Smaller = livelier feel, more
-  # LLM cost. 10 is a good Phase 1 starting point.
-  summary_interval_seconds: 10
-
-  # Hard cap on retrieval calls per rolling 60s. Each lookup is real cost
-  # (model time + maybe a network round-trip). 6/min keeps the inline
-  # card stream scannable.
+  # Hard cap on AUTOMATIC lookups / fact-checks per rolling 60s. Tap
+  # actions are not capped.
   lookup_budget_per_minute: 6
-
-  # v0.2 argue-mode switcher. Off by default for the quiet-co-pilot
-  # baseline. Flip via the header dropdown in the web UI.
-  #   off              — no argument output (default)
-  #   steelman         — when YOU speak, surface supporting points +
-  #                      anticipated counters
-  #   push_back        — when a lookup contradicts another speaker's
-  #                      claim, surface "you could push back here"
-  #   devils_advocate  — pressure-test strong assertions from anyone,
-  #                      including you. Useful for brainstorming.
-  argue_mode: "off"
 
   # Path to a markdown directory for the notes lookup source. null
   # disables the notes source (the brain falls back to web/wikipedia for

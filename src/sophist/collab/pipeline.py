@@ -1,20 +1,19 @@
-"""Collab brain pipeline.
+"""Collab brain pipeline: wires the fast lane, deep lane, providers,
+ledger, goal and ring buffers together.
 
-Phase 1: rolling summary loop (summarizer subscribes to TRANSCRIPT_UTTERANCE).
-Phase 2: after each summary lands, evaluate lookups against the same buffer
-and route the requested sources to publish COLLAB_LOOKUP cards anchored to
-the triggering utterance.
-
-The pipeline keeps its own buffer in parallel to the summarizer's so that
-each stage stays self-contained — small duplication, much simpler control
-flow. Phase 3+ can consolidate if it matters.
+Lifecycle:
+- `open()`  at server startup: always-on listener that keeps the
+  utterance ring + capture state current (so reconnecting clients and tap
+  actions work whether or not capture is running).
+- `start()` on capture start: clears the previous conversation and starts
+  the fast-lane cadence loop.
+- `stop()`  on capture stop: stops the loop and cancels deep-lane work.
+- `close()` at process exit: also closes HTTP clients.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections import deque
-from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -22,304 +21,173 @@ import structlog
 
 from ..analysis.types import Utterance
 from ..config import Config
-from ..event_bus import EventBus, Topics
-from .argue import ArgueGate, evaluate_argue
+from ..event_bus import Event, EventBus, Topics
+from .deeplane import ACTIONS, DeepLane
+from .fastlane import FastLane
 from .goal import Goal, GoalStore
 from .ledger import BrainLedger
-from .llm import BufferedLine, CollabLLM, LookupRequest
-from .providers import BrainSettings, build_providers
+from .providers import BrainSettings, LLMProvider, build_providers
 from .retrieval import LookupSource, build_sources
-from .suggestions import SuggestionGate
-from .summarizer import Summarizer
+from .state import BrainState
 from .triggers import LookupBudget, LookupDedup
 
 logger = structlog.get_logger(__name__)
 
+_LISTEN_TOPICS = [Topics.TRANSCRIPT_UTTERANCE, Topics.CAPTURE_STATE, Topics.SPEAKER_RENAMED]
+
 
 class CollabPipeline:
-    """The v2 brain.
-
-    Built once at startup, started when capture begins. Owns the summarizer,
-    the goal store, the retrieval source registry, and the rate-limit /
-    dedup guards. Phase 3 adds suggestions; Phase 4 adds argue mode.
-    """
-
-    def __init__(self, ctx_config: Config, bus: EventBus) -> None:
+    def __init__(
+        self,
+        ctx_config: Config,
+        bus: EventBus,
+        *,
+        providers: dict[str, LLMProvider] | None = None,
+        sources: dict[str, LookupSource] | None = None,
+    ) -> None:
         self._bus = bus
         self._http = httpx.AsyncClient()
-        self.settings = BrainSettings(ctx_config.brain, build_providers(ctx_config.brain, client=self._http), bus)
-        self.ledger = BrainLedger(bus)
-        # Mic display name — used to distinguish participant mode (user
-        # speaking via mic) from observer mode (WASAPI-loopback only,
-        # user is silent). In observer mode we skip the suggestion LLM
-        # call entirely — "you could ask / mention" is a category error
-        # when the user isn't in the conversation.
-        self._mic_display_name = ctx_config.capture.mic_display_name
-        self.llm = CollabLLM(self.settings, self.ledger)
-        self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
-        self.summarizer = Summarizer(
-            config=ctx_config.collab,
-            bus=bus,
-            llm=self.llm,
-            goal_store=self.goal_store,
+        brain = ctx_config.brain
+        self.settings = BrainSettings(
+            brain,
+            providers if providers is not None else build_providers(brain, client=self._http),
+            bus,
         )
-        self._sources: dict[str, LookupSource] = build_sources(ctx_config.collab)
-        self._budget = LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute)
-        self._dedup = LookupDedup()
-        self._suggestion_gate = SuggestionGate()
-        self._argue_gate = ArgueGate()
-        # Pipeline-side rolling buffer keyed by utterance id. Used by the
-        # lookup loop (the summarizer has its own buffer for its own loop).
-        self._buffer: deque[BufferedLine] = deque(maxlen=30)
-        # Last ~10 lookups, passed into the suggestion LLM call so it
-        # doesn't suggest looking up what was just looked up.
-        self._recent_lookups: deque[dict[str, Any]] = deque(maxlen=10)
-        self._latest_summary: dict[str, Any] | None = None
+        self.ledger = BrainLedger(bus)
+        self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
+        self.state = BrainState(bus, user_display_name=ctx_config.capture.mic_display_name)
+        self._sources: dict[str, LookupSource] = (
+            sources if sources is not None else build_sources(ctx_config.collab)
+        )
+        self.deep = DeepLane(
+            bus=bus,
+            settings=self.settings,
+            ledger=self.ledger,
+            state=self.state,
+            goal_store=self.goal_store,
+            sources=self._sources,
+            budget=LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute),
+            dedup=LookupDedup(),
+        )
+        self.fast = FastLane(
+            config=brain.fast,
+            settings=self.settings,
+            ledger=self.ledger,
+            state=self.state,
+            goal_store=self.goal_store,
+            deep=self.deep,
+            sources=list(self._sources.keys()),
+        )
         self._listen_task: asyncio.Task[None] | None = None
-        self._lookup_task: asyncio.Task[None] | None = None
+        self._queue: asyncio.Queue[Event] | None = None
+
+    # ── Lifecycle ──────────────────────────────────────────────────────────
+
+    async def open(self) -> None:
+        if self._listen_task is not None and not self._listen_task.done():
+            return
+        self._queue = await self._bus.open_queue(_LISTEN_TOPICS, maxsize=1024)
+        self._listen_task = asyncio.create_task(self._listen(self._queue))
 
     async def start(self) -> None:
-        if self._listen_task is None or self._listen_task.done():
-            self._listen_task = asyncio.create_task(self._listen_utterances())
-        if self._lookup_task is None or self._lookup_task.done():
-            self._lookup_task = asyncio.create_task(self._lookup_loop())
-        await self.summarizer.start()
+        """Capture started: fresh conversation, start the fast-lane loop."""
+        await self.open()
+        await self.deep.stop()
+        self.state.clear()
+        self.fast.reset()
+        await self.fast.start()
         logger.info(
             "collab.pipeline.started",
+            fast=self.settings.selections["fast"].to_payload(),
+            deep=self.settings.selections["deep"].to_payload(),
             sources=list(self._sources.keys()),
-            budget_per_min=self._budget._per_minute,
         )
 
     async def stop(self) -> None:
-        """Pause the brain — cancel the summarizer, listener, and lookup
-        tasks — but keep the httpx clients alive so a subsequent start()
-        (which happens on every capture stop/start cycle) can reuse them.
-
-        The alternative was rebuilding the clients on start(), but that
-        loses the aclose()-owned connection pool without a clear win.
-        Process teardown goes through close() instead.
-        """
-        await self.summarizer.stop()
-        for task in (self._listen_task, self._lookup_task):
-            if task is not None and not task.done():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-        self._listen_task = None
-        self._lookup_task = None
+        await self.fast.stop()
+        await self.deep.stop()
         logger.info("collab.pipeline.stopped")
 
     async def close(self) -> None:
-        """Terminal shutdown — called once from cli.py's uvicorn-exit
-        finally block. Runs stop() then closes every httpx client the
-        brain owns (own client + per-source clients)."""
         await self.stop()
+        if self._listen_task is not None and not self._listen_task.done():
+            self._listen_task.cancel()
+            try:
+                await self._listen_task
+            except asyncio.CancelledError:
+                pass
+        self._listen_task = None
         for source in self._sources.values():
-            close = getattr(source, "aclose", None)
-            if close is not None:
+            aclose = getattr(source, "aclose", None)
+            if aclose is not None:
                 try:
-                    await close()
+                    await aclose()
                 except Exception:
                     logger.warning("collab.pipeline.source_close_failed", source=source.name)
+        for provider in self.settings.providers.values():
+            try:
+                await provider.aclose()
+            except Exception:
+                logger.warning("collab.pipeline.provider_close_failed", provider=provider.id)
         if not self._http.is_closed:
             await self._http.aclose()
         logger.info("collab.pipeline.closed")
 
-    async def handle_utterance(self, utterance: Utterance) -> None:
-        """TurnAggregator hook. Phase 2 still no-op — the buffer is fed
-        from TRANSCRIPT_UTTERANCE directly. Phase 3-4 will use this for
-        per-turn suggestion + argue passes."""
-        return None
-
-    @property
-    def latest_summary(self) -> dict[str, Any] | None:
-        return self._latest_summary
+    # ── Public API used by routes ──────────────────────────────────────────
 
     @property
     def goal(self) -> Goal:
         return self.goal_store.current
 
-    # ── Internals ───────────────────────────────────────────────────────────
+    @property
+    def topic(self) -> dict[str, Any] | None:
+        return self.state.topic
 
-    async def _listen_utterances(self) -> None:
-        """Feed the pipeline's own buffer + cache summary snapshots."""
+    @property
+    def capture_state(self) -> dict[str, Any]:
+        return self.state.capture
+
+    def plays(self, limit: int = 50) -> list[dict[str, Any]]:
+        return list(self.state.plays)[-limit:] if limit > 0 else []
+
+    def utterances(self, limit: int = 300) -> list[dict[str, Any]]:
+        return list(self.state.utterances)[-limit:] if limit > 0 else []
+
+    def act(self, action: str, anchor_utterance_id: str | None, text: str | None) -> str:
+        if action not in ACTIONS:
+            raise ValueError(f"action must be one of: {', '.join(ACTIONS)}")
+        return self.deep.act(action, anchor_utterance_id, text)
+
+    async def handle_utterance(self, utterance: Utterance) -> None:
+        """TurnAggregator hook. The brain reads transcript.utterance from
+        the bus directly, so this is a no-op."""
+        return None
+
+    async def ingest(self, payload: dict[str, Any]) -> None:
+        """Feed one transcript.utterance payload (also used by tests)."""
+        line = self.state.add_utterance(payload)
+        if line is not None:
+            self.fast.note_utterance(line)
+
+    # ── Internals ──────────────────────────────────────────────────────────
+
+    async def _listen(self, queue: asyncio.Queue[Event]) -> None:
         try:
-            async for ev in self._bus.subscribe(
-                topics=[Topics.TRANSCRIPT_UTTERANCE, Topics.COLLAB_SUMMARY]
-            ):
-                if ev.topic == Topics.COLLAB_SUMMARY:
-                    self._latest_summary = dict(ev.payload)
-                    continue
-                p = ev.payload
-                text = (p.get("text") or "").strip()
-                if not text:
-                    continue
-                self._buffer.append(
-                    BufferedLine(
-                        id=str(p.get("id", "")),
-                        speaker=str(p.get("display_name") or p.get("speaker_label", "?")),
-                        text=text,
-                        ts=str(p.get("timestamp", "")),
-                    )
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("collab.pipeline.listen_error")
-
-    async def _lookup_loop(self) -> None:
-        """Triggered off COLLAB_SUMMARY: every time the summarizer publishes
-        a new snapshot, evaluate the buffer for lookup-worthy references,
-        route them through the source registry, and (verbosity-permitting)
-        run the additive suggestion pass.
-
-        Subscribes separately from `_listen_utterances` so a stuck round
-        can't starve the buffer-maintenance task.
-        """
-        try:
-            async for _ev in self._bus.subscribe(topics=[Topics.COLLAB_SUMMARY]):
-                snapshot = list(self._buffer)
-                if len(snapshot) < 3:
-                    continue
-                goal = self.goal_store.current
-
-                # ── Lookups ────────────────────────────────────────────
-                if self._sources:
-                    try:
-                        requests = await self.llm.evaluate_lookups(
-                            buffer=snapshot,
-                            goal=goal,
-                            enabled_sources=list(self._sources.keys()),
+            while True:
+                ev = await queue.get()
+                try:
+                    if ev.topic == Topics.TRANSCRIPT_UTTERANCE:
+                        await self.ingest(ev.payload)
+                    elif ev.topic == Topics.CAPTURE_STATE:
+                        self.state.capture = dict(ev.payload)
+                    elif ev.topic == Topics.SPEAKER_RENAMED:
+                        self.state.rename_speaker(
+                            str(ev.payload.get("speaker_label") or ""),
+                            str(ev.payload.get("display_name") or ""),
                         )
-                    except Exception:
-                        logger.exception("collab.pipeline.eval_failed")
-                        requests = []
-                    for req in requests:
-                        await self._run_lookup(req)
-
-                # ── Suggestion (additive layer) ────────────────────────
-                # Observer mode: if the user hasn't spoken via mic in the
-                # buffered window, skip the additive layer entirely.
-                # "you could ask/mention" is a category error when the
-                # user is a passive listener (e.g. watching a review).
-                user_in_buffer = any(
-                    line.speaker == self._mic_display_name for line in snapshot
-                )
-                if user_in_buffer and self._suggestion_gate.should_call(goal.verbosity):
-                    await self._run_suggestion(snapshot, goal)
-
-                # ── Argue mode (v0.2, opt-in) ──────────────────────────
-                # Same observer-mode gate — steelman needs the user to
-                # have said something to strengthen, push_back is a
-                # response the user would deliver, devil's-advocate
-                # posits the user as the questioner.
-                if user_in_buffer and self._argue_gate.should_call(goal.argue_mode):
-                    await self._run_argue(snapshot, goal)
+                except Exception:
+                    logger.exception("collab.pipeline.event_failed", topic=ev.topic)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.exception("collab.pipeline.lookup_loop_error")
-
-    async def _run_lookup(self, req: LookupRequest) -> None:
-        source = self._sources.get(req.source)
-        if source is None:
-            return
-        if not self._dedup.fresh(req.query, req.source):
-            logger.debug("collab.lookup.dedup_skip", query=req.query, source=req.source)
-            return
-        if not self._budget.allow():
-            logger.info(
-                "collab.lookup.budget_exhausted",
-                used=self._budget.used_in_window,
-                query=req.query,
-            )
-            return
-        try:
-            passages = await source.query(req.query, k=1)
-        except Exception:
-            logger.exception("collab.lookup.source_error", source=req.source)
-            return
-        if not passages:
-            logger.debug("collab.lookup.empty_result", query=req.query, source=req.source)
-            return
-        top = passages[0]
-        payload = {
-            "trigger_text": req.trigger_text,
-            "anchor_utterance_id": req.anchor_utterance_id,
-            "title": top.title,
-            "body": top.body,
-            "url_or_path": top.url_or_path,
-            "source": top.source,
-            "query": req.query,
-            "ts": datetime.now(timezone.utc).isoformat(),
-        }
-        await self._bus.publish(Topics.COLLAB_LOOKUP, payload)
-        self._recent_lookups.append(payload)
-        logger.info(
-            "collab.lookup.published",
-            source=top.source,
-            query=req.query,
-            anchor=req.anchor_utterance_id,
-        )
-
-    async def _run_argue(
-        self,
-        snapshot: list[BufferedLine],
-        goal: Goal,
-    ) -> None:
-        """Run the argue pass. Reuses COLLAB_SUGGESTION as the transport
-        with kind = 'argue:<mode>' so the UI can style pointed advice
-        distinctly from soft suggestions without a new event topic."""
-        try:
-            suggestion = await evaluate_argue(
-                llm=self.llm,
-                mode=goal.argue_mode,
-                buffer=snapshot,
-                goal=goal,
-                recent_lookups=list(self._recent_lookups),
-                user_speaker_name=self._mic_display_name,
-            )
-        except Exception:
-            logger.exception("collab.pipeline.argue_eval_failed", mode=goal.argue_mode)
-            return
-        if suggestion is None:
-            return
-        payload = suggestion.to_payload()
-        payload["ts"] = datetime.now(timezone.utc).isoformat()
-        await self._bus.publish(Topics.COLLAB_SUGGESTION, payload)
-        self._argue_gate.record_publish()
-        logger.info(
-            "collab.argue.published",
-            mode=goal.argue_mode,
-            anchor=suggestion.anchor_utterance_id,
-        )
-
-    async def _run_suggestion(
-        self,
-        snapshot: list[BufferedLine],
-        goal: Goal,
-    ) -> None:
-        """Evaluate the additive layer. Verbosity-gating already passed."""
-        try:
-            suggestion = await self.llm.evaluate_suggestion(
-                buffer=snapshot,
-                goal=goal,
-                recent_lookups=list(self._recent_lookups),
-                user_speaker_name=self._mic_display_name,
-            )
-        except Exception:
-            logger.exception("collab.pipeline.suggestion_eval_failed")
-            return
-        if suggestion is None:
-            return
-        payload = suggestion.to_payload()
-        payload["ts"] = datetime.now(timezone.utc).isoformat()
-        await self._bus.publish(Topics.COLLAB_SUGGESTION, payload)
-        self._suggestion_gate.record_publish()
-        logger.info(
-            "collab.suggestion.published",
-            kind=suggestion.kind,
-            anchor=suggestion.anchor_utterance_id,
-        )
+        finally:
+            await self._bus.close_queue(queue, _LISTEN_TOPICS)

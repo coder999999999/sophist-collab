@@ -1,0 +1,382 @@
+"""Plays, triggers, and the code-level checks that keep them honest.
+
+Quote-don't-paraphrase is enforced here, not hoped for in prompts:
+every quote the model returns must be found in a real transcript line
+(case, punctuation and whitespace are forgiven; words are not), and every
+anchor id must be a real utterance id. The verified quote is replaced by
+the exact span from the transcript, so what the UI shows is always a true
+substring of what was said.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from .modes import FAST_PLAY_KINDS, MODES
+
+TITLE_MAX = 90
+FAST_TEXT_MAX = 180
+QUOTE_MAX = 100
+
+
+@dataclass(frozen=True, slots=True)
+class BufferedLine:
+    """One utterance as the brain sees it."""
+
+    id: str
+    speaker: str
+    text: str
+    ts: str = ""
+    is_user: bool = False
+    speaker_label: str = ""
+
+    @classmethod
+    def from_payload(cls, p: dict[str, Any], user_display_name: str = "You") -> BufferedLine | None:
+        text = str(p.get("text") or "").strip()
+        uid = str(p.get("id") or "").strip()
+        if not text or not uid:
+            return None
+        speaker = str(p.get("display_name") or p.get("speaker_label") or "?")
+        if "is_user" in p:
+            is_user = bool(p.get("is_user"))
+        else:
+            # Older publishers without the flag: the mic display name is
+            # the best signal we have.
+            is_user = p.get("source") == "mic" or speaker == user_display_name
+        return cls(
+            id=uid,
+            speaker=speaker,
+            text=text,
+            ts=str(p.get("timestamp") or p.get("ts") or ""),
+            is_user=is_user,
+            speaker_label=str(p.get("speaker_label") or ""),
+        )
+
+
+@dataclass(slots=True)
+class Play:
+    """A `collab.play` payload (docs/sidekick-contract.md)."""
+
+    id: str
+    kind: str
+    title: str
+    body: str = ""
+    quote: str = ""
+    anchor_utterance_id: str | None = None
+    source: str = "model"
+    url: str | None = None
+    verdict: str | None = None
+    origin: str = "auto"
+    request_id: str | None = None
+    lane: str = "fast"
+    provider: str = ""
+    model: str = ""
+    latency_ms: int = 0
+    cost_usd: float = 0.0
+    ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+    def to_payload(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class Trigger:
+    kind: str  # "lookup" | "fact_check"
+    query: str
+    source: str
+    quote: str
+    anchor_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlayCandidate:
+    kind: str
+    text: str
+    quote: str
+    anchor_id: str
+
+
+@dataclass(slots=True)
+class FastRound:
+    topic: str
+    mode: str
+    mode_confidence: float
+    beat_break: bool
+    catchup: list[str]
+    triggers: list[Trigger]
+    play: PlayCandidate | None
+    rejected: list[str] = field(default_factory=list)
+
+
+# ── Quote matching ─────────────────────────────────────────────────────────
+
+_WORD = re.compile(r"[\w']+")
+_SEP = r"[^\w']+"
+
+
+def _norm_apostrophes(s: str) -> str:
+    return s.replace("’", "'").replace("‘", "'")
+
+
+def find_quote(
+    quote: str,
+    lines: Sequence[BufferedLine],
+    prefer_id: str | None = None,
+) -> tuple[BufferedLine, str] | None:
+    """Locate `quote` in the transcript. Returns (line, exact span) or None.
+
+    Matching ignores case, punctuation and whitespace between words but
+    requires every word, in order, as whole words. The preferred line (the
+    model's anchor) is searched first, then newest to oldest.
+    """
+    quote = strip_line_prefix(quote, lines)
+    words = _WORD.findall(_norm_apostrophes(quote).lower())
+    if not words:
+        return None
+    pattern = re.compile(
+        r"(?<![\w'])" + _SEP.join(re.escape(w) for w in words) + r"(?![\w'])",
+        re.IGNORECASE,
+    )
+    ordered: list[BufferedLine] = []
+    if prefer_id is not None:
+        ordered.extend(l for l in lines if l.id == prefer_id)
+    ordered.extend(l for l in reversed(lines) if l.id != prefer_id)
+    for line in ordered:
+        m = pattern.search(_norm_apostrophes(line.text))
+        if m:
+            # Apostrophe normalisation is length-preserving, so the span
+            # indexes the original text exactly.
+            return line, line.text[m.start() : m.end()]
+    return None
+
+
+_ID_PREFIX = re.compile(r"^\s*\[[^\]\n]{1,64}\]\s*")
+_MARKERS = re.compile(r"\s*(<NEW|\[user\])\s*$")
+
+
+def strip_line_prefix(quote: str, lines: Sequence[BufferedLine]) -> str:
+    """Small models often copy the transcript's line decoration along with
+    the words ("[u4] Alice [user]: we tested…"). Strip that decoration —
+    it is our formatting, not something anyone said. The words themselves
+    are still verified."""
+    q = quote.strip().strip('"“”').strip()
+    q = _ID_PREFIX.sub("", q)
+    for speaker in sorted({l.speaker for l in lines}, key=len, reverse=True):
+        for head in (f"{speaker} [user]:", f"{speaker}:"):
+            if q.startswith(head):
+                q = q[len(head) :]
+                break
+        else:
+            continue
+        break
+    q = _MARKERS.sub("", q)
+    return q.strip().strip('"“”').strip()
+
+
+def quote_present(quote: str, lines: Sequence[BufferedLine]) -> bool:
+    """True when `quote` is empty or appears in the transcript."""
+    if not _WORD.findall(quote):
+        return True
+    return find_quote(quote, lines) is not None
+
+
+def clip(text: str, limit: int) -> str:
+    """Trim to `limit` chars on a word boundary, with an ellipsis."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    sp = cut.rfind(" ")
+    if sp > limit // 2:
+        cut = cut[:sp]
+    return cut.rstrip(" ,;:-") + "…"
+
+
+def excerpt(text: str, limit: int = 80) -> str:
+    """A leading exact substring of `text` (no ellipsis), cut on a word
+    boundary — a fallback quote that is always verifiable."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    sp = cut.rfind(" ")
+    return (cut[:sp] if sp > limit // 3 else cut).rstrip(" ,;:-")
+
+
+def render_quote_bullet(line: BufferedLine, span: str) -> str:
+    return f'{line.speaker}: "{span}"'
+
+
+# ── Fast-lane schema + validation ──────────────────────────────────────────
+
+
+def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
+    """Strict JSON schema for one fast-lane round. Property order is the
+    generation order for grammar-constrained local models: cheap fields
+    first, the rarely-used play last."""
+    source_enum = sorted(set(sources)) or ["web"]
+    trigger = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["lookup", "fact_check"]},
+            "query": {"type": "string"},
+            "source": {"type": "string", "enum": source_enum},
+            "quote": {"type": "string"},
+            "anchor_id": {"type": "string"},
+        },
+        "required": ["kind", "query", "source", "quote", "anchor_id"],
+        "additionalProperties": False,
+    }
+    play = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": list(FAST_PLAY_KINDS)},
+            "text": {"type": "string"},
+            "quote": {"type": "string"},
+            "anchor_id": {"type": "string"},
+        },
+        "required": ["kind", "text", "quote", "anchor_id"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {
+            "topic": {"type": "string"},
+            "mode": {"type": "string", "enum": list(MODES)},
+            "mode_confidence": {"type": "number"},
+            "beat_break": {"type": "boolean"},
+            "catchup": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+            "triggers": {"type": "array", "items": trigger, "maxItems": 2},
+            "play": {"anyOf": [play, {"type": "null"}]},
+        },
+        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "triggers", "play"],
+        "additionalProperties": False,
+    }
+
+
+def parse_fast_round(
+    raw: dict[str, Any],
+    lines: Sequence[BufferedLine],
+    *,
+    enabled_sources: Iterable[str],
+    allowed_kinds: Iterable[str],
+) -> FastRound:
+    """Validate a fast-lane reply against the transcript. Anything that
+    fails a check is dropped (and listed in `rejected` for logs/tests)."""
+    rejected: list[str] = []
+    ids = {l.id for l in lines}
+    sources = set(enabled_sources)
+    allowed = set(allowed_kinds)
+
+    topic = clip(str(raw.get("topic") or ""), 200)
+    mode = str(raw.get("mode") or "unknown").strip()
+    if mode not in MODES:
+        rejected.append(f"mode:{mode}")
+        mode = "unknown"
+    try:
+        confidence = float(raw.get("mode_confidence") or 0.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    confidence = min(1.0, max(0.0, confidence))
+    beat_break = raw.get("beat_break") is True
+
+    catchup: list[str] = []
+    items = raw.get("catchup")
+    for item in (items if isinstance(items, list) else [])[:4]:
+        found = find_quote(str(item), lines) if isinstance(item, str) else None
+        if found is None:
+            rejected.append(f"catchup:{str(item)[:40]}")
+            continue
+        line, span = found
+        bullet = render_quote_bullet(line, excerpt(span, QUOTE_MAX))
+        if bullet not in catchup:
+            catchup.append(bullet)
+
+    triggers: list[Trigger] = []
+    items = raw.get("triggers")
+    for item in (items if isinstance(items, list) else [])[:2]:  # hard cap before validation
+        t = _validate_trigger(item, lines, ids, sources)
+        if isinstance(t, str):
+            rejected.append(t)
+        else:
+            triggers.append(t)
+
+    play: PlayCandidate | None = None
+    item = raw.get("play")
+    if isinstance(item, dict):
+        p = _validate_play(item, lines, ids, allowed)
+        if isinstance(p, str):
+            rejected.append(p)
+        else:
+            play = p
+
+    return FastRound(
+        topic=topic,
+        mode=mode,
+        mode_confidence=round(confidence, 2),
+        beat_break=beat_break,
+        catchup=catchup,
+        triggers=triggers,
+        play=play,
+        rejected=rejected,
+    )
+
+
+def _anchor_and_quote(
+    item: dict[str, Any], lines: Sequence[BufferedLine], ids: set[str], what: str
+) -> tuple[str, str] | str:
+    anchor = str(item.get("anchor_id") or "").strip().strip("[]")
+    if anchor not in ids:
+        return f"{what}:bad_anchor:{anchor[:20]}"
+    quote = str(item.get("quote") or "").strip()
+    found = find_quote(quote, lines, prefer_id=anchor)
+    if found is None:
+        return f"{what}:fabricated_quote:{quote[:40]}"
+    line, span = found
+    if len(span) > QUOTE_MAX:
+        span = excerpt(span, QUOTE_MAX)
+    # A real quote found on a different real line wins over the model's id.
+    return line.id, span
+
+
+def _validate_trigger(
+    item: Any, lines: Sequence[BufferedLine], ids: set[str], sources: set[str]
+) -> Trigger | str:
+    if not isinstance(item, dict):
+        return "trigger:not_object"
+    kind = str(item.get("kind") or "").strip()
+    if kind not in ("lookup", "fact_check"):
+        return f"trigger:bad_kind:{kind}"
+    query = " ".join(str(item.get("query") or "").split())[:80]
+    if not query:
+        return "trigger:empty_query"
+    source = str(item.get("source") or "").strip().lower()
+    if source not in sources:
+        return f"trigger:source_disabled:{source}"
+    aq = _anchor_and_quote(item, lines, ids, "trigger")
+    if isinstance(aq, str):
+        return aq
+    return Trigger(kind=kind, query=query, source=source, quote=aq[1], anchor_id=aq[0])
+
+
+def _validate_play(
+    item: dict[str, Any], lines: Sequence[BufferedLine], ids: set[str], allowed: set[str]
+) -> PlayCandidate | str:
+    kind = str(item.get("kind") or "").strip()
+    if kind not in FAST_PLAY_KINDS:
+        return f"play:bad_kind:{kind}"
+    if kind not in allowed:
+        return f"play:kind_not_allowed:{kind}"
+    text = clip(str(item.get("text") or ""), FAST_TEXT_MAX)
+    if not text:
+        return "play:empty_text"
+    if not str(item.get("quote") or "").strip():
+        return "play:missing_quote"
+    aq = _anchor_and_quote(item, lines, ids, "play")
+    if isinstance(aq, str):
+        return aq
+    return PlayCandidate(kind=kind, text=text, quote=aq[1], anchor_id=aq[0])

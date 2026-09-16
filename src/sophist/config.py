@@ -128,7 +128,15 @@ class FastLaneConfig(LaneConfig):
     """The fast lane: ONE small structured call per round (topic, mode,
     triggers, at most one play). Must stay cheap and quick."""
 
-    model: str = "qwen2.5:3b-instruct"
+    # Measured on the reference 4090 (18-line meeting transcript, warm):
+    #   qwen2.5:3b-instruct         p50 ~1.6-1.8 s, valid JSON, but 0/24
+    #                               catchup quotes verifiable and mode stuck
+    #                               at "unknown" (so no triggers/plays ever)
+    #   llama3.1:8b-instruct-q4_K_M p50 ~1.7-3.7 s (GPU shared), 24/24
+    #                               quotes verifiable, correct mode, triggers
+    #   qwen2.5:14b-instruct-q4_K_M p50 ~5.0-5.4 s
+    # → 8B is the fastest model whose rounds survive the quote checks.
+    model: str = "llama3.1:8b-instruct-q4_K_M"
     max_tokens: int = Field(default=350, ge=32, le=4096)
     # Cadence: a round fires when this many new words arrived since the
     # last round, OR a speaker turn closed, OR `max_interval_seconds`
@@ -260,21 +268,18 @@ class TurnConfig(BaseModel):
 
 SourceName = Literal["notes", "web", "wikipedia"]
 Chattiness = Literal["quiet", "normal", "chatty"]
-ArgueMode = Literal["off", "steelman", "push_back", "devils_advocate"]
-Verbosity = Literal["off", "low", "medium", "high"]
 
 
 class CollabConfig(BaseModel):
-    """Sophist Collab brain (v2) — the quiet co-pilot.
-
-    Replaces v1's AnalysisConfig + PersonaConfig. Goal-driven (no persona),
-    suggestions are soft (no "say this"), quote-don't-paraphrase. See
-    PRODUCT.md.
+    """Sidekick context: goal, lookup sources, chattiness. The LLM lanes
+    live under `brain:`. Goal-driven (no persona), plays are suggestions
+    (never "say this"), quote-don't-paraphrase. See PRODUCT.md and
+    docs/sidekick-plan.md.
     """
 
     # Free-text goal: "1:1 with my manager", "customer call with Acme",
     # "brainstorm with design team — look up references they mention." The
-    # brain reads this on every summarize/lookup/suggestion pass.
+    # brain reads this on every fast-lane round and deep-lane action.
     goal: str = ""
     # Which retrieval backends to consult. Defaults skip web (off by default
     # until the user opts in, since it hits the internet).
@@ -282,13 +287,8 @@ class CollabConfig(BaseModel):
     # How often the brain offers plays: quiet doubles the per-mode
     # cooldowns, chatty halves them. Adjustable live from the UI.
     chattiness: Chattiness = "normal"
-    # Retired with the two-lane brain (WP2); kept until then.
-    verbosity: Verbosity = "low"
-    argue_mode: ArgueMode = "off"
-    summary_interval_seconds: int = Field(default=10, ge=2, le=120)
-    # Cap on retrieval calls per rolling 60s. Each lookup is real cost
-    # (model time + possibly a network call). 6/min keeps the inline-card
-    # stream scannable.
+    # Cap on AUTO lookups / fact-checks per rolling 60s (tap actions are not
+    # capped — you asked). Each one is a retrieval + a deep-lane call.
     lookup_budget_per_minute: int = Field(default=6, ge=1, le=60)
     # Markdown directory indexed at startup for the notes lookup source.
     # None disables the notes source even if it's listed above.
@@ -536,6 +536,15 @@ def _warn_retired_keys(raw: dict[str, object]) -> None:
             block="llm",
             replacement="brain (brain.fast / brain.deep / brain.providers.ollama.endpoint)",
         )
+    collab = raw.get("collab")
+    if isinstance(collab, dict):
+        for key, repl in (
+            ("verbosity", "collab.chattiness"),
+            ("argue_mode", "debate mode (detected automatically, or pinned from the UI)"),
+            ("summary_interval_seconds", "brain.fast.max_interval_seconds"),
+        ):
+            if key in collab:
+                logger.warning("config.retired_key", key=f"collab.{key}", replacement=repl)
 
 
 # Fields whose values are masked whenever config is surfaced (dev console

@@ -165,15 +165,18 @@ async def _run(ctx: Context) -> None:
         f"deep {cfg.brain.deep.provider}:{cfg.brain.deep.model}"
     )
 
-    # v2 collab brain. Phase 1: instantiated at startup, started when
-    # capture begins. Subscribes to TRANSCRIPT_UTTERANCE directly; doesn't
-    # require the turn aggregator. Phase 2+ wires retrieval, suggestions,
-    # and argue mode through ctx.collab_pipeline.handle_utterance.
+    # Sidekick brain: fast lane + deep lane. open() starts the always-on
+    # listener (utterance ring, capture state); the fast-lane loop starts
+    # with capture.
     from .collab import CollabPipeline
     ctx.collab_pipeline = CollabPipeline(ctx_config=cfg, bus=ctx.bus)
     # Dev console LLM tab: full prompts/replies keyed by ledger call id.
     ctx.collab_pipeline.ledger.llm_log = ctx.llm_log
-    console.print("[green]✓[/green] Collab brain ready (summarizer wired)")
+    await ctx.collab_pipeline.open()
+    fast, deep = cfg.brain.fast, cfg.brain.deep
+    console.print(
+        f"[green]✓[/green] Brain ready · fast {fast.provider}:{fast.model} · deep {deep.provider}:{deep.model}"
+    )
 
     ctx.orchestrator = CaptureOrchestrator(ctx)
 

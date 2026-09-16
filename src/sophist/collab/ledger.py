@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import itertools
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from ..event_bus import EventBus, Topics
@@ -70,7 +70,7 @@ class BrainLedger:
             "cost_usd": round(u.cost_usd, 6),
             "ok": result.ok,
             "error": u.error,
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
         }
         self._rows.append(row)
         self._calls += 1
@@ -89,7 +89,7 @@ class BrainLedger:
         lanes: dict[str, Any] = {}
         for lane in ("fast", "deep"):
             samples = sorted(self._lane_ms.get(lane, ()))
-            sel = settings.selections[lane] if settings is not None else None  # type: ignore[index]
+            sel = settings.selections[lane] if settings is not None else None
             lanes[lane] = {
                 "provider": sel.provider if sel else None,
                 "model": sel.model if sel else None,

@@ -16,7 +16,7 @@ from typing import Any, Literal
 import httpx
 import structlog
 
-from ...config import CLOUD_PROVIDERS, BrainConfig, LaneConfig
+from ...config import CLOUD_PROVIDERS, BrainConfig, DeepLaneConfig, FastLaneConfig, LaneConfig
 from ...event_bus import EventBus, Topics
 from .base import CallUsage, CompletionResult, LLMProvider, cost_for, parse_json_object
 from .ollama import OllamaProvider
@@ -241,7 +241,8 @@ class BrainSettings:
         cfg = self.lane_config(lane)
         if cfg.provider == "ollama":
             return LaneSelection("ollama", cfg.model)
-        default = type(cfg)()  # the built-in local default for this lane
+        # The built-in local default for this lane.
+        default = FastLaneConfig() if lane == "fast" else DeepLaneConfig()
         return LaneSelection("ollama", default.model)
 
     async def _check_ollama_model(self, provider: LLMProvider, model: str) -> None:

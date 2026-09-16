@@ -67,6 +67,7 @@ async def test_mic_chunk_emits_user_label_and_mic_source():
     assert payload["speaker_label"] == USER_LABEL
     assert payload["source"] == "mic"
     assert payload["display_name"] == "You"
+    assert payload["is_user"] is True
 
 
 @pytest.mark.asyncio

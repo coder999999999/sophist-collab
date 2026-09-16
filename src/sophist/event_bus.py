@@ -134,16 +134,15 @@ class Topics:
     # error: str | null, throttled: bool, dropped: bool}. Drives the
     # dev console's "Bot" tab post-history view.
     DISCORD_BOT_POST = "discord_bot.post"
-    # Collab brain (v2) — replaces the v1 analysis.* + conversation.synthesis
-    # topics. Summary is the rolling "what's been said" recap; lookup is a
-    # retrieval card anchored to a triggering utterance; suggestion is the
-    # additive "you could ask / you could mention" stream (verbosity-gated);
-    # goal_changed fires when the user edits the goal text, source mix,
-    # verbosity slider, or argue mode.
-    COLLAB_SUMMARY = "collab.summary"
-    COLLAB_LOOKUP = "collab.lookup"
-    COLLAB_SUGGESTION = "collab.suggestion"
+    # Sidekick v3 brain (payloads frozen in docs/sidekick-contract.md).
+    # topic: fast-lane topic line + mode + beat break + catch-up quotes.
+    # play: one grounded, quote-anchored play (fast or deep lane).
+    # goal_changed: {text, mode_override, chattiness}.
+    # act_state: progress of a tap action (running → done | error).
+    COLLAB_TOPIC = "collab.topic"
+    COLLAB_PLAY = "collab.play"
     COLLAB_GOAL_CHANGED = "collab.goal_changed"
+    BRAIN_ACT_STATE = "brain.act_state"
     # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
     # LLM call with tokens / latency / dollars.
     BRAIN_CALL = "brain.call"

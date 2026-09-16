@@ -1,13 +1,12 @@
 """REST API routes: speakers, devices, capture control, Discord, state.
 
-Persona / followup / analyze endpoints were removed when v1's fallacy brain
-was torn down. The collab brain (Phase 1) adds `/api/collab/goal`,
-`/api/collab/summary`, and `/api/collab/replay` in their place.
+The sidekick brain endpoints (/api/collab/*, /api/brain/*) implement the
+frozen contract in docs/sidekick-contract.md.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 from fastapi import APIRouter, Body, HTTPException
@@ -57,87 +56,92 @@ class CaptureSourceUpdate(BaseModel):
 
 
 class CollabGoalUpdate(BaseModel):
-    # All fields optional — frontend only sends what it's changing. The
-    # GoalStore preserves the rest. Use `null` to mean "leave alone";
-    # to clear the goal text, pass an empty string.
+    # Any subset. `mode_override: null` clears the override (auto mode);
+    # omitting the key leaves it alone.
     text: str | None = None
-    sources: list[str] | None = None
-    verbosity: str | None = None  # "off" | "low" | "medium" | "high"
-    argue_mode: str | None = None  # "off" | "steelman" | "push_back" | "devils_advocate"
+    mode_override: str | None = None
+    chattiness: str | None = None
+
+
+class BrainAct(BaseModel):
+    action: Literal["lookup", "fact_check", "respond", "explain", "catch_up"]
+    anchor_utterance_id: str | None = None
+    text: str | None = None
 
 
 def build_api_router(ctx: Context) -> APIRouter:
     router = APIRouter()
 
-    @router.get("/state")
-    async def state() -> dict:
-        collab_cfg = ctx.config.collab
-        current_goal = (
-            ctx.collab_pipeline.goal if ctx.collab_pipeline is not None else None
-        )
-        if current_goal is not None:
-            collab_block = current_goal.to_payload()
-        else:
-            collab_block = {
-                "text": collab_cfg.goal,
-                "sources": list(collab_cfg.sources),
-                "verbosity": collab_cfg.verbosity,
-                "argue_mode": collab_cfg.argue_mode,
-            }
-        return {
-            "collab": collab_block,
-            "version": "0.1.0",
-        }
-
-    # ── Collab brain (v2) ───────────────────────────────────────────────────
-
-    @router.get("/collab/goal")
-    async def get_collab_goal() -> dict:
-        if ctx.collab_pipeline is None:
-            raise HTTPException(503, "Collab pipeline not initialized")
-        return ctx.collab_pipeline.goal.to_payload()
-
-    @router.put("/collab/goal")
-    async def put_collab_goal(update: CollabGoalUpdate) -> dict:
-        if ctx.collab_pipeline is None:
-            raise HTTPException(503, "Collab pipeline not initialized")
-        # Light validation — accept the literal strings the config allows;
-        # GoalStore relies on these being valid for downstream consumers.
-        if update.verbosity is not None and update.verbosity not in (
-            "off", "low", "medium", "high",
-        ):
-            raise HTTPException(400, f"Invalid verbosity: {update.verbosity}")
-        if update.argue_mode is not None and update.argue_mode not in (
-            "off", "steelman", "push_back", "devils_advocate",
-        ):
-            raise HTTPException(400, f"Invalid argue_mode: {update.argue_mode}")
-        if update.sources is not None:
-            bad = [s for s in update.sources if s not in ("notes", "web", "wikipedia")]
-            if bad:
-                raise HTTPException(400, f"Invalid sources: {bad}")
-        new = await ctx.collab_pipeline.goal_store.update(
-            text=update.text,
-            sources=update.sources,  # type: ignore[arg-type]
-            verbosity=update.verbosity,  # type: ignore[arg-type]
-            argue_mode=update.argue_mode,  # type: ignore[arg-type]
-        )
-        return new.to_payload()
-
-    @router.get("/collab/summary")
-    async def get_collab_summary() -> dict:
-        if ctx.collab_pipeline is None:
-            raise HTTPException(503, "Collab pipeline not initialized")
-        snap = ctx.collab_pipeline.latest_summary
-        if snap is None:
-            return {"summary": None}
-        return {"summary": snap}
-
-    # ── Brain providers + ledger (sidekick v3) ─────────────────────────────
-
     def _pipeline() -> Any:
         if ctx.collab_pipeline is None:
             raise HTTPException(503, "Collab pipeline not initialized")
         return ctx.collab_pipeline
+
+    @router.get("/state")
+    async def state() -> dict:
+        p = ctx.collab_pipeline
+        if p is not None:
+            collab_block = p.goal.to_payload()
+            topic = p.topic
+            capture = p.capture_state
+        else:
+            collab_block = {
+                "text": ctx.config.collab.goal,
+                "mode_override": None,
+                "chattiness": ctx.config.collab.chattiness,
+            }
+            topic = None
+            capture = {"state": "stopped"}
+        return {
+            "collab": collab_block,
+            "topic": topic,
+            "capture": capture,
+            "version": "0.1.0",
+        }
+
+    # ── Collab brain (sidekick v3, docs/sidekick-contract.md) ──────────────
+
+    @router.get("/collab/goal")
+    async def get_collab_goal() -> dict:
+        return _pipeline().goal.to_payload()  # type: ignore[no-any-return]
+
+    @router.put("/collab/goal")
+    async def put_collab_goal(update: CollabGoalUpdate) -> dict:
+        from ..collab.goal import _UNSET, GoalError
+
+        p = _pipeline()
+        mode_override = update.mode_override if "mode_override" in update.model_fields_set else _UNSET
+        try:
+            new = await p.goal_store.update(
+                text=update.text,
+                mode_override=mode_override,
+                chattiness=update.chattiness,
+            )
+        except GoalError as e:
+            raise HTTPException(400, str(e)) from e
+        return new.to_payload()  # type: ignore[no-any-return]
+
+    @router.get("/collab/topic")
+    async def get_collab_topic() -> dict:
+        return _pipeline().topic or {}  # type: ignore[no-any-return]
+
+    @router.get("/collab/plays")
+    async def get_collab_plays(limit: int = 50) -> dict:
+        return {"plays": _pipeline().plays(max(0, min(limit, 500)))}
+
+    @router.get("/collab/utterances")
+    async def get_collab_utterances(limit: int = 300) -> dict:
+        return {"utterances": _pipeline().utterances(max(0, min(limit, 1000)))}
+
+    @router.post("/brain/act", status_code=202)
+    async def brain_act(body: BrainAct) -> dict:
+        p = _pipeline()
+        if body.action != "catch_up" and not body.anchor_utterance_id and not (body.text or "").strip():
+            raise HTTPException(400, "Tap a line or select some text first.")
+        request_id = p.act(body.action, body.anchor_utterance_id, body.text)
+        return {"request_id": request_id}
+
+    # ── Brain providers + ledger (sidekick v3) ─────────────────────────────
 
     @router.get("/brain/settings")
     async def get_brain_settings() -> dict:
