@@ -1,0 +1,50 @@
+# Bundled bench fixture: a ~5-minute, 3-speaker engineering sync.
+# Format: one "Name: line" per utterance. "You" is the user.
+# goal: Weekly Atlas sync. Decide whether we ship the database migration this sprint.
+
+Priya: Okay, let's start. The main thing today is the Atlas migration, moving the orders database from Postgres 12 to Postgres 16.
+Marcus: Right. My take is we ship it this Friday. The dry run on staging finished last night and replication lag stayed under two seconds the whole time.
+You: How long did the actual cutover take on staging?
+Marcus: About four minutes of write downtime, end to end, including the PgBouncer config swap.
+Priya: Four minutes is fine for staging, but staging traffic isn't realistic. We push maybe a tenth of production writes through it.
+Marcus: Sure, but the logical replication setup is identical. The volume changes the lag, not the procedure.
+Priya: It changes the lag, and the lag is exactly what decides how long we're read-only. I don't want to find that out on Friday night.
+You: What's the rollback plan if the lag spikes during cutover?
+Marcus: We keep the Postgres 12 primary running for forty-eight hours and flip PgBouncer back. We tested that path twice.
+Priya: Tested on staging again, though. And there's still ticket ATL-482 open, the Debezium connector dropping events when the replication slot gets recreated.
+Marcus: ATL-482 only affects the analytics pipeline. Orders don't depend on Debezium at all.
+Priya: Finance does. The revenue dashboard reads from that stream, and month end close is next week.
+You: So if we ship Friday and Debezium drops events, finance closes the month on bad numbers.
+Priya: Exactly. That's my worry. I'd rather do a canary first, five percent of tenants on the new cluster for a week.
+Marcus: A canary on a database is not like a canary on a stateless service. We'd be running dual writes for a week and that's its own risk.
+Priya: Not dual writes. We shard by tenant already, so we move the smallest tenants' shard first and watch it.
+Marcus: Okay, that's fairer. The shard move is basically the same runbook, just smaller.
+You: Do we have Datadog monitors for replication lag per shard, or only cluster wide?
+Marcus: Cluster wide only right now. Per shard would be maybe a day of work.
+Priya: Then that's a prerequisite. I'm not moving anything without per shard lag alerts.
+Marcus: Fine. And honestly Postgres 12 went end of life in November 2024, so we're already running unsupported. Every week we wait is a risk too.
+Priya: I agree it's overdue. I just want it overdue by one more week, not broken during close.
+You: What if we fix ATL-482 and add the per shard monitors this week, do the small tenant shard next Tuesday, and the full cutover the week after close?
+Marcus: That pushes the full cutover about ten days. I can live with that if the Tuesday shard move is a real go or no go.
+Priya: Agreed. Who owns the Debezium fix?
+Marcus: I'll take ATL-482. I think recreating the slot with the same name is what breaks it, so it might be small.
+Priya: And I'll set up the Datadog monitors. You, can you write the go or no go checklist for Tuesday?
+You: Yes, I'll have a draft in the doc by Thursday.
+Marcus: One more thing on Atlas. Should we move the cluster onto Kubernetes at the same time, since we're touching everything anyway?
+Priya: No. One big change at a time. Kubernetes with stateful databases is a separate project.
+Marcus: Kubernetes was open sourced by Google back in 2014, it's hardly experimental anymore.
+Priya: The platform isn't experimental, our operator setup is. We've never run a stateful set with failover in production.
+You: Let's park Kubernetes for Atlas and put it on the Q1 roadmap discussion instead.
+Marcus: Fair enough.
+Priya: Okay, switching topics. The on call rotation. We lost two people from the rotation this month and it's now five engineers covering a weekly shift.
+Marcus: Which means everyone is on call every five weeks, and the pages have doubled since the Stripe webhook incident.
+You: Are the pages actionable though, or mostly noise from the webhook retries?
+Marcus: Mostly noise. About seventy percent of last week's pages auto resolved within ten minutes.
+Priya: Then the first fix is alert tuning, not more people. Anything that auto resolves in ten minutes shouldn't page at three in the morning.
+Marcus: I'd still like a sixth person. Tuning helps, but we're one resignation away from a four person rotation.
+Priya: That's a headcount conversation with Dana, not something we can decide here.
+You: I can bring the page numbers to my one on one with Dana on Monday, the seventy percent figure makes the case.
+Priya: Good. Let's also move the webhook retry alerts to business hours only for now.
+Marcus: I'll change the routing in PagerDuty today.
+Priya: Great. So to recap, Atlas small tenant shard next Tuesday, full cutover after close, Marcus on ATL-482, me on monitors, you on the checklist and the Dana conversation.
+You: Sounds right. Thanks both.

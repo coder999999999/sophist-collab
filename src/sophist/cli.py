@@ -549,6 +549,106 @@ async def _doctor_brain(cfg: Config) -> bool:
     return ok
 
 
+@main.command()
+@click.option("--config", "config_path", default="config/config.yaml", show_default=True)
+@click.option(
+    "--session",
+    default=None,
+    help="sessions\\<ts> folder, transcript.jsonl, or a 'Name: line' script (.txt/.md). "
+    "Default: newest recorded session, else the bundled fixture.",
+)
+@click.option("--fixture", is_flag=True, help="Use the bundled 5-minute Atlas meeting fixture.")
+@click.option("--fast", multiple=True, metavar="PROVIDER:MODEL", help="Fast lane to try (repeatable).")
+@click.option("--deep", multiple=True, metavar="PROVIDER:MODEL", help="Deep lane to try (repeatable).")
+@click.option("--judge", default=None, metavar="PROVIDER:MODEL", help="Judge model. Default: the configured deep lane.")
+@click.option("--no-judge", is_flag=True, help="Skip quality scoring.")
+@click.option("--taps", type=click.IntRange(0, 30), default=0, show_default=True, help="Tap actions to fire per combo (exercises the deep lane).")
+@click.option(
+    "--speed",
+    type=click.FloatRange(min=0.0),
+    default=1.0,
+    show_default=True,
+    help="Brain time charged to the conversation clock (1 = like a live call, 0 = ignore model latency). Silence is always skipped.",
+)
+@click.option("--max-combos", type=click.IntRange(1, 100), default=12, show_default=True)
+@click.option("--sources", default=None, help="Comma list of notes,wikipedia,web or 'none'. Default: collab.sources.")
+@click.option("--goal", default=None, help="Override the conversation goal.")
+@click.option("--yes-send-transcript", is_flag=True, help="Allow cloud lanes to receive transcript text for this run.")
+@click.option("--dry-run", is_flag=True, help="Estimate rounds, tokens and $ per combo without calling any model.")
+@click.option("--no-warmup", is_flag=True, help="Don't pre-load local models before timing them.")
+@click.option("--out", "out_dir", default="bench", show_default=True, help="Where report.md and results.json go.")
+@click.option("-v", "--verbose", is_flag=True, help="Show brain logs while replaying.")
+def bench(
+    config_path: str,
+    session: str | None,
+    fixture: bool,
+    fast: tuple[str, ...],
+    deep: tuple[str, ...],
+    judge: str | None,
+    no_judge: bool,
+    taps: int,
+    speed: float,
+    max_combos: int,
+    sources: str | None,
+    goal: str | None,
+    yes_send_transcript: bool,
+    dry_run: bool,
+    no_warmup: bool,
+    out_dir: str,
+    verbose: bool,
+) -> None:
+    """Replay a conversation through model combos: speed, $ and quality side by side.
+
+    \b
+    Examples:
+      sophist bench --fast openrouter:google/gemini-3.5-flash-lite --yes-send-transcript
+      sophist bench --fast ollama:qwen2.5:3b-instruct --fast ollama:llama3.1:8b-instruct-q4_K_M --taps 3
+      sophist bench --dry-run --fast openrouter:deepseek/deepseek-v4-flash --deep openrouter:anthropic/claude-haiku-4.5
+    """
+    import logging
+
+    from .bench import BenchError, BenchOptions, run_bench
+
+    if not verbose:
+        structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(logging.ERROR))
+    try:
+        cfg = load_config(config_path)
+    except FileNotFoundError:
+        console.print(f"[dim]No config at {config_path}; using built-in defaults.[/dim]")
+        cfg = Config()
+    except Exception as e:
+        console.print(f"[red]✗ Invalid config:[/red] {e}")
+        sys.exit(1)
+
+    opts = BenchOptions(
+        session=session,
+        fixture=fixture,
+        fast=fast,
+        deep=deep,
+        judge=judge,
+        no_judge=no_judge,
+        taps=taps,
+        speed=speed,
+        max_combos=max_combos,
+        sources=sources,
+        goal=goal,
+        yes_send_transcript=yes_send_transcript,
+        warmup=not no_warmup,
+        dry_run=dry_run,
+        out_dir=Path(out_dir),
+    )
+    try:
+        outcome = asyncio.run(run_bench(cfg, opts, console=console))
+    except BenchError as e:
+        console.print(f"[red]✗[/red] {e}")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Stopped.[/yellow]")
+        sys.exit(130)
+    if outcome.interrupted:
+        sys.exit(130)
+
+
 @main.command("list-devices")
 def list_devices() -> None:
     """List available WASAPI loopback and input (microphone) devices."""
