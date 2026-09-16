@@ -13,9 +13,10 @@ import { snippet } from "./dom.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
-const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up"];
+const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up", "followup"];
 const VOTES = ["up", "down", "pin", "dismiss"];
-const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup" };
+const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup", followup: "answer" };
+const FOLLOWUP_SPEC = { steps: ["Digging into “{snippet}”…", "Reading the card against the transcript…"] };
 
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -309,6 +310,12 @@ export async function createDemoTransport(params) {
   }
 
   function pickResponse(action, anchorBase, text) {
+    if (action === "followup") {
+      return {
+        kind: "answer", source: "model", latency_ms: 2600, title: text,
+        body: "The card rests on the quoted line; nothing said since contradicts it.\nNo passage settles it further — treat it as the speaker's claim, not an established fact.\nIf it matters, ask them for the number they are basing it on.",
+      };
+    }
     const spec = fx.actions[action];
     if (action === "explain") {
       if (!text) return spec.noText;
@@ -329,7 +336,13 @@ export async function createDemoTransport(params) {
     const latest = srv.utterances.at(-1);
     if (!latest) throw new ApiError(400, "Nothing to work on yet. Wait for someone to speak.");
     let anchor = latest;
-    if (body.anchor_utterance_id) {
+    let parent = null;
+    if (body.action === "followup") {
+      parent = srv.plays.find((p) => p.id === body.play_id) || null;
+      if (!parent) throw new ApiError(400, "That card is no longer in memory; open a more recent one.");
+      if (!body.text || !String(body.text).trim()) throw new ApiError(400, "Type a question about the card first.");
+      anchor = srv.utterances.find((u) => u.id === parent.anchor_utterance_id) || latest;
+    } else if (body.anchor_utterance_id) {
       anchor = srv.utterances.find((u) => u.id === body.anchor_utterance_id);
       if (!anchor) throw new ApiError(400, "That line is no longer in the buffer. Tap a more recent one.");
     }
@@ -337,13 +350,13 @@ export async function createDemoTransport(params) {
     counters.req += 1;
     const requestId = `${prefix}r${counters.req}`;
     const text = typeof body.text === "string" && body.text.trim() ? body.text.trim() : null;
-    runAct(body.action, anchor, text, requestId);
+    runAct(body.action, anchor, text, requestId, parent);
     return { request_id: requestId };
   }
 
-  function runAct(action, anchor, text, requestId) {
+  function runAct(action, anchor, text, requestId, parent = null) {
     const s = session;
-    const spec = fx.actions[action];
+    const spec = action === "followup" ? FOLLOWUP_SPEC : fx.actions[action];
     const resp = pickResponse(action, anchor.id.slice(prefix.length), text);
     const snip = snippet(text || anchor.text, 40);
     const fill = (str) => String(str || "").replaceAll("{snippet}", snip);
@@ -374,10 +387,10 @@ export async function createDemoTransport(params) {
       counters.tap += 1;
       const play = {
         id: `${prefix}t${counters.tap}`, kind: resp.kind || ACTION_KIND[action], title: fill(resp.title), body: fill(resp.body),
-        quote: action === "catch_up" ? "" : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
+        quote: action === "catch_up" ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
         source: resp.source || "model", url: resp.url || null, verdict: resp.verdict || null,
         origin: "tap", request_id: requestId, lane: "deep", ...srv.settings.deep,
-        latency_ms: resp.latency_ms, cost_usd: cost, ts: iso(scriptT),
+        latency_ms: resp.latency_ms, cost_usd: cost, parent_id: parent ? parent.id : null, ts: iso(scriptT),
       };
       record("collab.play", play);
       emit("collab.play", play);

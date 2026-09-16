@@ -45,10 +45,12 @@ export function initTray(ctx) {
   }
 
   function reveal(p) {
-    let target = null;
-    if (p.type === "play") target = ctx.plays.reveal(p.id);
-    if (!target && p.anchor_utterance_id) target = document.querySelector(`.utt[data-uid="${CSS.escape(p.anchor_utterance_id)}"]`);
     dlg.close();
+    if (p.type === "play" && store.plays.has(p.id)) {
+      ctx.drawer.open(p.id);
+      return;
+    }
+    const target = p.anchor_utterance_id && document.querySelector(`.utt[data-uid="${CSS.escape(p.anchor_utterance_id)}"]`);
     if (!ctx.isTranscript()) ctx.setTranscript(true);
     if (target) requestAnimationFrame(() => conv.flash(target));
   }

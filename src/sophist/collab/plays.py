@@ -77,6 +77,8 @@ class Play:
     model: str = ""
     latency_ms: int = 0
     cost_usd: float = 0.0
+    # Set on `answer` plays: the card this follow-up answers.
+    parent_id: str | None = None
     ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_payload(self) -> dict[str, Any]:

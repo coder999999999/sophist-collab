@@ -16,6 +16,7 @@ import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
 import { initHeadline } from "./headline.js";
+import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
 import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
@@ -41,6 +42,7 @@ async function main() {
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
+  ctx.drawer = initDrawer(ctx);
   ctx.catchup = initCatchup(ctx);
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
@@ -190,9 +192,11 @@ function initToolbar(ctx) {
 function initKeyboard(ctx) {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
-    if (document.querySelector("dialog[open]")) return; // native dialog handles Esc
+    if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
     if (isPopoverOpen()) {
       closePopover();
+    } else if (ctx.drawer.isOpen()) {
+      ctx.drawer.close();
     } else if (ctx.catchup.isOpen()) {
       ctx.catchup.close({ restoreFocus: true });
     } else if (ctx.actions.hasSelection()) {

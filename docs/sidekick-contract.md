@@ -49,10 +49,11 @@ Published by the fast lane every round that produced output.
  "body":"Longer text shown when expanded (may be empty).","quote":"the stripe webhook bug","anchor_utterance_id":"u8",
  "source":"notes|web|wikipedia|model","url":"https://… or local path or null","verdict":"supports|contradicts|unclear|null",
  "origin":"auto|tap","request_id":"r3 or null","lane":"fast|deep","provider":"ollama","model":"qwen2.5:14b-instruct-q4_K_M",
- "latency_ms":4800,"cost_usd":0.0,"ts":"…"}
+ "latency_ms":4800,"cost_usd":0.0,"parent_id":"p9 or null","ts":"…"}
 ```
 - `title` ≤ 90 chars, one line. `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
 - For `catchup` kind, `body` is newline-separated bullets and `anchor_utterance_id` is the latest utterance.
+- For `answer` kind (a `followup` action), `parent_id` is the card the question was about, `title` is the question and `body` is the answer (first line is the headline). The UI threads it under its parent instead of showing it in the stream.
 
 ### `brain.act_state`
 Progress for a tap action.
@@ -63,7 +64,7 @@ Progress for a tap action.
 ### `brain.call`
 One per LLM call (ledger row).
 ```json
-{"id":"c41","lane":"fast","action":"round|lookup|fact_check|respond|explain|catch_up","provider":"ollama","model":"…",
+{"id":"c41","lane":"fast","action":"round|lookup|fact_check|respond|explain|catch_up|followup","provider":"ollama","model":"…",
  "input_tokens":1480,"output_tokens":142,"ttft_ms":null,"total_ms":1310,"cost_usd":0.0,"ok":true,"error":null,"ts":"…"}
 ```
 
@@ -91,7 +92,7 @@ Same payload as `GET /api/brain/settings`.
 | `GET /api/collab/utterances?limit=300` | | `{"utterances":[transcript.utterance…]}` newest last, ring buffer for reconnect |
 | `GET /api/collab/goal` | | `{"text","mode_override","chattiness"}` |
 | `PUT /api/collab/goal` | any subset of `{"text":str, "mode_override":Mode\|null, "chattiness":Chattiness}` | the full goal |
-| `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"` |
+| `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null, "play_id":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"`. `followup` needs `play_id` (the card) and `text` (the question) and yields an `answer` play with `parent_id` |
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool}` | settings, or `400 {"detail":"<one actionable sentence>"}` |

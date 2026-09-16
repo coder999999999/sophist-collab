@@ -176,6 +176,49 @@ async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
     assert play["origin"] == "auto" and play["request_id"] is None and play["lane"] == "deep"
 
 
+async def test_followup_answers_from_the_card_and_threads_under_it() -> None:
+    web = FakeSource("web")
+    provider = ScriptedProvider(
+        replies=[
+            {"title": "Respond to Bob", "bullets": ["a", "b", "c"], "quote": "staging traffic isn't realistic"},
+            {"passage": 1, "title": "Bob means production-shaped load, not volume", "body": "line one\nline two"},
+        ]
+    )
+    p = make_pipeline(provider, sources={"web": web})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY, Topics.BRAIN_ACT_STATE])
+    p.act("respond", "u2", None)
+    await p.deep.wait_idle()
+    (parent,) = [e.payload for e in await _events(q) if e.topic == Topics.COLLAB_PLAY]
+
+    rid = p.act("followup", None, "what does Bob mean by realistic?", play_id=parent["id"])
+    await p.deep.wait_idle()
+    events = await _events(q)
+    (child,) = [e.payload for e in events if e.topic == Topics.COLLAB_PLAY]
+    assert child["kind"] == "answer" and child["parent_id"] == parent["id"] and child["request_id"] == rid
+    assert child["title"] == "what does Bob mean by realistic?"
+    assert child["body"].splitlines() == ["Bob means production-shaped load, not volume", "line one", "line two"]
+    assert child["quote"] == parent["quote"] and child["anchor_utterance_id"] == "u2"
+    assert child["source"] == "web" and child["url"] == "https://web.example/x"
+    assert web.queries == ["what does Bob mean by realistic?"]
+    prompt = provider.calls[1]["user"]
+    assert "CARD (scaffold): Respond to Bob" in prompt and "QUESTION: what does Bob mean by realistic?" in prompt
+    states = [e.payload["state"] for e in events if e.topic == Topics.BRAIN_ACT_STATE]
+    assert states[0] == "running" and states[-1] == "done"
+
+
+async def test_followup_on_a_forgotten_card_is_an_error() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE])
+    p.act("followup", None, "why?", play_id="p999")
+    await p.deep.wait_idle()
+    states = [e.payload for e in await _events(q)]
+    assert states[-1]["state"] == "error" and "no longer in memory" in states[-1]["message"]
+    assert provider.calls == []
+
+
 async def test_explain_without_results_errors_instead_of_paraphrasing() -> None:
     provider = ScriptedProvider()
     p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia", passages=[])})

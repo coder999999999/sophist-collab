@@ -35,6 +35,7 @@ export function createStore() {
     // brain
     plays: new Map(),
     playOrder: [],
+    children: new Map(), // parent play id → [answer play ids], oldest first
     topic: null,
     acts: new Map(),
     ledger: { calls: 0, cost: 0, lanes: { fast: laneBlank(), deep: laneBlank() }, recent: [] },
@@ -83,6 +84,7 @@ export function createStore() {
       store.uttToBeat = new Map();
       store.plays = new Map();
       store.playOrder = [];
+      store.children = new Map();
       store.acts = new Map();
 
       const utts = snap.utterances || [];
@@ -204,6 +206,10 @@ export function createStore() {
       return null;
     },
 
+    childrenOf(playId) {
+      return (store.children.get(playId) || []).map((id) => store.plays.get(id)).filter(Boolean);
+    },
+
     // ── Pins ──────────────────────────────────────────────────────────────
     isPinned(id) {
       return store.pins.some((p) => p.id === id);
@@ -262,11 +268,18 @@ export function createStore() {
   }
 
   function addPlay(p) {
-    if (!store.plays.has(p.id)) store.playOrder.push(p.id);
+    const isNew = !store.plays.has(p.id);
+    if (isNew) store.playOrder.push(p.id);
     store.plays.set(p.id, p);
+    if (isNew && p.parent_id) {
+      if (!store.children.has(p.parent_id)) store.children.set(p.parent_id, []);
+      store.children.get(p.parent_id).push(p.id);
+    }
     if (store.playOrder.length > 400) {
       const drop = store.playOrder.shift();
+      const gone = store.plays.get(drop);
       store.plays.delete(drop);
+      if (gone?.parent_id) store.children.set(gone.parent_id, (store.children.get(gone.parent_id) || []).filter((id) => id !== drop));
     }
   }
 

@@ -24,7 +24,7 @@ Mode = Literal[
 MODES: tuple[str, ...] = get_args(Mode)
 
 PlayKind = Literal[
-    "fact", "check", "ask", "point", "counter", "steelman", "scaffold", "remind", "explain", "catchup"
+    "fact", "check", "ask", "point", "counter", "steelman", "scaffold", "remind", "explain", "catchup", "answer"
 ]
 PLAY_KINDS: tuple[str, ...] = get_args(PlayKind)
 

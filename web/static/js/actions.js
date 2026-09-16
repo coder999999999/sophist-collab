@@ -206,36 +206,52 @@ export function initActions(ctx) {
     }, delay);
   }
 
-  async function startAct({ action, anchorId = null, text = null, beatId = null }) {
+  // Returns the request id, or null when the backend refused. `quiet` skips
+  // the progress lines (the drawer shows its own for follow-ups).
+  async function startAct({ action, anchorId = null, text = null, beatId = null, playId = null, quiet = false }) {
+    const body = { action, anchor_utterance_id: anchorId, text: text || null };
+    if (playId) body.play_id = playId;
+    if (quiet) {
+      try {
+        const r = await transport.send("POST", "/api/brain/act", body);
+        return r?.request_id || null;
+      } catch (err) {
+        toast(`Couldn't start: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+        return null;
+      }
+    }
     const home = beatId || (anchorId && store.beatOfUtterance(anchorId)?.id) || store.beats[store.beats.length - 1]?.id || null;
     localSeq += 1;
     const localKey = `local-${localSeq}`;
     const line = makeLine(localKey, home);
     setLine(line, "running", `${actionVerb(action)}…`);
     try {
-      const r = await transport.send("POST", "/api/brain/act", { action, anchor_utterance_id: anchorId, text: text || null });
+      const r = await transport.send("POST", "/api/brain/act", body);
       const rid = r?.request_id;
       lines.delete(localKey);
       // No id, or brain.act_state beat the HTTP response and already drew a line.
       if (!rid || lines.has(rid)) {
         clearTimeout(line.timer);
         for (const e of line.els) e.el.remove();
-        return;
+        return rid || null;
       }
       line.key = rid;
       homes.set(rid, home);
       lines.set(rid, line);
       const known = store.acts.get(rid);
       if (known) renderAct(known);
+      return rid;
     } catch (err) {
       const msg = err.status === 404 || err.status === 405
         ? "Tap actions need a newer Sophist backend (POST /api/brain/act is missing)."
         : `Couldn't start: ${err.detail || err.message}`;
       setLine(line, "error", msg);
+      return null;
     }
   }
 
   function renderAct(a) {
+    if (a.action === "followup") return; // the drawer owns follow-up progress
     let line = lines.get(a.request_id);
     if (!line) {
       const home = homes.get(a.request_id) || store.beatOfUtterance(a.anchor_utterance_id)?.id || store.beats[store.beats.length - 1]?.id;
