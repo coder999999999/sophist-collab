@@ -86,7 +86,10 @@ def build_fast_user_prompt(
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
     if observer:
-        parts.append(f"USER: {user_name}. The user has not spoken; they are only listening.")
+        parts.append(
+            f"USER: {user_name}. The user has not spoken yet; they are listening and may jump in. "
+            "A question they could ask or a weak spot in someone's claim helps them decide when."
+        )
     else:
         parts.append(f"USER: {user_name} (their lines are marked [user]).")
     if goal.text:

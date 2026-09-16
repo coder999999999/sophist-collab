@@ -180,23 +180,45 @@ async def test_valid_play_published_with_exact_span_and_rebound_anchor() -> None
     assert len(play["title"]) <= 90
 
 
-async def test_observer_mode_drops_participant_plays() -> None:
-    ask = {"kind": "ask", "text": "You could ask how long rollback takes", "quote": "tested rollback on staging", "anchor_id": "u1"}
+async def test_observer_mode_drops_plays_that_need_the_users_words() -> None:
+    point = {"kind": "point", "text": "You could mention your retry fix", "quote": "tested rollback on staging", "anchor_id": "u1"}
     fact = {"kind": "fact", "text": "Rollback was tested on staging only", "quote": "tested rollback on staging", "anchor_id": "u1"}
-    provider = ScriptedProvider(replies=[fast_reply(play=ask), fast_reply(play=fact)])
+    provider = ScriptedProvider(replies=[fast_reply(play=point), fast_reply(play=fact)])
     clock = FakeClock()
     p = make_pipeline(provider, clock=clock)
     p.fast._mode = "meeting"
     await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))  # nobody is the user
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is None
-    assert any("kind_not_allowed:ask" in r for r in parsed.rejected)
-    assert "The user has not spoken" in provider.calls[0]["user"]
-    assert "ask" not in provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert any("kind_not_allowed:point" in r for r in parsed.rejected)
+    assert "The user has not spoken yet" in provider.calls[0]["user"]
+    allowed = provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert "point" not in allowed and "ask" in allowed
 
     await _feed(p, utt("u3", "Alice", LONG + " " + LONG))
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is not None and parsed.play.kind == "fact"
+
+
+async def test_observer_in_debate_still_gets_ask_and_counter() -> None:
+    from sophist.collab.modes import allowed_play_kinds
+
+    assert set(allowed_play_kinds("debate", observer=True)) == {"fact", "counter", "ask"}
+    assert set(allowed_play_kinds("debate", observer=False)) == {"fact", "counter", "steelman", "point", "ask"}
+    assert allowed_play_kinds("interview_candidate", observer=True) == ("ask", "fact")
+
+    counter = {
+        "kind": "counter",
+        "text": "You could counter: staging passing says nothing about prod load",
+        "quote": "tested rollback on staging",
+        "anchor_id": "u1",
+    }
+    provider = ScriptedProvider(replies=[fast_reply(mode="debate", play=counter)])
+    p = make_pipeline(provider)
+    await p.goal_store.update(mode_override="debate")
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))
+    parsed = await p.fast.run_round()
+    assert parsed is not None and parsed.play is not None and parsed.play.kind == "counter"
 
 
 async def test_mode_override_respected() -> None:
