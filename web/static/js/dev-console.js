@@ -1,8 +1,8 @@
 // Dev console — slide-up diagnostic panel with 5 tabs.
 // Spec: docs/dev-console.md.
 //
-// 5a (this file): panel shell, activation, tab switching, persistence.
-// 5b-5f: each tab gets wired up in subsequent sub-fixes via dev-console-tabs.js.
+// Panel shell, activation (footer "console" button, Ctrl+`, #console=open),
+// tab switching, persistence. Tab contents live in dev-console-tabs.js.
 
 import { initConfigTab, initLogsTab, initLLMTab, initPipelineTab, initSpeakersTab, routeDevConsoleEvent } from "./dev-console-tabs.js?v=8";
 
@@ -14,9 +14,24 @@ const FRAGMENT_OPEN = "console=open";
 
 let panel = null;
 let pill = null;
+let tabsReady = false;
+
+// Tabs fetch /api/config, /api/logs, /api/metrics… on init. Do that on first
+// open instead of at page load so the main UI stays quiet (and demo mode,
+// which has no backend, doesn't log failed requests).
+function ensureTabs() {
+  if (tabsReady) return;
+  tabsReady = true;
+  initConfigTab();
+  initLogsTab();
+  initSpeakersTab();
+  initLLMTab();
+  initPipelineTab();
+}
 
 function open() {
   if (!panel) return;
+  ensureTabs();
   panel.classList.add("open");
   panel.setAttribute("aria-hidden", "false");
   pill.classList.add("hidden-while-open");
@@ -98,12 +113,7 @@ export function initDevConsole() {
     if (saved === "1") open();
   }
 
-  // Tab modules — each replaces its pane's placeholder content on init.
-  initConfigTab();
-  initLogsTab();
-  initSpeakersTab();
-  initLLMTab();
-  initPipelineTab();
+  // Tab modules initialize lazily on first open (ensureTabs).
 }
 
 // Exported for the tab modules in 5b-5f to call into.

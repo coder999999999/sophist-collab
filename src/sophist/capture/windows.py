@@ -97,24 +97,18 @@ class WasapiCapture(AudioCapture):
         # silently or capture unusable audio. Filter to WASAPI only so the
         # user can't accidentally pick a non-working duplicate.
         try:
-            wasapi_host_idx = self._pa.get_host_api_info_by_type(
-                self._paw.paWASAPI
-            )["index"]
+            wasapi_host = self._pa.get_host_api_info_by_type(self._paw.paWASAPI)
         except OSError:
             raise RuntimeError(
                 "WASAPI host API not available. Sophist requires Windows 10+ "
                 "with WASAPI enabled."
             ) from None
-
-        try:
-            default_info = self._pa.get_default_input_device_info()
-            default_idx = (
-                default_info["index"]
-                if default_info.get("hostApi") == wasapi_host_idx
-                else -1
-            )
-        except OSError:
-            default_idx = -1
+        wasapi_host_idx = wasapi_host["index"]
+        # The WASAPI host API's own default input is the Windows default
+        # recording device. PortAudio's global default input is usually the
+        # MME entry for that device, which never matches a WASAPI index, so
+        # asking for it left every mic "not default".
+        default_idx = int(wasapi_host.get("defaultInputDevice", -1))
 
         devices: list[AudioDevice] = []
         for i in range(self._pa.get_device_count()):

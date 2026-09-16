@@ -189,3 +189,14 @@ $RECYCLE.BIN/
 # =============================================================================
 .claude/worktrees/
 .claude/settings.local.json
+
+sessions/
+# `sophist bench` reports (anchored: src/sophist/bench/ is code).
+/bench/
+scripts/stt_eval/out/
+
+# Diarization eval scratch (synthetic clips, truth, results).
+scripts/diar_eval/out/
+
+# Realtime speech eval scratch (partials / sortformer live checks).
+scripts/realtime_eval/out/

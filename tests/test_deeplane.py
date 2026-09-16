@@ -1,0 +1,193 @@
+"""Deep lane: tap actions, auto triggers, budget/dedup."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from brain_fakes import FakeSource, ScriptedProvider, make_config, make_pipeline, utt
+
+from sophist.collab.plays import Trigger
+from sophist.event_bus import Topics
+
+
+async def _events(q: asyncio.Queue[Any]) -> list[Any]:
+    out = []
+    while not q.empty():
+        out.append(q.get_nowait())
+    return out
+
+
+async def _conversation(p: Any) -> None:
+    await p.ingest(utt("u1", "Alice", "we should ship the Atlas migration on Friday"))
+    await p.ingest(utt("u2", "Bob", "staging traffic isn't realistic, remember the Stripe webhook bug"))
+    await p.ingest(utt("u3", "You", "I fixed the retry path in the webhook handler", is_user=True))
+
+
+async def test_tap_respond_emits_act_state_and_tap_play() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            {
+                "title": "Respond to Bob's staging concern",
+                "bullets": ["You could point to the retry fix", "You could ask what traffic level is enough", "You could propose a canary"],
+                "quote": "staging traffic isn't realistic",
+            }
+        ]
+    )
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE, Topics.COLLAB_PLAY])
+    request_id = p.act("respond", "u2", None)
+    assert request_id.startswith("r")
+    await p.deep.wait_idle()
+    events = await _events(q)
+    states = [e.payload for e in events if e.topic == Topics.BRAIN_ACT_STATE]
+    plays = [e.payload for e in events if e.topic == Topics.COLLAB_PLAY]
+    assert [s["state"] for s in states] == ["running", "done"]
+    assert all(s["request_id"] == request_id and s["action"] == "respond" for s in states)
+    assert states[0]["anchor_utterance_id"] == "u2"
+    assert set(states[0]) == {"request_id", "action", "anchor_utterance_id", "state", "message", "ts"}
+    (play,) = plays
+    assert play["origin"] == "tap" and play["request_id"] == request_id
+    assert play["kind"] == "scaffold" and play["lane"] == "deep"
+    assert play["quote"] == "staging traffic isn't realistic"
+    assert play["body"].count("\n") == 2
+    assert play["provider"] == "ollama" and play["model"] == "deep-model"
+    assert provider.calls[0]["model"] == "deep-model"
+    # the event order: done arrives after the play
+    assert events[-1].topic == Topics.BRAIN_ACT_STATE and events[-1].payload["state"] == "done"
+
+
+async def test_tap_lookup_with_text_uses_sources_and_bypasses_budget() -> None:
+    wiki = FakeSource("wikipedia")
+    provider = ScriptedProvider(
+        replies=[{"passage": 1, "title": "Stripe webhooks retry failed deliveries for 3 days", "body": "line one"}]
+    )
+    p = make_pipeline(provider, sources={"wikipedia": wiki}, config=make_config(lookup_budget_per_minute=1))
+    await _conversation(p)
+    # Exhaust the auto budget.
+    assert p.deep._budget.allow() is True
+    assert p.deep.submit_trigger(Trigger("lookup", "Atlas", "wikipedia", "Atlas", "u1")) is False
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE, Topics.COLLAB_PLAY])
+    request_id = p.act("lookup", "u2", "Stripe webhook")
+    await p.deep.wait_idle()
+    events = await _events(q)
+    plays = [e.payload for e in events if e.topic == Topics.COLLAB_PLAY]
+    states = [e.payload["state"] for e in events if e.topic == Topics.BRAIN_ACT_STATE]
+    assert states[0] == "running" and states[-1] == "done"
+    assert wiki.queries == ["Stripe webhook"]
+    (play,) = plays
+    assert play["kind"] == "fact" and play["source"] == "wikipedia"
+    assert play["url"] == "https://wikipedia.example/x"
+    assert play["quote"] == "Stripe webhook" and play["anchor_utterance_id"] == "u2"
+    assert play["request_id"] == request_id
+
+
+async def test_tap_fact_check_without_text_picks_query_then_verdict() -> None:
+    web = FakeSource("web")
+    provider = ScriptedProvider(
+        replies=[
+            {"query": "Atlas migration Friday", "quote": "ship the Atlas migration"},
+            {"verdict": "contradicts", "passage": 1, "title": "Atlas migration is scheduled for Monday", "body": "per notes"},
+        ]
+    )
+    p = make_pipeline(provider, sources={"web": web})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY])
+    p.act("fact_check", "u1", None)
+    await p.deep.wait_idle()
+    (ev,) = await _events(q)
+    assert ev.payload["kind"] == "check" and ev.payload["verdict"] == "contradicts"
+    assert ev.payload["quote"] == "ship the Atlas migration"
+    assert web.queries == ["Atlas migration Friday"]
+    assert len(provider.calls) == 2
+
+
+async def test_catch_up_drops_unverifiable_bullets() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            {
+                "topic": "Whether to ship Atlas on Friday",
+                "bullets": [
+                    {"text": "Alice wants Friday", "quote": "ship the Atlas migration on Friday"},
+                    {"text": "Invented point", "quote": "we lost half our users"},
+                ],
+            }
+        ]
+    )
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY])
+    p.act("catch_up", None, None)
+    await p.deep.wait_idle()
+    (ev,) = await _events(q)
+    play = ev.payload
+    assert play["kind"] == "catchup" and play["quote"] == ""
+    assert play["anchor_utterance_id"] == "u3"
+    # The quote-attribution half is rendered from the (anonymized) speaker
+    # label, not the free-text bullet the scripted model returned.
+    assert play["body"] == 'Alice wants Friday — Speaker A: "ship the Atlas migration on Friday"'
+
+
+async def test_tap_error_states_are_actionable() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE])
+    p.act("explain", "u-gone", None)
+    p.act("lookup", "u1", "Atlas")  # no sources enabled
+    await p.deep.wait_idle()
+    errors = [e.payload for e in await _events(q) if e.payload["state"] == "error"]
+    messages = sorted(e["message"] for e in errors)
+    assert any("no longer in memory" in m for m in messages)
+    assert any("No lookup sources are enabled" in m for m in messages)
+    assert provider.calls == []
+
+
+async def test_model_failure_reports_error_state() -> None:
+    provider = ScriptedProvider(replies=[None])
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE])
+    p.act("respond", "u2", None)
+    await p.deep.wait_idle()
+    states = [e.payload for e in await _events(q)]
+    assert states[-1]["state"] == "error"
+    assert "deep-lane model call failed" in states[-1]["message"]
+
+
+async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
+    wiki = FakeSource("wikipedia")
+    provider = ScriptedProvider(
+        replies=[
+            {"passage": 1, "title": "Stripe is a payments company", "body": "b"},
+        ]
+    )
+    p = make_pipeline(provider, sources={"wikipedia": wiki})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY, Topics.BRAIN_ACT_STATE])
+    trig = Trigger("lookup", "Stripe", "wikipedia", "Stripe webhook bug", "u2")
+    assert p.deep.submit_trigger(trig) is True
+    assert p.deep.submit_trigger(trig) is False  # dedup
+    await p.deep.wait_idle()
+    events = await _events(q)
+    assert [e.topic for e in events] == [Topics.COLLAB_PLAY]  # no act_state for auto work
+    play = events[0].payload
+    assert play["origin"] == "auto" and play["request_id"] is None and play["lane"] == "deep"
+
+
+async def test_auto_trigger_irrelevant_or_unclear_stays_quiet() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            {"passage": 0, "title": "Unrelated", "body": ""},
+            {"verdict": "supports", "passage": 0, "title": "No passage settles it", "body": ""},
+        ]
+    )
+    p = make_pipeline(provider, sources={"web": FakeSource("web")})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY])
+    p.deep.submit_trigger(Trigger("lookup", "Atlas", "web", "Atlas", "u1"))
+    p.deep.submit_trigger(Trigger("fact_check", "retry path", "web", "retry path", "u3"))
+    await p.deep.wait_idle()
+    assert await _events(q) == []
+    assert len(provider.calls) == 2

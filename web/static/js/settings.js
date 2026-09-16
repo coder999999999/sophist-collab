@@ -1,0 +1,289 @@
+// Settings popover (gear next to the mode chip): goal, chattiness, audio
+// source, and per-lane provider/model with the cloud consent checkbox.
+// Everything that used to need YAML for day-to-day use lives here.
+
+import { $, h, icon, openPopover, togglePopover, toast } from "./dom.js";
+import { fillDeviceSelect } from "./capture.js";
+
+const LANES = [
+  ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
+  ["deep", "Deep lane", "Look-ups, fact-checks, and anything you tap."],
+];
+
+export function initSettings(ctx) {
+  const { store, transport } = ctx;
+  const pop = $("settings-pop");
+  const gear = $("settings-btn");
+  let built = false;
+  let dirty = false;
+  const el = {};
+
+  function build() {
+    el.goal = h("input", { id: "set-goal", type: "text", maxlength: "200", autocomplete: "off", placeholder: "e.g. Get a safe plan for the migration agreed" });
+    el.goalStatus = h("span", { class: "set-status", role: "status" });
+    el.goal.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveGoal(); } });
+    el.goal.addEventListener("change", saveGoal);
+
+    const seg = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "set-chat-label" });
+    el.chat = {};
+    for (const v of ["quiet", "normal", "chatty"]) {
+      const input = h("input", { type: "radio", name: "chattiness", value: v, id: `chat-${v}` });
+      input.addEventListener("change", () => saveChattiness(v));
+      el.chat[v] = input;
+      seg.append(input, h("label", { for: `chat-${v}`, text: v }));
+    }
+
+    el.loop = h("select", { id: "set-loop" });
+    el.mic = h("select", { id: "set-mic" });
+    el.loop.addEventListener("change", () => ctx.capture.setPrefs({ loopback: el.loop.value === "" ? null : Number(el.loop.value) }));
+    el.mic.addEventListener("change", () => ctx.capture.setPrefs({ mic: el.mic.value === "" ? "none" : Number(el.mic.value) }));
+    el.audioHint = h("p", { class: "set-hint" });
+
+    el.lanes = {};
+    const laneRows = [];
+    for (const [lane, label, hint] of LANES) {
+      const provider = h("select", { id: `set-${lane}-provider`, "aria-label": `${label} provider` });
+      const listId = `set-${lane}-models`;
+      const model = h("input", { id: `set-${lane}-model`, type: "text", list: listId, autocomplete: "off", spellcheck: "false", "aria-label": `${label} model` });
+      const datalist = h("datalist", { id: listId });
+      provider.addEventListener("change", () => {
+        const prov = providerById(provider.value);
+        fillModels(datalist, prov);
+        if (prov && !prov.models?.includes(model.value)) model.value = prov.models?.[0] || "";
+        markDirty();
+      });
+      model.addEventListener("input", markDirty);
+      el.lanes[lane] = { provider, model, datalist };
+      laneRows.push(h("div", { class: "lane-row" },
+        h("div", { class: "lane-name" }, h("span", { text: label }), h("span", { class: "set-hint", text: hint })),
+        h("div", { class: "lane-controls" }, provider, model, datalist)));
+    }
+    // One-tap presets. Estimates assume a busy-to-typical hour of talk:
+    // ~240-480 fast-lane rounds of ~1.6k tokens in / 200 out, plus ~30
+    // deep-lane calls (see docs/cloud-costs.md). OpenRouter reports the real
+    // billed cost, which the meter shows.
+    const PRESETS = [
+      { id: "local", label: "Local", note: "Your GPU · $0 · can load the GPU during calls",
+        fast: ["ollama", "llama3.1:8b-instruct-q4_K_M"], deep: ["ollama", "qwen2.5:14b-instruct-q4_K_M"] },
+      { id: "cheap", label: "Cloud · fast & cheap", note: "OpenRouter · about $0.20/hour",
+        fast: ["openrouter", "openai/gpt-oss-120b"], deep: ["openrouter", "google/gemini-3.5-flash"] },
+      { id: "best", label: "Cloud · best", note: "OpenRouter · about $0.90–1.50/hour",
+        fast: ["openrouter", "anthropic/claude-haiku-4.5"], deep: ["openrouter", "anthropic/claude-sonnet-5"] },
+    ];
+    el.presets = h("div", { class: "presets", role: "group", "aria-label": "Model presets" });
+    el.presetButtons = PRESETS.map((pr) => {
+      const b = h("button", { class: "preset", type: "button" },
+        h("span", { class: "preset-label", text: pr.label }),
+        h("span", { class: "preset-note", text: pr.note }));
+      b.addEventListener("click", () => {
+        for (const lane of ["fast", "deep"]) {
+          const [prov, model] = pr[lane];
+          const row = el.lanes[lane];
+          row.provider.value = prov;
+          fillModels(row.datalist, providerById(prov));
+          row.model.value = model;
+        }
+        markDirty();
+        if (pr.id !== "local" && !el.consent.checked) {
+          el.consent.focus();
+          flash(el.modelStatus, "Tick “Send transcript text to cloud models”, then Apply.");
+        }
+      });
+      el.presets.append(b);
+      return { pr, b };
+    });
+    el.reasons = h("ul", { class: "set-reasons" });
+    el.consent = h("input", { type: "checkbox", id: "set-consent" });
+    el.consent.addEventListener("change", markDirty);
+    el.error = h("p", { class: "set-error", role: "alert", hidden: true });
+    el.apply = h("button", { class: "btn btn-primary", type: "button", disabled: true }, "Apply");
+    el.apply.addEventListener("click", applyModels);
+    el.modelStatus = h("span", { class: "set-status", role: "status" });
+    el.modelsBody = h("div", { class: "models-body" },
+      el.presets, ...laneRows, el.reasons,
+      h("label", { class: "check", for: "set-consent" }, el.consent, h("span", { text: "Send transcript text to cloud models" })),
+      h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." }),
+      el.error,
+      h("div", { class: "set-actions" }, el.apply, el.modelStatus));
+    el.modelsMissing = h("p", { class: "set-hint", hidden: true, text: "Model settings need a newer Sophist backend (GET /api/brain/settings is missing). Edit config.yaml for now." });
+
+    const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close settings" }, icon("x", 16));
+    close.addEventListener("click", () => togglePopover(pop, gear));
+
+    pop.replaceChildren(
+      h("div", { class: "pop-head" }, h("h2", { class: "pop-title", id: "settings-title", text: "Settings" }), close),
+      h("section", { class: "set-sec" },
+        h("label", { class: "set-label", for: "set-goal" }, "Goal ", h("span", { class: "set-opt", text: "optional" })),
+        el.goal,
+        h("div", { class: "set-row" }, h("span", { class: "set-hint", text: "One line. Plays lean toward it." }), el.goalStatus)),
+      h("section", { class: "set-sec" },
+        h("span", { class: "set-label", id: "set-chat-label", text: "Chattiness" }),
+        seg),
+      h("section", { class: "set-sec" },
+        h("span", { class: "set-label", text: "Audio" }),
+        h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
+        h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone" })), el.mic,
+        el.audioHint),
+      h("section", { class: "set-sec" },
+        h("span", { class: "set-label", text: "Models" }),
+        el.modelsBody, el.modelsMissing),
+      h("p", { class: "pop-foot" },
+        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box"),
+        " · ",
+        h("span", { text: "Dev console: Ctrl+`" })));
+    built = true;
+  }
+
+  function providerById(id) {
+    return (store.settings?.providers || []).find((p) => p.id === id) || null;
+  }
+
+  function fillModels(datalist, prov) {
+    datalist.replaceChildren(...(prov?.models || []).map((m) => h("option", { value: m })));
+  }
+
+  function markDirty() {
+    dirty = true;
+    el.apply.disabled = false;
+    el.modelStatus.textContent = "";
+    el.error.hidden = true;
+  }
+
+  // ── Fill from store ───────────────────────────────────────────────────────
+
+  function fillGoal() {
+    if (document.activeElement !== el.goal) el.goal.value = store.goal?.text || "";
+    const c = store.goal?.chattiness || "normal";
+    if (el.chat[c]) el.chat[c].checked = true;
+  }
+
+  function fillAudio() {
+    const p = ctx.capture.prefs();
+    fillDeviceSelect(el.loop, store.devices, { loopback: true, value: p.loopback });
+    fillDeviceSelect(el.mic, store.devices, { loopback: false, value: p.mic });
+    el.audioHint.textContent = store.isListening
+      ? "Changes apply the next time you press Start."
+      : store.devices?.length === 0 ? "No devices reported. Is the backend running?" : "A mic lets Sophist tell your lines apart and suggest things you could say.";
+  }
+
+  function fillModelsSection() {
+    const s = store.settings;
+    el.modelsBody.hidden = !s;
+    el.modelsMissing.hidden = !!s;
+    if (!s || dirty) return;
+    for (const [lane] of LANES) {
+      const { provider, model, datalist } = el.lanes[lane];
+      provider.replaceChildren(...(s.providers || []).map((p) =>
+        h("option", { value: p.id, disabled: !p.available && p.id !== s[lane]?.provider }, p.available ? p.label : `${p.label} (unavailable)`)));
+      provider.value = s[lane]?.provider || "";
+      model.value = s[lane]?.model || "";
+      fillModels(datalist, providerById(provider.value));
+    }
+    for (const { pr, b } of el.presetButtons) {
+      const needs = [pr.fast[0], pr.deep[0]].map(providerById);
+      const blocked = needs.find((p) => !p || !p.available);
+      b.disabled = !!blocked;
+      b.title = blocked ? (blocked.reason || `${pr.fast[0]} is not available`) : "";
+    }
+    const unavailable = (s.providers || []).filter((p) => !p.available && p.reason);
+    el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason)));
+    el.reasons.hidden = unavailable.length === 0;
+    el.consent.checked = !!s.cloud_transcript_consent;
+    el.apply.disabled = true;
+  }
+
+  function fillAll() {
+    if (!built) return;
+    fillGoal();
+    fillAudio();
+    fillModelsSection();
+  }
+
+  // ── Saves ─────────────────────────────────────────────────────────────────
+
+  function flash(statusEl, text) {
+    statusEl.textContent = text;
+    setTimeout(() => { if (statusEl.textContent === text) statusEl.textContent = ""; }, 2500);
+  }
+
+  async function putGoal(body, statusEl) {
+    try {
+      const g = await transport.send("PUT", "/api/collab/goal", body);
+      store.goal = { ...store.goal, ...(g || body) };
+      store.emit("goal");
+      if (statusEl) flash(statusEl, "Saved");
+    } catch (err) {
+      toast(`Couldn't save: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+    }
+  }
+
+  function saveGoal() {
+    const text = el.goal.value.trim();
+    if (text === (store.goal?.text || "")) return;
+    putGoal({ text }, el.goalStatus);
+  }
+
+  function saveChattiness(v) {
+    if (v === store.goal?.chattiness) return;
+    putGoal({ chattiness: v });
+  }
+
+  async function applyModels() {
+    const s = store.settings;
+    if (!s) return;
+    const body = {};
+    for (const [lane] of LANES) {
+      const { provider, model } = el.lanes[lane];
+      const next = { provider: provider.value, model: model.value.trim() };
+      if (next.provider !== s[lane]?.provider || next.model !== s[lane]?.model) body[lane] = next;
+    }
+    if (el.consent.checked !== !!s.cloud_transcript_consent) body.cloud_transcript_consent = el.consent.checked;
+    if (!Object.keys(body).length) {
+      dirty = false;
+      fillModelsSection();
+      return;
+    }
+    el.apply.disabled = true;
+    el.modelStatus.textContent = "Saving…";
+    try {
+      const next = await transport.send("PUT", "/api/brain/settings", body);
+      dirty = false;
+      if (next) {
+        store.settings = next;
+        store.emit("settings");
+      }
+      fillModelsSection();
+      flash(el.modelStatus, "Saved");
+    } catch (err) {
+      el.modelStatus.textContent = "";
+      el.error.textContent = err.status === 404 ? "This Sophist backend can't change models yet." : err.detail || err.message;
+      el.error.hidden = false;
+      el.apply.disabled = false;
+    }
+  }
+
+  // ── Open / wiring ─────────────────────────────────────────────────────────
+
+  function open(anchor = gear) {
+    if (!built) build();
+    dirty = false;
+    el.error.hidden = true;
+    fillAll();
+    if (store.devices === null) ctx.capture.loadDevices();
+    openPopover(pop, gear);
+    if (anchor !== gear) el.lanes.fast.provider.focus({ preventScroll: true });
+  }
+
+  gear.addEventListener("click", () => {
+    if (pop.hidden) open();
+    else togglePopover(pop, gear);
+  });
+
+  store.on("goal", () => { if (built) fillGoal(); });
+  store.on("devices", () => { if (built) fillAudio(); });
+  store.on("capture", () => { if (built) fillAudio(); });
+  store.on("settings", () => { if (built) fillModelsSection(); });
+  store.on("reset", () => { if (built && !pop.hidden) fillAll(); });
+
+  return { open };
+}

@@ -1,0 +1,32 @@
+# Synthetic evaluation conversation for STT benchmarking.
+# Format: SPEAKER: text   (one speaker turn per line; '#' lines are comments)
+# Speakers map to SAPI voices in build_eval_set.py. The text on each line is
+# the reference transcript. Written the way a careful human transcriber
+# would write it (digits for numbers, standard spellings for names and
+# acronyms) so the WER normalizer compares like with like.
+PRIYA: Hey Marcus, thanks for jumping on. Is Dana joining us, or is she still stuck in the budget review with Kowalski?
+MARCUS: She said she'd be about five minutes late. Let's start with the Kubernetes migration and loop her in when she gets here.
+PRIYA: Okay. So where are we on the cluster upgrade? Last week you said the staging environment was still on version 1.27.
+MARCUS: Right, staging is upgraded now. We moved everything to 1.30 on Tuesday, and the only thing that broke was the ingress controller. Tomasz patched the Helm chart and it's been stable for about 72 hours.
+PRIYA: That's good news. What about the Postgres replicas? I saw a PagerDuty alert on Sunday night around 2:15 in the morning.
+MARCUS: Yeah, that was replication lag on the read replica in us-east-2. It spiked to about 40 seconds during the nightly ETL job. We bumped the instance to an r6g.2xlarge and it hasn't happened since.
+DANA: Hi everyone, sorry I'm late. The budget meeting ran over. Did I miss anything important?
+PRIYA: No worries, Dana. Marcus was just walking through the staging upgrade. Everything's on 1.30 and the Postgres lag is fixed.
+DANA: Great. So the headline from finance is that our cloud spend for Q3 came in at $418,000, which is about 12% over forecast. Kowalski wants a plan to bring that down before the October board meeting.
+MARCUS: Twelve percent over is a lot. How much of that is the data warehouse? I know Snowflake credits have been climbing since we onboarded the Henderson account.
+DANA: Snowflake alone was about $96,000 for the quarter. The rest is mostly EC2 and data transfer. I think we can save real money if we move the batch jobs to spot instances.
+PRIYA: I like that idea, but we need to be careful with the fraud scoring pipeline. If a spot instance gets reclaimed in the middle of a run, the SLA for Henderson is 15 minutes, and we can't miss that.
+DANA: Fair point. What if we keep fraud scoring on reserved instances and only move the reporting and backfill jobs? That's roughly 60% of the batch compute anyway.
+MARCUS: That works for me. I can put together a cost estimate by Thursday. Should I include the savings plan option too, or just spot?
+PRIYA: Include both, and add a row for Graviton. We got about a 20% price performance improvement when we moved the API tier to ARM last spring.
+DANA: Good. Next topic is the SOC 2 audit. The auditors from Brightline are coming on-site November 4th through the 7th, and they want evidence for access reviews going back to January.
+PRIYA: We have most of that in Vanta, but the quarterly access reviews for the production AWS accounts were done in a spreadsheet for Q1. Someone needs to export those and attach them.
+MARCUS: I'll take that. I think Olusegun ran the Q1 review, so I'll ask him where the file lives.
+DANA: Thanks. Also, legal wants us to confirm that no customer data leaves the EU region for the Stuttgart deployment. Can one of you verify that before Friday?
+PRIYA: I can check the VPC flow logs and the S3 replication rules. My guess is we're fine, but the analytics export to BigQuery might be a problem.
+MARCUS: Oh, good catch. That export was set up by the growth team, and I'm not sure anyone reviewed where the dataset is located.
+DANA: Let's treat that as a potential blocker then. Priya, if it turns out the data is in a US region, open a Jira ticket with high priority and tag me and Rachel from legal.
+PRIYA: Will do. Anything else before we wrap up? I have a hard stop at 3:30.
+DANA: Just one thing. The all-hands got moved to next Wednesday at 10 a.m. Pacific, and Sanjay wants each team to present a two-minute update on OKRs.
+MARCUS: Okay, I'll draft ours and share it in the platform channel by Monday so you both can comment.
+PRIYA: Perfect. Thanks, both of you. Let's reconvene Thursday after Marcus sends the cost estimate.

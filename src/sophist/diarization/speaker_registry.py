@@ -34,6 +34,12 @@ _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # registry centroid from each mic chunk, so loopback echoes of the same
 # voice match here instead of spawning a phantom Speaker_X.
 USER_LABEL = "Speaker_USER"
+# Shared bucket for voices that match nobody once max_speakers is reached.
+UNKNOWN_LABEL = "Speaker_UNKNOWN"
+# Past the cap, only give a voice to its closest speaker if it's at least
+# this similar; below it the match would be a guess (live logs showed forced
+# assignments at 0.15-0.38).
+_CAP_MIN_SIMILARITY = 0.45
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:
@@ -84,11 +90,19 @@ class SpeakerRegistry:
     # wrong-but-above-threshold match makes subsequent wrong matches even
     # more likely. Set equal to `threshold` to disable (always update).
     centroid_update_threshold: float = 0.75
+    # Cap on distinct voices (excluding the local mic user). Once reached, a
+    # voice that matches nobody is given to its closest existing speaker
+    # instead of minting Speaker_G, _H, _I... Compressed call audio makes
+    # one person drift below the match threshold often; unbounded labels
+    # were the main visible diarization failure. None = no cap.
+    max_speakers: int | None = None
     # Injectable monotonic clock — tests substitute a FakeClock here.
     clock: Callable[[], float] = field(default=time.monotonic)
     # Private state.
     _centroids: dict[str, SpeakerCentroid] = field(default_factory=dict)
     _display_names: dict[str, str] = field(default_factory=dict)
+    # Merged-away label -> surviving label (see observe_external).
+    _aliases: dict[str, str] = field(default_factory=dict)
     _next_index: int = 0
 
     def _next_label(self) -> str:
@@ -181,7 +195,30 @@ class SpeakerRegistry:
                 )
                 return recent
 
-        # 3. New speaker.
+        # 3. New speaker, unless we're at the cap: then the closest voice wins.
+        if self.max_speakers and best_label is not None:
+            voices = [lbl for lbl in self._centroids if lbl not in (USER_LABEL, UNKNOWN_LABEL)]
+            if len(voices) >= self.max_speakers and best_similarity < _CAP_MIN_SIMILARITY:
+                # Nobody is even close: labelling this as a real person would
+                # be a confident wrong answer. One shared "unknown" bucket.
+                if UNKNOWN_LABEL not in self._centroids:
+                    self._centroids[UNKNOWN_LABEL] = SpeakerCentroid(
+                        vector=np.zeros(0, dtype=np.float32), observations=0, last_seen_monotonic=now
+                    )
+                    self._display_names[UNKNOWN_LABEL] = "Unknown voice"
+                self._centroids[UNKNOWN_LABEL].observations += 1
+                logger.debug("speaker.cap_unknown", similarity=round(best_similarity, 3))
+                return UNKNOWN_LABEL
+            if len(voices) >= self.max_speakers:
+                self._centroids[best_label].last_seen_monotonic = now
+                self._centroids[best_label].observations += 1
+                logger.debug(
+                    "speaker.cap_assigned",
+                    stable=best_label,
+                    similarity=round(best_similarity, 3),
+                    cap=self.max_speakers,
+                )
+                return best_label
         new_label = self._next_label()
         if embedding is not None:
             centroid_vec = embedding.astype(np.float32, copy=True)
@@ -249,6 +286,29 @@ class SpeakerRegistry:
         else:
             self._update_centroid(USER_LABEL, embedding, similarity=1.0, now=now)
 
+    def observe_external(self, stable_label: str) -> str:
+        """Record a label assigned by a diarizer that already keeps labels
+        stable for the session (Streaming Sortformer), without embeddings.
+
+        Keeps the dev console Speakers tab, rename and merge working. Returns
+        the label to publish: if the user merged this label into another
+        one, the surviving label (the diarizer keeps emitting the old one).
+        """
+        label = stable_label
+        seen: set[str] = set()
+        while label in self._aliases and label not in seen:
+            seen.add(label)
+            label = self._aliases[label]
+        now = self.clock()
+        centroid = self._centroids.get(label)
+        if centroid is None:
+            centroid = SpeakerCentroid(vector=np.zeros(0, dtype=np.float32))
+            self._centroids[label] = centroid
+        centroid.observations += 1
+        centroid.last_seen_monotonic = now
+        centroid.last_similarity = 1.0
+        return label
+
     def reset(self) -> None:
         """Drop all session state. Called when capture starts so each session
         begins with a clean speaker table. Display names are also cleared —
@@ -257,6 +317,7 @@ class SpeakerRegistry:
         would actively mislead."""
         self._centroids.clear()
         self._display_names.clear()
+        self._aliases.clear()
         self._next_index = 0
         logger.info("speaker_registry.reset")
 
@@ -303,6 +364,10 @@ class SpeakerRegistry:
         dst.last_seen_monotonic = max(dst.last_seen_monotonic, src.last_seen_monotonic)
 
         del self._centroids[src_label]
+        # Diarizers with their own stable labels (observe_external) keep
+        # emitting src_label; route it to dst from now on.
+        self._aliases[src_label] = dst_label
+        self._aliases.pop(dst_label, None)
         # If the src had a custom display name and the dst didn't, inherit it
         # so the user's earlier rename doesn't get lost in the merge.
         src_name = self._display_names.pop(src_label, None)

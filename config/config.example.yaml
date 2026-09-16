@@ -35,16 +35,46 @@ capture:
   capture_source: "wasapi"
 
 transcription:
+  # Speech-to-text engine. Both run on the GPU only (no CPU fallback).
+  #   parakeet       - NVIDIA Parakeet TDT 0.6B, run through onnx-asr on
+  #                    onnxruntime-gpu. No NeMo toolkit. Same accuracy as
+  #                    whisper large-v3 on our eval set and ~5x faster per
+  #                    chunk (docs/stt-eval.md), punctuation built in.
+  #                    Weights (~2.5 GB) download from Hugging Face on first
+  #                    start.
+  #   faster_whisper - OpenAI Whisper via CTranslate2. The previous default;
+  #                    switch back here if Parakeet misbehaves on your audio.
+  # `sophist doctor` shows which backend, execution provider and GPU are used.
+  backend: "parakeet"
+
+  # --- parakeet backend -----------------------------------------------------
+  # onnx-asr model name (or a Hugging Face repo id with an onnx-asr export).
+  #   nemo-parakeet-tdt-0.6b-v2 - English-only. Default: Sophist is English-only
+  #                               and v2 scored the lower English WER.
+  #   nemo-parakeet-tdt-0.6b-v3 - multilingual (25 European languages); a bit
+  #                               worse on English in docs/stt-eval.md.
+  parakeet_model: "nemo-parakeet-tdt-0.6b-v2"
+
+  # fp32 runs entirely on the GPU. int8 is a smaller download but ONNX
+  # Runtime has no CUDA kernels for its quantized ops, so they run on the
+  # CPU and each chunk takes ~10-20x longer. Leave this on fp32.
+  parakeet_quantization: "fp32"
+
+  # --- faster_whisper backend -----------------------------------------------
   # faster-whisper model. large-v3 is the right pick on a 24GB GPU; it
   # gives the best accuracy at ~3GB VRAM and ~10x realtime.
   # Smaller options: distil-large-v3, medium, small, base, tiny
   model: "large-v3"
 
   # English-only mode. Faster + skips spurious foreign-language transcription.
+  # (Whisper only. Parakeet has no language switch; the default v2 model
+  # is English-only by construction.)
   english_only: true
 
   # float16 for CUDA. int8_float16 for slightly faster, slightly less accurate.
   compute_type: "float16"
+
+  # --- both backends ----------------------------------------------------------
 
   # Seconds of silence to consider an utterance complete.
   vad_silence_seconds: 0.8
@@ -64,14 +94,62 @@ transcription:
   # raise it if random background noise is sneaking through as utterances.
   min_bypass_seconds: 0.8
 
+  # Streaming partials: show a provisional live line while someone is still
+  # talking (transcript.partial), replaced by the final utterance. Re-runs
+  # Parakeet on the in-progress speech every partial_interval_ms and skips a
+  # tick whenever other GPU work is in flight. Off by default until measured
+  # on live calls; see docs/realtime-speech.md.
+  partials: false
+  partial_interval_ms: 600
+
 diarization:
-  # REQUIRED. Get a free token at https://huggingface.co/settings/tokens
-  # and accept the model terms at BOTH of these:
-  #   https://huggingface.co/pyannote/speaker-diarization-3.1
-  #   https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM
-  # Sophist loads both — the second one supplies per-segment voice
-  # embeddings for cross-chunk speaker identity matching.
+  # Who-spoke-when for loopback audio.
+  #   pyannote   - default. pyannote per VAD chunk + voice-embedding registry.
+  #   sortformer - opt-in NVIDIA Streaming Sortformer (stable labels, strong on
+  #                2-4 person calls, HARD CAP of 4 speakers). Needs a manual
+  #                runtime install: set this, run `uv run sophist doctor` and
+  #                follow the printed steps. Does not need hf_token.
+  backend: "pyannote"
+  sortformer:
+    # Where you unzipped NVIDIA's NeMo-Speech.cpp v0.1.0 Windows CUDA release.
+    # null = %LOCALAPPDATA%\Programs\NeMoSpeech
+    runtime_dir: null
+    # low = 1.04 s label latency (recommended), ultra_low = 0.32 s.
+    latency_mode: "low"
+    # null = download the pinned 147 MB model from Hugging Face on first start.
+    gguf_path: null
+
+  # REQUIRED for pyannote. Get a free "read" token at https://huggingface.co/settings/tokens
+  # and, logged in as the same account, open the model page for the pipeline
+  # you pick below and click "Agree and access repository". The models are
+  # gated: without that click the download fails with 403 even with a valid
+  # token.
+  #
+  #   community-1 (default) — accept ONE page:
+  #     https://huggingface.co/pyannote/speaker-diarization-community-1
+  #   3.1 (older) — accept BOTH:
+  #     https://huggingface.co/pyannote/speaker-diarization-3.1
+  #     https://huggingface.co/pyannote/segmentation-3.0
+  #
+  # `sophist doctor` checks access to exactly these pages without
+  # downloading anything. Per-segment voice embeddings reuse the pipeline's
+  # own embedding model; the fallback (pyannote/wespeaker-voxceleb-resnet34-LM)
+  # is public and needs no click.
   hf_token: "YOUR_HUGGINGFACE_TOKEN"
+
+  # Which pyannote pipeline to run (pyannote.audio 4.x).
+  #
+  #   pyannote/speaker-diarization-3.1           default. Beat community-1 on
+  #       our live-style eval (docs/diar-eval.md). Run with overlap-free
+  #       "exclusive" output so each moment of audio belongs to one speaker.
+  #   pyannote/speaker-diarization-community-1   lower published DER, but
+  #       confused speakers more often on our short VAD chunks. Try it on
+  #       your own calls; needs its terms accepted (falls back to 3.1 if not).
+  #
+  # Both are ~30 MB of weights on the GPU. Audio is passed to pyannote in
+  # memory, so no FFmpeg install is needed. pyannote's usage telemetry is
+  # switched off by Sophist.
+  pipeline: "pyannote/speaker-diarization-3.1"
 
   # Estimated max distinct speakers per session. Helps stability.
   # null = let pyannote decide.
@@ -80,6 +158,9 @@ diarization:
   # --- Speaker identity matching (per-segment embedding cosine similarity) ---
   # Sophist matches each diarized segment to a session-local table of speaker
   # centroids using cosine similarity in the wespeaker embedding space.
+  # These thresholds were tuned on the 3.1 embedding model. If you switch
+  # pipelines and see extra Speaker_X labels, re-check the cosine scores in
+  # the dev console before changing anything else.
 
   # Threshold for matching a long-enough segment to an existing speaker.
   # The most sensitive knob in the speaker pipeline. Watch the dev console
@@ -121,49 +202,63 @@ diarization:
   # Set equal to `embedding_threshold` to disable (update on every match).
   centroid_update_threshold: 0.75
 
-llm:
-  endpoint: "http://localhost:11434"
+brain:
+  # Two lanes (docs/sidekick-plan.md §3):
+  #   fast — ONE small structured call every few seconds while people talk:
+  #          topic line, conversation mode, what to look up, at most one play.
+  #   deep — bigger model for lookups, fact-checks and anything you tap.
+  # Both default to local Ollama. Provider + model per lane can also be
+  # switched live from the UI (in-memory; this file stays the default).
+  fast:
+    provider: ollama            # ollama | openai | openrouter
+    model: "llama3.1:8b-instruct-q4_K_M"
+    max_tokens: 350
+    temperature: 0.2
+    # A round fires on >= min_new_words new words, on a speaker change, or
+    # after max_interval_seconds with any new text. Silence = no calls.
+    min_new_words: 25
+    max_interval_seconds: 8
+    buffer_lines: 40
+  deep:
+    provider: ollama
+    model: "qwen2.5:14b-instruct-q4_K_M"
+    max_tokens: 500
+    temperature: 0.3
 
-  # Model picker. Larger = stronger counter-arguments, more VRAM, slower.
-  # The default needs ~9 GB; on a 24 GB card you still have headroom for
-  # faster-whisper + pyannote.
+  # Cloud providers send the TEXT of the recent transcript (never audio) to
+  # the vendor. Nothing cloud-side runs unless this is true AND the key's
+  # environment variable is set. Keys are never read from this file:
+  #   setx OPENAI_API_KEY "sk-..."        (then open a new terminal)
+  #   setx OPENROUTER_API_KEY "sk-or-..."
   #
-  #   qwen2.5:14b-instruct-q4_K_M   — recommended on 24 GB (default)
-  #   qwen2.5:7b-instruct-q4_K_M    — strong for size, ~5 GB
-  #   qwen2.5:3b-instruct           — fastest, weak rebuttals, ~2 GB
-  #   llama3.1:8b-instruct-q4_K_M   — fallacy classification only
-  #   gemma2:9b-instruct-q4_K_M     — different failure modes, worth A/B
-  #
-  # Pull whatever you choose: `ollama pull qwen2.5:14b-instruct-q4_K_M`
-  model: "qwen2.5:14b-instruct-q4_K_M"
+  # Two things happen automatically, not configurable: every OpenRouter call
+  # is sent with data_collection: deny (only routes to hosts with zero data
+  # retention — see docs/cloud-costs.md#privacy), and speaker names never
+  # leave the process — the brain sees "You" / "Speaker A" / "Speaker B",
+  # never a Discord name or a renamed label, for local and cloud alike.
+  cloud_transcript_consent: false
 
-  # Counter-arguments are 2-3 sentences — 200 tokens is plenty and renders
-  # significantly faster than the old 512. Raise if you want longer answers.
-  max_tokens: 200
-  temperature: 0.4
+  providers:
+    ollama:
+      # 127.0.0.1, not localhost (localhost can resolve to IPv6 first on
+      # Windows and Ollama listens on IPv4).
+      endpoint: "http://127.0.0.1:11434"
+      num_ctx: 8192
+      keep_alive: "30m"
+    # openai / openrouter presets (base_url, api_key_env, suggested models)
+    # are built in; override here only if you need to.
+    # openrouter:
+    #   # Optional extra pin beyond zero-data-retention: restrict routing to
+    #   # specific upstream hosts. Check openrouter.ai/models/<model>/providers
+    #   # for each model's actual host slugs first — a host missing from this
+    #   # list makes that model fail outright instead of falling back.
+    #   only_providers: ["anthropic"]
 
-  # Ollama context window in tokens (KV cache size). Passed as
-  # options.num_ctx on every /api/chat request. Ollama's per-request value
-  # OVERRIDES the server default, so whatever the Ollama desktop slider is
-  # set to, this is what actually runs.
-  #
-  # VRAM budget on a 24 GB 4090:
-  #   qwen2.5:14b @ 16384 ctx  ≈  3 GB KV cache (recommended)
-  #   qwen2.5:14b @ 32768 ctx  ≈  6 GB KV cache (tight)
-  #   qwen2.5:14b @ 65536 ctx  ≈ 12 GB KV cache (won't leave room for whisper)
-  #   qwen2.5:14b @ 131072 ctx → OOM or silent CPU-offload → 10x slower
-  #
-  # If you switch to qwen2.5:7b you can go to 32768 comfortably.
-  num_ctx: 16384
-
-  # Lines of prior transcript included as context per analysis call.
-  # 60 lines ≈ 3-5 min of dialogue. Bumped from 20 now that num_ctx is
-  # explicitly set large enough to actually fit them.
-  context_window_lines: 60
-
-  # Don't trigger the LLM unless the regex layer flagged something OR this
-  # many new lines have accumulated. Saves a lot of compute.
-  min_lines_to_trigger: 6
+  # USD per 1M tokens, used by the cost meter when the vendor doesn't report
+  # the charge itself (OpenRouter does). Add the models you use.
+  # prices:
+  #   "gpt-5.4-mini": { in: 0.75, out: 4.50 }
+  #   "claude-haiku-4.5": { in: 1.00, out: 5.00, cache_read: 0.10 }
 
 collab:
   # Free-text goal for this session. Tells the brain what you're doing in
@@ -182,34 +277,17 @@ collab:
   # Default skips web because it hits the internet — opt in explicitly.
   sources: ["notes", "wikipedia"]
 
-  # Soft-suggestion chattiness.
-  #   off    — lookups only, zero suggestions
-  #   low    — ~1-3 suggestions per 10 minutes
-  #   medium — denser, still grounded in real utterances
-  #   high   — surface anything potentially useful
-  # Default "low" because most calls don't need a co-pilot chiming in.
-  verbosity: "low"
+  # How often plays (facts, questions, points) appear:
+  #   quiet  — half as often as normal
+  #   normal — per-mode defaults (casual ~4 min, meetings/interviews ~1 min,
+  #            debate ~30 s between plays)
+  #   chatty — twice as often
+  # Adjustable live from the UI. Tap actions are never throttled.
+  chattiness: "normal"
 
-  # Rolling-summary cadence in seconds. The summarizer re-runs when at
-  # least this much new audio has arrived. Smaller = livelier feel, more
-  # LLM cost. 10 is a good Phase 1 starting point.
-  summary_interval_seconds: 10
-
-  # Hard cap on retrieval calls per rolling 60s. Each lookup is real cost
-  # (model time + maybe a network round-trip). 6/min keeps the inline
-  # card stream scannable.
+  # Hard cap on AUTOMATIC lookups / fact-checks per rolling 60s. Tap
+  # actions are not capped.
   lookup_budget_per_minute: 6
-
-  # v0.2 argue-mode switcher. Off by default for the quiet-co-pilot
-  # baseline. Flip via the header dropdown in the web UI.
-  #   off              — no argument output (default)
-  #   steelman         — when YOU speak, surface supporting points +
-  #                      anticipated counters
-  #   push_back        — when a lookup contradicts another speaker's
-  #                      claim, surface "you could push back here"
-  #   devils_advocate  — pressure-test strong assertions from anyone,
-  #                      including you. Useful for brainstorming.
-  argue_mode: "off"
 
   # Path to a markdown directory for the notes lookup source. null
   # disables the notes source (the brain falls back to web/wikipedia for
@@ -412,6 +490,28 @@ server:
 
   # Open the web UI in the default browser on startup.
   auto_open_browser: true
+
+recording:
+  # Session recording: every capture session writes
+  # sessions/<timestamp>/{meta.json, transcript.jsonl, events.jsonl} so the
+  # brain can be replayed and benchmarked later. Transcript TEXT only —
+  # audio is never written. sessions/ is gitignored. Opt out with false.
+  enabled: true
+  dir: "sessions"
+  # Reserved for the STT bench (not wired yet). Leave false.
+  audio: false
+
+
+performance:
+  # Keep Sophist out of the way of games, Discord, IDEs. Speech models run in
+  # this process; by default their math libraries grab a busy-waiting thread
+  # per CPU core. These limits cost a little transcription latency.
+  #   below_normal - your other apps always get CPU first (default)
+  #   idle         - only when the PC is otherwise idle (more lag)
+  #   normal       - no priority change
+  priority: "below_normal"
+  # CPU threads for torch / ONNX Runtime. Most work is on the GPU.
+  cpu_threads: 4
 
 logging:
   level: "INFO"        # DEBUG, INFO, WARNING, ERROR

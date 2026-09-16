@@ -87,6 +87,9 @@ class NotesSource(LookupSource):
                 # Lazy import: keeps test environments without the GPU stack
                 # from paying the load cost (and surfaces the missing dep
                 # earlier than first-query time).
+                from ..._torchcodec import guard_torchcodec
+
+                guard_torchcodec()
                 from sentence_transformers import SentenceTransformer
             except ImportError:
                 logger.error(

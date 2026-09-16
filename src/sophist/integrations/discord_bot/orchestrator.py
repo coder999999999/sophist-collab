@@ -10,9 +10,8 @@ flow instead of the WASAPI orchestrator. The key shape differences:
 - Concurrency: N parallel per-user streams. Each gets its own VAD
   instance and processing task. The shared GPU semaphore still caps
   total transcribe concurrency (same as WASAPI mode).
-- `Utterance.source` field reuses "loopback" — the analysis pipeline
-  treats `source` opaquely downstream of capture, and adding a "bot"
-  literal forces touching `Utterance` + tests with zero behavioral payoff.
+- `Utterance.source` is "bot" (docs/sidekick-contract.md), and
+  `is_user` is true for the configured `self_user_id`.
 
 When a user joins the voice channel mid-session, a new processing task is
 spawned for them. When they leave (VOICE_STATE_DELETE), their task is
@@ -278,15 +277,12 @@ class BotCaptureOrchestrator:
         # bot and RPC modes (same registry key namespace).
         stable_label = f"Discord_{user_id}"
 
-        # Reuse "loopback" — the downstream pipeline treats this opaquely
-        # for display routing, and adding a "bot" literal forces touching
-        # Utterance + a wave of tests with zero behavioral payoff.
         utterance = Utterance(
             speaker_label=stable_label,
             display_name=display,
             text=text,
             duration_seconds=duration_s,
-            source="loopback",
+            source="bot",
         )
 
         await ctx.bus.publish(
@@ -298,6 +294,7 @@ class BotCaptureOrchestrator:
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
+                "is_user": bool(self._self_user_id) and user_id == self._self_user_id,
             },
         )
 

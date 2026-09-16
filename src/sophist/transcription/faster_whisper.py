@@ -15,9 +15,21 @@ logger = structlog.get_logger(__name__)
 
 
 class FasterWhisperTranscriber(Transcriber):
+    backend_name = "faster_whisper"
+
     def __init__(self, config: TranscriptionConfig) -> None:
         self._config = config
         self._model: Any | None = None
+        self._device_name: str | None = None
+
+    def info(self) -> dict[str, str]:
+        return {
+            "backend": self.backend_name,
+            "model": self._config.model,
+            "precision": self._config.compute_type,
+            "provider": "ctranslate2-cuda",
+            "device": self._device_name or "cuda:0",
+        }
 
     async def load(self) -> None:
         try:
@@ -51,6 +63,7 @@ class FasterWhisperTranscriber(Transcriber):
         )
 
         device_name = torch.cuda.get_device_name(0)
+        self._device_name = device_name
         vram_mb = torch.cuda.memory_allocated() / 1024 / 1024
         logger.info(
             "transcriber.loaded",

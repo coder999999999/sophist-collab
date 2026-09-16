@@ -42,12 +42,14 @@ class EventBus:
             except asyncio.QueueFull:
                 logger.warning("event_bus.queue_full", topic=topic)
 
-    async def subscribe(
+    async def open_queue(
         self,
         topics: list[str] | None = None,
         maxsize: int = 256,
-    ) -> AsyncIterator[Event]:
-        """Subscribe to specific topics, or all if topics is None."""
+    ) -> asyncio.Queue[Event]:
+        """Register a subscriber queue and return it. The registration is
+        complete when this returns, so events published afterwards are
+        guaranteed to land. Pair with `close_queue`."""
         queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=maxsize)
         async with self._lock:
             if topics is None:
@@ -55,21 +57,42 @@ class EventBus:
             else:
                 for t in topics:
                     self._topic_queues[t].append(queue)
+        return queue
+
+    async def close_queue(
+        self,
+        queue: asyncio.Queue[Event],
+        topics: list[str] | None = None,
+    ) -> None:
+        async with self._lock:
+            if topics is None:
+                if queue in self._wildcard_queues:
+                    self._wildcard_queues.remove(queue)
+            else:
+                for t in topics:
+                    if queue in self._topic_queues[t]:
+                        self._topic_queues[t].remove(queue)
+
+    async def subscribe(
+        self,
+        topics: list[str] | None = None,
+        maxsize: int = 256,
+    ) -> AsyncIterator[Event]:
+        """Subscribe to specific topics, or all if topics is None."""
+        queue = await self.open_queue(topics, maxsize)
         try:
             while True:
                 yield await queue.get()
         finally:
-            async with self._lock:
-                if topics is None:
-                    self._wildcard_queues.remove(queue)
-                else:
-                    for t in topics:
-                        if queue in self._topic_queues[t]:
-                            self._topic_queues[t].remove(queue)
+            await self.close_queue(queue, topics)
 
 
 class Topics:
     TRANSCRIPT_UTTERANCE = "transcript.utterance"
+    # Live provisional text while someone is still talking (WP7). Payload
+    # {stream: loopback|mic|bot, text, is_user, ts}; empty text clears the
+    # stream's live line. Never quoted by plays (docs/sidekick-contract.md).
+    TRANSCRIPT_PARTIAL = "transcript.partial"
     ANALYSIS_RESULT = "analysis.result"
     ANALYSIS_FALLACY = "analysis.fallacy_hit"
     ANALYSIS_COUNTER = "analysis.counter"
@@ -115,13 +138,17 @@ class Topics:
     # error: str | null, throttled: bool, dropped: bool}. Drives the
     # dev console's "Bot" tab post-history view.
     DISCORD_BOT_POST = "discord_bot.post"
-    # Collab brain (v2) — replaces the v1 analysis.* + conversation.synthesis
-    # topics. Summary is the rolling "what's been said" recap; lookup is a
-    # retrieval card anchored to a triggering utterance; suggestion is the
-    # additive "you could ask / you could mention" stream (verbosity-gated);
-    # goal_changed fires when the user edits the goal text, source mix,
-    # verbosity slider, or argue mode.
-    COLLAB_SUMMARY = "collab.summary"
-    COLLAB_LOOKUP = "collab.lookup"
-    COLLAB_SUGGESTION = "collab.suggestion"
+    # Sidekick v3 brain (payloads frozen in docs/sidekick-contract.md).
+    # topic: fast-lane topic line + mode + beat break + catch-up quotes.
+    # play: one grounded, quote-anchored play (fast or deep lane).
+    # goal_changed: {text, mode_override, chattiness}.
+    # act_state: progress of a tap action (running → done | error).
+    COLLAB_TOPIC = "collab.topic"
+    COLLAB_PLAY = "collab.play"
     COLLAB_GOAL_CHANGED = "collab.goal_changed"
+    BRAIN_ACT_STATE = "brain.act_state"
+    # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
+    # LLM call with tokens / latency / dollars.
+    BRAIN_CALL = "brain.call"
+    # Same payload as GET /api/brain/settings, after a runtime change.
+    BRAIN_SETTINGS_CHANGED = "brain.settings_changed"

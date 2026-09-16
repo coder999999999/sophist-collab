@@ -4,6 +4,34 @@ Audio capture, transcription, diarization, and the live web UI need real
 hardware and aren't covered by CI. Run these by hand before tagging a release
 or after touching the capture / orchestrator / speaker-registry code.
 
+## Speech-to-text backend (Parakeet / faster-whisper)
+
+1. `uv sync`, then `uv run python -c "import onnxruntime as o; print(o.__version__, o.get_available_providers())"`.
+   Expect `1.24.x` and `CUDAExecutionProvider` in the list. If you see a
+   1.26+ version or no CUDA provider, the CPU-only `onnxruntime` wheel is
+   shadowing `onnxruntime-gpu`: `uv sync --reinstall-package onnxruntime-gpu`.
+2. `sophist doctor` with `transcription.backend: parakeet`: a green line
+   `transcription backend: parakeet (...) on CUDAExecutionProvider (...) — NVIDIA GeForce RTX 4090`,
+   plus whether the weights are cached. With `backend: faster_whisper`:
+   `... on CUDA (CTranslate2 ...) — <GPU name>`.
+3. `sophist start` (parakeet). The console prints
+   `Transcriber loaded (parakeet: nemo-parakeet-tdt-0.6b-v2, CUDAExecutionProvider on NVIDIA GeForce RTX 4090)`.
+   First run downloads ~2.5 GB; later starts load in ~5 s. The log must NOT
+   contain `Failed to create CUDAExecutionProvider` / `cudnn64_9.dll ... missing`;
+   if it did, startup should have stopped with a RuntimeError naming the fix
+   (there is no CPU fallback).
+4. Play a podcast / call through the speakers. Utterances arrive with
+   punctuation and capitalization; the dev console "transcribe" stage shows
+   backend/model/provider/device, and p50 latency well under 200 ms per chunk.
+5. Numbers, money and versions come through as digits ("$4.2 million",
+   "version 1.30", "3:30"), not split at the decimal point.
+6. Switch to `backend: faster_whisper`, restart, repeat step 4: same behavior
+   as before this backend existed (whisper output, whisper latency).
+7. Re-benchmark after changing models or onnxruntime:
+   `uv run python scripts/stt_eval/build_eval_set.py` then
+   `uv run python scripts/stt_eval/bench_stt.py`; update `docs/stt-eval.md`.
+   Close other GPU-heavy apps first; timings are sensitive to contention.
+
 ## Mic + loopback parallel capture
 
 1. `sophist list-devices` — confirm two tables render (loopback + input).
@@ -32,6 +60,82 @@ or after touching the capture / orchestrator / speaker-registry code.
    in the logs.
 9. Rename "You" via the dev console speakers tab. Confirm the new name
    appears on subsequent mic cards and survives until session end.
+
+## Diarization (pyannote community-1 / 3.1)
+
+Needs `diarization.hf_token` and the gated model terms accepted (see the
+`diarization:` block in `config/config.example.yaml`). Offline regression
+numbers on synthetic audio live in `docs/diar-eval.md`; this checklist is
+the real-call check.
+
+1. **Doctor.** `uv run sophist doctor` shows
+   `diarization pipeline: pyannote/speaker-diarization-community-1 · device: cuda:0 (…)`,
+   `pyannote.audio 4.x (telemetry disabled)` and a green
+   `Hugging Face access:` line per required repo. Not-yet-accepted terms
+   show a red line with the exact page to open.
+2. **Gated error at start.** With a token whose account has NOT accepted
+   community-1, `uv run sophist start` stops with one message naming
+   `https://huggingface.co/pyannote/speaker-diarization-community-1` and the
+   `diarization.pipeline: pyannote/speaker-diarization-3.1` fallback. No
+   traceback wall.
+3. **Load lines.** A normal start prints
+   `Diarizer loaded (pyannote/speaker-diarization-community-1, cuda, exclusive output)`
+   and `Speaker embedder loaded (shared:…)`. `standalone:` there means the
+   pipeline didn't expose its embedding model and a second model was
+   loaded; report it.
+4. **No FFmpeg needed.** On a machine without FFmpeg on PATH, start and
+   run a session. No torchcodec warning is printed and diarization works
+   (audio is passed to pyannote in memory).
+5. **3-speaker call, phantom speakers.** Play a recorded (or live)
+   Teams/Meet call with exactly 3 people for ≥ 5 minutes, WASAPI loopback,
+   Discord RPC off. Dev console Speakers tab: count `Speaker_X` labels.
+   Repeat with `diarization.pipeline: pyannote/speaker-diarization-3.1`.
+   community-1 must show no more labels than 3.1 did. Screenshot both.
+6. **Backchannels.** In the same call, short "yeah"/"right" from a listener
+   while someone talks must not create a new label, and must not steal the
+   long speaker's card text (exclusive output gives each moment to one
+   speaker).
+7. **Latency.** Dev console Pipeline tab: `diarize` p50 should stay well
+   under 150 ms for 3–10 s chunks on a 4090.
+8. **Switch back.** Set `pipeline: pyannote/speaker-diarization-3.1`,
+   restart, confirm it loads without community-1 access.
+
+## Streaming partials (`transcription.partials`)
+
+Background and pending numbers: `docs/realtime-speech.md`. Don't test on a
+machine where someone is on a call.
+
+1. With `partials: false` (default), capture runs exactly as before: no
+   `transcript.partial` events in the dev console Events tab.
+2. Set `partials: true`, restart. The console prints `Streaming partials on`.
+   Play speech. `transcript.partial` events arrive about every 600 ms while
+   someone talks, then the `transcript.utterance`, then a partial with empty
+   `text` for that stream.
+3. Final utterance latency (dev console Pipeline tab, `transcribe`) stays about
+   where it was with partials off.
+4. Start a brain round (talk for ~25 words with Ollama local): partials pause
+   while the round is in flight (fewer events), then resume.
+5. Plays and topic catch-up quotes never contain words that only appeared in
+   a partial.
+
+## Streaming Sortformer (`diarization.backend: sortformer`)
+
+1. Set `backend: sortformer` with no runtime installed. `uv run sophist doctor`
+   prints a red `NeMo-Speech.cpp runtime not found` line, numbered setup
+   steps with the release URL and SHA-256, and the pyannote fallback.
+   `sophist start` stops with the same steps (no traceback wall).
+2. Install the runtime per those steps. Doctor shows
+   `NeMo-Speech.cpp 0.1.0: …\nemo_speech_asr_c.dll` and the model status.
+3. `sophist start` prints
+   `Diarizer loaded (streaming sortformer 4spk-v2 (low), NeMo-Speech.cpp on cuda, max 4 speakers)`
+   and no `Speaker embedder loaded` line.
+4. A 3-person Teams/Meet call: labels are `Speaker_A..C` in order of first
+   speech, stable for the whole call, backchannels attributed correctly.
+   Mic utterances still say "You".
+5. Rename and merge in the Speakers tab work; after merging B into A, new
+   lines from that voice show A's name.
+6. A 5-person call: when the 4th label appears, one `error` event warns about
+   the 4-speaker cap and suggests `backend: pyannote`.
 
 ## Discord bot (server-side) integration
 

@@ -14,16 +14,17 @@ if TYPE_CHECKING:
     from .capture.vad import VadSegmenter
     from .capture.windows import WasapiCapture
     from .diarization.embedder import SpeakerEmbedder
-    from .diarization.pyannote import PyannoteDiarizer
+    from .diarization.base import Diarizer
     from .diarization.speaker_registry import SpeakerRegistry
     from .integrations.discord_bot import DiscordBotClient
     from .integrations.discord_bot.orchestrator import BotCaptureOrchestrator
     from .integrations.discord_rpc import DiscordRPCClient
     from .orchestrator import CaptureOrchestrator
+    from .recording import SessionRecorder
     from .server.llm_log import LLMCallLog
     from .server.log_buffer import LogRingBuffer
     from .server.metrics import MetricsCollector
-    from .transcription.faster_whisper import FasterWhisperTranscriber
+    from .transcription.base import Transcriber
 
 
 CaptureSource = Literal["wasapi", "bot"]
@@ -35,8 +36,8 @@ class Context:
     bus: EventBus
     capture_loopback: WasapiCapture | None = field(default=None, repr=False)
     capture_mic: WasapiCapture | None = field(default=None, repr=False)
-    transcriber: FasterWhisperTranscriber | None = field(default=None, repr=False)
-    diarizer: PyannoteDiarizer | None = field(default=None, repr=False)
+    transcriber: Transcriber | None = field(default=None, repr=False)
+    diarizer: Diarizer | None = field(default=None, repr=False)
     embedder: SpeakerEmbedder | None = field(default=None, repr=False)
     speaker_registry: SpeakerRegistry | None = field(default=None, repr=False)
     # v2 collab brain. Phase 1 will populate this with a CollabPipeline
@@ -65,6 +66,9 @@ class Context:
     # config.capture.capture_source; flipped at runtime via
     # POST /api/capture/source or /sophist start.
     capture_source: CaptureSource = "wasapi"
+    # Session recorder (WP0). Follows capture.state; None when not wired
+    # (tests) — callers must handle that.
+    recorder: SessionRecorder | None = field(default=None, repr=False)
 
     @classmethod
     def create(cls, config: Config) -> Context:

@@ -2,98 +2,187 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sophist Collab</title>
-  <link rel="stylesheet" href="/css/main.css?v=collab1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Sophist Sidekick</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b26f' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 2.5 21.5 12 12 21.5 2.5 12z'/%3E%3Cpath d='M12 8 16 12 12 16 8 12z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="css/main.css?v=sidekick1" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark">◈</span>
-      <span class="brand-name">Sophist</span>
-    </div>
+  <a class="skip-link" href="#scroller">Skip to conversation</a>
+  <div id="demo-strip" class="demo-strip" hidden></div>
+  <p id="fatal" class="fatal" role="alert" hidden></p>
 
-    <button id="goal-button" class="goal-pill" title="Edit goal">
-      <span class="goal-icon">⚑</span>
-      <span id="goal-text" class="goal-text">(no goal set)</span>
+  <header class="topbar" id="topbar">
+    <span class="brand" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M12 8 16 12 12 16 8 12z"/></svg>
+    </span>
+    <h1 class="sr-only">Sophist Sidekick</h1>
+
+    <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
+      <span id="mode-label" class="mode-label">detecting</span>
+      <span id="mode-conf" class="mode-conf" hidden></span>
+      <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
 
-    <div class="header-controls">
-      <select id="argue-mode" class="argue-select" title="Argue mode">
-        <option value="off">Argue: Off</option>
-        <option value="steelman">Steelman me</option>
-        <option value="push_back">Push back on weak claims</option>
-        <option value="devils_advocate">Devil's advocate</option>
-      </select>
-      <select id="audio-source" class="audio-select" title="Audio source"></select>
-      <button id="start-stop" class="start-btn" type="button">
-        <span class="start-dot"></span>
-        <span id="start-label">Start</span>
-      </button>
-    </div>
+    <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings" title="Settings: goal, chattiness, audio, models" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-pop">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+
+    <button id="topic-btn" class="topic" type="button" aria-expanded="false">
+      <span id="topic-text" class="topic-text"></span>
+    </button>
+
+    <button id="cloud-chip" class="cloud-chip" type="button" hidden>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H7a5 5 0 1 1 1.1-9.9A6 6 0 0 1 19.4 11 4 4 0 0 1 17.5 19z"/></svg>
+      <span id="cloud-text"></span>
+    </button>
+
+    <button id="discord-chip" class="discord-chip" type="button" hidden>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span id="discord-text"></span>
+    </button>
+
+    <button id="meter" class="meter" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ledger-pop" title="Session cost and latency. Tap for the ledger.">
+      <span id="meter-long" class="meter-long">$0.00</span>
+      <span id="meter-short" class="meter-short">$0.00</span>
+    </button>
+
+    <span id="live" class="live" data-state="stopped"><span class="live-dot" aria-hidden="true"></span><span id="live-label">stopped</span></span>
+
+    <button id="compact-btn" class="icon-btn compact-btn" type="button" aria-pressed="false" aria-label="Compact overlay">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="11" width="7" height="7" rx="1"/></svg>
+    </button>
+
+    <button id="start-btn" class="btn btn-primary start-btn" type="button">Start</button>
   </header>
 
-  <main class="conversation">
-    <div class="summary-sticky">
-      <button id="summary-pill" class="summary-pill" type="button" aria-expanded="false">
-        <span id="summary-pill-stat" class="summary-pill-stat">no summary yet</span>
-        <span id="summary-pill-time" class="summary-pill-time"></span>
-      </button>
-      <section id="summary-expanded" class="summary-expanded" hidden>
-        <p id="summary-now" class="summary-now"></p>
-        <ul id="summary-bullets" class="summary-bullets"></ul>
+  <div id="mode-pop" class="popover" role="dialog" aria-label="Conversation mode" hidden></div>
+  <div id="settings-pop" class="popover popover-wide" role="dialog" aria-labelledby="settings-title" hidden></div>
+  <div id="ledger-pop" class="popover popover-wide" role="dialog" aria-label="Cost and latency ledger" hidden></div>
+
+  <main id="scroller" class="scroller" tabindex="-1">
+    <div class="column">
+      <div id="catchup" class="catchup" hidden>
+        <button id="catchup-pill" class="catchup-pill" type="button" aria-expanded="false" aria-controls="catchup-panel">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+          <span>Catch me up</span>
+          <span id="catchup-meta" class="catchup-meta"></span>
+        </button>
+        <section id="catchup-panel" class="catchup-panel" aria-label="Catch-up" hidden>
+          <p id="catchup-topic" class="catchup-topic"></p>
+          <ul id="catchup-bullets" class="catchup-bullets"></ul>
+          <p id="catchup-empty" class="catchup-empty">No catch-up yet. The first topic lands about 15 seconds into the call.</p>
+          <div class="catchup-actions">
+            <button id="catchup-full" class="btn" type="button">Full catch-up</button>
+            <button id="catchup-live" class="btn btn-quiet" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+              Jump to live
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <section id="firstrun" class="firstrun" aria-labelledby="fr-title" hidden>
+        <h2 id="fr-title" class="fr-title">Ready when you are</h2>
+        <p class="fr-lead">Sophist listens to your call on this PC, keeps track of the topic, and offers the odd fact or question you could use. Tap any line to look something up.</p>
+        <label class="check fr-consent" for="fr-consent">
+          <input id="fr-consent" type="checkbox" />
+          <span>I've told the other people in this call that I'm transcribing it.</span>
+        </label>
+        <div class="fr-fields">
+          <label class="set-field" for="fr-loop"><span>What you hear</span></label>
+          <select id="fr-loop"></select>
+          <label class="set-field" for="fr-mic"><span>Your microphone</span></label>
+          <select id="fr-mic"></select>
+        </div>
+        <p id="fr-cloud" class="cloud-line" hidden></p>
+        <button id="fr-start" class="btn btn-primary btn-lg" type="button" disabled>Start listening</button>
+        <p class="fr-foot">Audio stays on this PC. You can change all of this later under the gear.</p>
+      </section>
+
+      <section id="listening" class="listening" aria-live="polite" hidden>
+        <span class="listening-dot" aria-hidden="true"></span>
+        <div>
+          <p class="listening-title">Listening… topic in ~15 s</p>
+          <p class="listening-sub">Lines show up here as people talk. Tap one to look it up, fact-check it, or get help responding.</p>
+        </div>
+      </section>
+
+      <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, help me respond, explain, pin.</p>
+      <div id="spine" class="spine" role="log" aria-label="Conversation" aria-live="off"></div>
+
+      <section id="latest" class="latest" aria-label="Latest plays">
+        <h2 class="latest-title">latest plays</h2>
+        <div id="latest-acts" class="latest-acts"></div>
+        <div id="latest-list" class="latest-list"></div>
+        <p id="latest-empty" class="latest-empty">Plays show up here as the conversation goes.</p>
       </section>
     </div>
-
-    <section id="spine" class="spine" aria-label="Conversation">
-      <div class="empty-state">
-        <h1>Listening.</h1>
-        <p>Pick an audio source and click Start. The conversation will stream here.</p>
-      </div>
-    </section>
   </main>
 
-  <div id="capture-error" class="capture-error" role="alert" hidden>
-    <span class="capture-error-icon">⚠</span>
-    <span id="capture-error-msg"></span>
-    <button id="capture-error-dismiss" title="Dismiss" aria-label="Dismiss">✕</button>
-  </div>
-
-  <!-- Goal editor modal -->
-  <div id="goal-modal" class="modal" hidden>
-    <div class="modal-content">
-      <header class="modal-header">
-        <h2>Goal</h2>
-        <button class="modal-close" id="goal-modal-close" type="button">✕</button>
-      </header>
-      <p class="modal-help">
-        What you're doing in this conversation. The brain uses this to
-        decide what's worth summarizing, looking up, or quietly suggesting.
-      </p>
-      <textarea id="goal-edit" rows="5" placeholder="e.g. 1:1 with my manager — surface my recent work if relevant"></textarea>
-
-      <div class="modal-section">
-        <span class="modal-section-label">Suggestion verbosity</span>
-        <div class="modal-radio-row">
-          <label class="modal-radio"><input type="radio" name="verbosity" value="off" /><span>Off (lookups only)</span></label>
-          <label class="modal-radio"><input type="radio" name="verbosity" value="low" /><span>Low</span></label>
-          <label class="modal-radio"><input type="radio" name="verbosity" value="medium" /><span>Medium</span></label>
-          <label class="modal-radio"><input type="radio" name="verbosity" value="high" /><span>High</span></label>
-        </div>
-      </div>
-
-      <div class="modal-actions">
-        <button id="goal-cancel" class="btn btn-secondary" type="button">Cancel</button>
-        <button id="goal-save" class="btn btn-primary" type="button">Save</button>
-      </div>
+  <footer class="footer">
+    <div class="footer-main">
+      <button id="pins-btn" class="ghost" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"/></svg>
+        <span id="pins-count">0 pinned</span>
+      </button>
+      <button id="devconsole-pill" class="ghost mono" type="button" title="Dev console (Ctrl+`)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"/><path d="M12 19h8"/></svg>
+        console
+      </button>
     </div>
-  </div>
+    <div class="footer-compact">
+      <button id="cf-catchup" class="btn" type="button">Catch me up</button>
+      <button id="cf-respond" class="btn" type="button">Help me respond</button>
+      <button id="cf-transcript" class="btn btn-quiet" type="button" aria-pressed="false">Show transcript</button>
+    </div>
+  </footer>
 
-  <!-- Dev console — hidden by default. Opens via #console=open or Ctrl+`.
-       Phase 1 keeps the v1 markup but doesn't surface the pill; the
-       collab-specific stage metrics rewrite is deferred. -->
-  <button id="devconsole-pill" class="devconsole-pill" title="Open dev console (Ctrl+`)" hidden>⌥ console</button>
+  <div id="toasts" class="toasts"></div>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <script type="module" src="/js/app.js?v=collab1"></script>
+  <dialog id="tray" class="tray" aria-labelledby="tray-title">
+    <div class="pop-head">
+      <h2 id="tray-title" class="pop-title">Pinned</h2>
+      <button id="tray-close" class="icon-btn" type="button" aria-label="Close pinned">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <p id="tray-empty" class="tray-empty">Nothing pinned yet. Pin a play, or tap a line and choose Pin, to keep it here for this call.</p>
+    <ul id="tray-list" class="tray-list"></ul>
+  </dialog>
+
+  <!-- Dev console: opens from the footer "console" button, Ctrl+`, or #console=open. -->
+  <aside id="devconsole" class="devconsole" aria-hidden="true" aria-label="Dev console">
+    <header class="devconsole-header">
+      <nav class="devconsole-tabs" role="tablist">
+        <button class="devconsole-tab active" data-tab="pipeline" role="tab" type="button">Pipeline</button>
+        <button class="devconsole-tab" data-tab="speakers" role="tab" type="button">Speakers</button>
+        <button class="devconsole-tab" data-tab="llm" role="tab" type="button">LLM</button>
+        <button class="devconsole-tab" data-tab="logs" role="tab" type="button">Logs</button>
+        <button class="devconsole-tab" data-tab="config" role="tab" type="button">Config</button>
+      </nav>
+      <div class="devconsole-controls">
+        <a class="devconsole-link" href="stack.html" target="_blank" rel="noopener">Stack</a>
+        <span class="devconsole-hint">Ctrl+` toggles · Esc closes</span>
+        <button class="devconsole-close" id="devconsole-close" type="button" aria-label="Close dev console">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="devconsole-body">
+      <section class="devconsole-pane active" data-pane="pipeline"><p class="devconsole-empty">Loading…</p></section>
+      <section class="devconsole-pane" data-pane="speakers"><p class="devconsole-empty">Loading…</p></section>
+      <section class="devconsole-pane" data-pane="llm"><p class="devconsole-empty">Loading…</p></section>
+      <section class="devconsole-pane" data-pane="logs"><p class="devconsole-empty">Loading…</p></section>
+      <section class="devconsole-pane" data-pane="config"><p class="devconsole-empty">Loading…</p></section>
+    </div>
+  </aside>
+
+  <script type="module" src="js/app.js?v=sidekick1"></script>
 </body>
 </html>

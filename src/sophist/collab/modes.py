@@ -1,0 +1,118 @@
+"""Conversation modes (registers), what each one surfaces, and cooldowns.
+
+The fast lane classifies the register every round; the user can pin one
+(`goal.mode_override`). Mode changes what counts as a useful play and how
+often one may appear — it never changes the UI. See
+docs/sidekick-plan.md §2.2 and §3.4.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Literal, get_args
+
+Mode = Literal[
+    "unknown",
+    "casual",
+    "debate",
+    "interview_candidate",
+    "interview_interviewer",
+    "meeting",
+    "support",
+]
+MODES: tuple[str, ...] = get_args(Mode)
+
+PlayKind = Literal[
+    "fact", "check", "ask", "point", "counter", "steelman", "scaffold", "remind", "explain", "catchup"
+]
+PLAY_KINDS: tuple[str, ...] = get_args(PlayKind)
+
+# Kinds the fast lane may emit (the rest come from the deep lane).
+FAST_PLAY_KINDS: tuple[str, ...] = ("fact", "ask", "point", "counter", "steelman", "scaffold", "remind")
+
+# Plays that only make sense if the user is IN the conversation. Observer
+# gating drops these when no line in the buffer is the user's.
+PARTICIPANT_KINDS: frozenset[str] = frozenset({"ask", "point", "counter", "steelman", "scaffold"})
+
+Chattiness = Literal["quiet", "normal", "chatty"]
+CHATTINESS: tuple[str, ...] = get_args(Chattiness)
+
+MODE_PLAY_KINDS: dict[str, tuple[str, ...]] = {
+    "unknown": (),
+    "casual": ("fact", "remind"),
+    "debate": ("fact", "counter", "steelman", "point", "ask"),
+    "interview_candidate": ("scaffold", "ask", "fact"),
+    "interview_interviewer": ("ask", "remind", "point"),
+    "meeting": ("fact", "remind", "ask", "point"),
+    "support": ("fact", "remind", "ask"),
+}
+
+# One-line emphasis per mode, pasted into the fast-lane prompt.
+MODE_FRAGMENTS: dict[str, str] = {
+    "unknown": "Too early to tell. Only name the topic; triggers [] and play null.",
+    "casual": "Casual chat. Stay very quiet. At most a fact about a name someone dropped, or a reminder of something said earlier.",
+    "debate": "Debate. Useful: evidence for or against a specific claim, a weak spot in another speaker's claim (counter), a stronger version of the user's own point (steelman).",
+    "interview_candidate": "The user is being interviewed. Useful: a 2-3 part outline for answering the question just asked (scaffold, not a script), a question the user could ask them, a fact about the company or product mentioned.",
+    "interview_interviewer": "The user is interviewing someone. Useful: a follow-up question, an inconsistency with an earlier answer (remind), an area not yet covered.",
+    "meeting": "Meeting. Useful: context on a name, ticket or term (fact), a decision or action item said earlier that matters now (remind), a clarifying question.",
+    "support": "Support conversation. Useful: account facts from notes, the next step, a question that unblocks the issue.",
+}
+
+KIND_HELP = (
+    "fact = a relevant fact the user may not know; "
+    "ask = a question the user could ask another speaker; "
+    "point = something the user could mention, grounded in what the user already said; "
+    "counter = a weak spot in another speaker's claim; "
+    "steelman = a stronger version of the user's own point; "
+    "scaffold = a 2-3 part outline for answering the question just asked; "
+    "remind = something said earlier that matters now"
+)
+
+# Minimum seconds between fast-lane plays per mode (plan §3.4). None = no plays.
+MODE_COOLDOWN_SECONDS: dict[str, float | None] = {
+    "unknown": None,
+    "casual": 240.0,
+    "debate": 30.0,
+    "interview_candidate": 60.0,
+    "interview_interviewer": 60.0,
+    "meeting": 60.0,
+    "support": 60.0,
+}
+
+CHATTINESS_FACTOR: dict[str, float] = {"quiet": 2.0, "normal": 1.0, "chatty": 0.5}
+
+
+def cooldown_seconds(mode: str, chattiness: str) -> float | None:
+    base = MODE_COOLDOWN_SECONDS.get(mode)
+    if base is None:
+        return None
+    return base * CHATTINESS_FACTOR.get(chattiness, 1.0)
+
+
+def allowed_play_kinds(mode: str, *, observer: bool) -> tuple[str, ...]:
+    kinds = MODE_PLAY_KINDS.get(mode, ())
+    if observer:
+        kinds = tuple(k for k in kinds if k not in PARTICIPANT_KINDS)
+    return kinds
+
+
+class PlayCooldown:
+    """Per-mode, chattiness-scaled gap between auto plays. Tap work never
+    goes through this."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._last: float | None = None
+
+    def allow(self, mode: str, chattiness: str) -> bool:
+        gap = cooldown_seconds(mode, chattiness)
+        if gap is None:
+            return False
+        return self._last is None or self._clock() - self._last >= gap
+
+    def record(self) -> None:
+        self._last = self._clock()
+
+    def reset(self) -> None:
+        self._last = None

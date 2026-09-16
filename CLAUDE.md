@@ -34,31 +34,29 @@ instead.
 This codebase is about: **rolling conversation summary, retrieval
 (web/notes/wiki) on triggered references, and quiet suggestions.**
 
-## Current state: v1 has been torn down, v2 is not yet built
+## Current state: collab phases 1–4 shipped; next is the "sidekick" plan
 
-This repo was forked from the original sophist at commit `b0d96dd`.
-On the first commit of this repo's history, all v1-specific brain
-code was deleted:
-- `src/sophist/analysis/regex_matcher.py` (gone)
-- `src/sophist/analysis/llm_analyzer.py` (gone — v1 fallacy/counter prompts)
-- `src/sophist/analysis/pipeline.py` (gone)
-- `src/sophist/analysis/types.py` (gone)
-- `src/sophist/persona/` (gone)
-- `src/sophist/patterns/` (gone)
-- v1 tests for the above (gone)
+This repo was forked from the original sophist at commit `b0d96dd`
+and the v1 brain (regex matcher, llm_analyzer, persona, patterns) was
+deleted. Since then the collab brain and a first UI were built
+(commits `3b1944e` → `d481b4b`): rolling summary, LLM-evaluated
+lookups (notes / web / wikipedia), soft suggestions, argue mode,
+observer gating, and a single-column web UI with inline cards.
 
-What survived:
-- All capture/transcription/diarization/integrations code
-- Event bus, context, server shell, config, CLI
-- `src/sophist/analysis/synthesizer.py` — the rolling-summary loop,
-  which is the closest seed of v2's `collab/summarizer.py`
-- `src/sophist/analysis/turn_aggregator.py` — generic utterance batching
+**The current roadmap is `docs/sidekick-plan.md`.** Read it before
+touching `src/sophist/collab/` or `web/static/`. It defines the
+two-lane brain (fast/deep), pluggable metered LLM providers (Ollama
+default, cloud opt-in), the conversation-first UI, the speech-stack
+upgrade (Parakeet TDT v3, pyannote community-1, Nemotron streaming,
+Streaming Sortformer spike), and the work packages to hand off.
 
-The repo is in a "torn down, ready to rebuild" state. Things that
-imported the deleted modules (notably `analysis/__init__.py` —
-already truncated; `orchestrator.py`, `config.py`, `cli.py`,
-`routes_api.py`, `routes_ws.py`, the web UI) may have dangling
-references that need cleanup as the new collab code lands.
+Things worth knowing that the code does not say:
+- `analysis/synthesizer.py` and `analysis/turn_aggregator.py` are the
+  v1 seeds the summarizer was lifted from; the synthesizer is unused.
+- There are no tests for `collab/` yet. Inherited tests cover capture,
+  diarization post-processing, the speaker registry, turn aggregation,
+  the Discord bot, and WS routes.
+- `web/static/stack.html` still describes the v1 fallacy layer.
 
 ## CRITICAL: this is a Windows-only project
 
@@ -181,6 +179,10 @@ src/sophist/
 
 ## Implementation priority
 
+> Steps 1–11 below shipped as collab phases 1–4. They are kept as
+> history. The live roadmap is `docs/sidekick-plan.md` (§7 work
+> packages); the event list and non-goals below are updated there.
+
 In order:
 
 1. **Stub `src/sophist/collab/` package.** Empty modules with the
@@ -237,11 +239,12 @@ Inherited from v1, still used:
 - `discord_bot.state`, `discord_bot.audio_activity`, `discord_bot.post`
 - `error` — `{source, message}`
 
-New for collab:
-- `collab.summary` — `{now, recent_bullets, ts}`
-- `collab.lookup` — `{trigger_text, source, title, body, url, ts}`
-- `collab.suggestion` — `{kind, text, anchor_utterance_id, ts}`
-- `collab.goal_changed` — `{goal_text, sources, verbosity}`
+Sidekick v3 (payloads in `docs/sidekick-contract.md`, the source of truth):
+- `collab.topic`, `collab.play`, `collab.goal_changed` (`{text, mode_override, chattiness}`)
+- `brain.call`, `brain.act_state`, `brain.settings_changed`
+- `transcript.utterance` also carries `is_user` and `source: loopback|mic|bot`
+
+Retired with v3: `collab.summary`, `collab.lookup`, `collab.suggestion`.
 
 Gone (do NOT add):
 - `analysis.result`

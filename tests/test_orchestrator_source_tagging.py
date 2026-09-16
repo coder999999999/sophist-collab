@@ -67,6 +67,7 @@ async def test_mic_chunk_emits_user_label_and_mic_source():
     assert payload["speaker_label"] == USER_LABEL
     assert payload["source"] == "mic"
     assert payload["display_name"] == "You"
+    assert payload["is_user"] is True
 
 
 @pytest.mark.asyncio
@@ -96,11 +97,10 @@ async def test_mic_chunk_routes_through_turn_aggregator():
 
 @pytest.mark.asyncio
 async def test_mic_chunk_skips_when_transcription_is_trivial():
-    """The 10-char floor guards against single-word noise (\"Oh.\", \"Yeah.\")
-    being emitted as mic utterances. Same floor as the loopback paths."""
+    """The mic keeps short replies ("Yeah.") but drops a lone character or
+    punctuation, which is what silence/noise transcribes to."""
     ctx = _make_ctx()
-    # Trivial transcription — under the 10-char floor.
-    ctx.transcriber.transcribe = AsyncMock(return_value=[SimpleNamespace(text="Yeah.")])
+    ctx.transcriber.transcribe = AsyncMock(return_value=[SimpleNamespace(text="A.")])
     orch = CaptureOrchestrator(ctx)  # type: ignore[arg-type]
 
     await orch._process_mic_chunk(_silence_chunk_bytes())
@@ -109,3 +109,15 @@ async def test_mic_chunk_skips_when_transcription_is_trivial():
     transcript_calls = [c for c in ctx.bus.publish.await_args_list
                         if c.args[0] == Topics.TRANSCRIPT_UTTERANCE]
     assert len(transcript_calls) == 0
+
+
+async def test_mic_chunk_keeps_short_replies():
+    ctx = _make_ctx()
+    ctx.transcriber.transcribe = AsyncMock(return_value=[SimpleNamespace(text="Yeah.")])
+    orch = CaptureOrchestrator(ctx)  # type: ignore[arg-type]
+
+    await orch._process_mic_chunk(_silence_chunk_bytes())
+
+    transcript_calls = [c for c in ctx.bus.publish.await_args_list
+                        if c.args[0] == Topics.TRANSCRIPT_UTTERANCE]
+    assert len(transcript_calls) == 1

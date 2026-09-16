@@ -11,8 +11,10 @@ import structlog
 from .analysis.types import Utterance
 from .capture.vad import VadChunk, VadSegmenter
 from .diarization.base import SpeakerSegment
+from .diarization.factory import uses_stable_labels
 from .diarization.speaker_registry import USER_LABEL
 from .event_bus import Topics
+from .transcription.partials import PartialGate, PartialStreamer
 
 if TYPE_CHECKING:
     from .capture.windows import WasapiCapture
@@ -25,6 +27,10 @@ logger = structlog.get_logger(__name__)
 # not per stream.
 _MAX_CONCURRENT_CHUNKS = 2
 
+# Streaming Sortformer's hard cap. When the 4th label shows up, any further
+# voice gets folded into one of the four; warn once per session.
+_SORTFORMER_MAX_SPEAKERS = 4
+
 Source = Literal["loopback", "mic"]
 
 
@@ -34,6 +40,9 @@ class CaptureOrchestrator:
     Supports two parallel streams: a loopback stream (system audio, possibly
     several speakers, full diarize path) and an optional mic stream (the
     local user, known single speaker, skips diarization).
+
+    Optional low-priority side path per stream: streaming partials
+    (`transcription.partials`), see transcription/partials.py.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -41,6 +50,14 @@ class CaptureOrchestrator:
         self._tasks: list[asyncio.Task[None]] = []
         self._pending: set[asyncio.Task[None]] = set()
         self._sem: asyncio.Semaphore | None = None
+        # Final chunks spawned but not finished (queued on the semaphore or
+        # on the GPU). Partials skip their tick while this is non-zero.
+        self._inflight_chunks = 0
+        self._partials: dict[Source, PartialStreamer] = {}
+        self._partial_tasks: list[asyncio.Task[None]] = []
+        self._sortformer_labels: set[str] = set()
+        self._sortformer_cap_warned = False
+        self._last_stable_label: str | None = None
 
     async def start(
         self,
@@ -66,8 +83,14 @@ class CaptureOrchestrator:
                 USER_LABEL, ctx.config.capture.mic_display_name
             )
 
-        # Start the collab brain (v2). Subscribes to TRANSCRIPT_UTTERANCE
-        # and emits COLLAB_SUMMARY on its interval.
+        # Start the sidekick brain (fast-lane loop). It reads
+        # TRANSCRIPT_UTTERANCE from the bus.
+        # Discord RPC gives exact speaker names. If it isn't connected yet
+        # (Discord started late, or the Authorize dialog was dismissed), try
+        # again now in the background; capture doesn't wait for it.
+        if ctx.discord_rpc is not None and not ctx.discord_rpc.connected:
+            asyncio.create_task(ctx.discord_rpc.start())
+
         if ctx.collab_pipeline is not None:
             await ctx.collab_pipeline.start()
         # Start the v1 synthesizer if any consumer still wires one up. With
@@ -76,15 +99,28 @@ class CaptureOrchestrator:
         if ctx.synthesizer is not None:
             await ctx.synthesizer.start()
 
+        # Stable-label diarizers (Sortformer) keep their own per-session
+        # stream state: labels restart at Speaker_A with a fresh stream.
+        self._sortformer_labels = set()
+        self._sortformer_cap_warned = False
+        self._last_stable_label = None
+        reset = getattr(ctx.diarizer, "reset", None)
+        if uses_stable_labels(ctx.config.diarization) and callable(reset):
+            await asyncio.get_running_loop().run_in_executor(None, reset)
+
         self._sem = asyncio.Semaphore(_MAX_CONCURRENT_CHUNKS)
         self._tasks = []
+        self._partials = {}
+        self._inflight_chunks = 0
         loopback_name = ""
         mic_name = ""
+        gate = PartialGate(self._other_gpu_work)
 
         # Loopback stream (the existing path, unchanged behavior).
         if ctx.capture_loopback is None or ctx.vad_loopback is None:
             raise RuntimeError("Loopback capture not initialized.")
         await ctx.capture_loopback.start(loopback_device_index)
+        self._start_partials("loopback", ctx.vad_loopback, gate)
         self._tasks.append(asyncio.create_task(
             self._stream_loop(ctx.capture_loopback, ctx.vad_loopback, "loopback")
         ))
@@ -95,6 +131,7 @@ class CaptureOrchestrator:
         if mic_device_index is not None and ctx.capture_mic is not None and ctx.vad_mic is not None:
             try:
                 await ctx.capture_mic.start(mic_device_index)
+                self._start_partials("mic", ctx.vad_mic, gate)
                 self._tasks.append(asyncio.create_task(
                     self._stream_loop(ctx.capture_mic, ctx.vad_mic, "mic")
                 ))
@@ -129,6 +166,14 @@ class CaptureOrchestrator:
             await ctx.capture_loopback.stop()
         if ctx.capture_mic is not None:
             await ctx.capture_mic.stop()
+        for t in self._partial_tasks:
+            t.cancel()
+        if self._partial_tasks:
+            await asyncio.gather(*self._partial_tasks, return_exceptions=True)
+            self._partial_tasks = []
+        for streamer in self._partials.values():
+            await streamer.clear()
+        self._partials = {}
         for t in self._tasks:
             if not t.done():
                 t.cancel()
@@ -160,13 +205,7 @@ class CaptureOrchestrator:
 
         try:
             async for chunk in vad.segment(capture.frames()):
-                # Spawn processing as a background task so the VAD loop
-                # keeps consuming frames while GPU work runs.
-                task = asyncio.create_task(
-                    self._guarded_process(chunk, source, self._sem)
-                )
-                self._pending.add(task)
-                task.add_done_callback(self._pending.discard)
+                self._spawn_chunk(chunk, source)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -176,6 +215,30 @@ class CaptureOrchestrator:
                 {"source": "orchestrator", "message": f"{source} pipeline crashed."},
             )
 
+    def _spawn_chunk(self, chunk: VadChunk, source: Source) -> asyncio.Task[None]:
+        """Spawn final processing for a VAD chunk as a background task so the
+        VAD loop keeps consuming frames while GPU work runs. Synchronous up
+        to the spawn, so partial bookkeeping sees the chunk before any other
+        task can run."""
+        assert self._sem is not None
+        streamer = self._partials.get(source)
+        if streamer is not None:
+            streamer.chunk_closed(chunk.generation)
+        self._inflight_chunks += 1
+        task = asyncio.create_task(self._guarded_process(chunk, source, self._sem))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+        return task
+
+    def _discord_single_speaker(self, pcm: bytes) -> bool:
+        rpc = self._ctx.discord_rpc
+        if rpc is None or not rpc.is_active():
+            return False
+        import time
+
+        duration_s = len(pcm) / 4 / 16000.0  # float32 mono @ 16 kHz
+        return len(rpc.speakers_during(time.monotonic(), duration_s)) == 1
+
     async def _guarded_process(
         self,
         chunk: VadChunk,
@@ -183,16 +246,113 @@ class CaptureOrchestrator:
         sem: asyncio.Semaphore,
     ) -> None:
         """Process a chunk with concurrency limit and error isolation."""
-        async with sem:
+        try:
+            async with sem:
+                try:
+                    if source == "mic":
+                        await self._process_mic_chunk(chunk.pcm)
+                    elif chunk.bypass_diarize or self._discord_single_speaker(chunk.pcm):
+                        # One known Discord speaker covers the whole chunk:
+                        # skip the GPU diarizer + embedder, attribute directly.
+                        await self._process_bypass(chunk.pcm)
+                    else:
+                        await self._process_chunk(chunk.pcm)
+                except Exception:
+                    logger.exception("orchestrator.chunk_error", source=source)
+        finally:
+            self._inflight_chunks -= 1
+            # The final utterances (if any) are out: retire the live line.
+            streamer = self._partials.get(source)
+            if streamer is not None:
+                try:
+                    await streamer.chunk_done(chunk.generation)
+                except Exception:
+                    logger.exception("orchestrator.partial_clear_error", source=source)
+
+    # ── Streaming partials ────────────────────────────────────────────────
+
+    def _start_partials(self, source: Source, vad: VadSegmenter, gate: PartialGate) -> None:
+        ctx = self._ctx
+        tcfg = ctx.config.transcription
+        if not tcfg.partials or ctx.transcriber is None:
+            return
+        streamer = PartialStreamer(
+            bus=ctx.bus,
+            transcriber=ctx.transcriber,
+            vad=vad,
+            stream=source,
+            is_user=source == "mic",
+            gate=gate,
+            interval_seconds=tcfg.partial_interval_ms / 1000.0,
+        )
+        self._partials[source] = streamer
+        self._partial_tasks.append(asyncio.create_task(streamer.run()))
+        logger.info("partials.started", stream=source, interval_ms=tcfg.partial_interval_ms)
+
+    def _other_gpu_work(self) -> bool:
+        """True while anything else wants the GPU: final chunks on any stream,
+        or a brain round on a local (Ollama) model. Partials yield to all of it."""
+        if self._inflight_chunks > 0:
+            return True
+        pipe = self._ctx.collab_pipeline
+        if pipe is None:
+            return False
+        settings = getattr(pipe, "settings", None)
+        for lane in ("fast", "deep"):
+            worker = getattr(pipe, lane, None)
+            if worker is None or not getattr(worker, "busy", False):
+                continue
             try:
-                if source == "mic":
-                    await self._process_mic_chunk(chunk.pcm)
-                elif chunk.bypass_diarize:
-                    await self._process_bypass(chunk.pcm)
-                else:
-                    await self._process_chunk(chunk.pcm)
-            except Exception:
-                logger.exception("orchestrator.chunk_error", source=source)
+                provider = settings.selections[lane].provider if settings is not None else "ollama"
+            except (AttributeError, KeyError):
+                provider = "ollama"
+            if provider == "ollama":
+                return True
+        return False
+
+    # ── Speaker labels from stable-label diarizers (Sortformer) ───────────
+
+    async def _stable_label(self, raw_label: str) -> str:
+        """Map a Sortformer arrival-order label to the published label (via
+        the registry so rename/merge keep working) and warn once when the
+        diarizer reaches its 4-speaker cap."""
+        ctx = self._ctx
+        assert ctx.speaker_registry is not None
+        if raw_label not in self._sortformer_labels:
+            self._sortformer_labels.add(raw_label)
+            if len(self._sortformer_labels) >= _SORTFORMER_MAX_SPEAKERS and not self._sortformer_cap_warned:
+                self._sortformer_cap_warned = True
+                message = (
+                    f"Streaming Sortformer is now tracking {_SORTFORMER_MAX_SPEAKERS} speakers, its "
+                    "maximum. If a fifth person talks, their words will be attributed to one of "
+                    "these four. For calls with more than 4 speakers set "
+                    "diarization.backend: pyannote in config/config.yaml and restart."
+                )
+                logger.warning("sortformer.speaker_cap_reached", labels=sorted(self._sortformer_labels))
+                await ctx.bus.publish(Topics.ERROR, {"source": "diarization", "message": message})
+        label = ctx.speaker_registry.observe_external(raw_label)
+        self._last_stable_label = label
+        return label
+
+    async def _bypass_stable_label(self, chunk_bytes: bytes) -> str | None:
+        """Label a short (bypass) chunk with the stable-label diarizer: the
+        speaker with the most frames wins; no frames means the most recent
+        speaker. None only if nobody has been labelled yet."""
+        ctx = self._ctx
+        assert ctx.diarizer is not None
+        try:
+            diar = await ctx.diarizer.diarize(chunk_bytes)
+        except Exception:
+            logger.exception("orchestrator.bypass_diarize_error")
+            return self._last_stable_label
+        totals: dict[str, float] = {}
+        for seg in diar.segments:
+            totals[seg.speaker_label] = totals.get(seg.speaker_label, 0.0) + (
+                seg.end_seconds - seg.start_seconds
+            )
+        if not totals:
+            return self._last_stable_label
+        return await self._stable_label(max(totals, key=lambda k: totals[k]))
 
     async def _guarded_analyze(self, utterance: Utterance) -> None:
         """Run analysis on one utterance with error isolation.
@@ -217,8 +377,12 @@ class CaptureOrchestrator:
         ctx = self._ctx
         assert ctx.diarizer is not None
         assert ctx.transcriber is not None
-        assert ctx.embedder is not None
         assert ctx.speaker_registry is not None
+        # Sortformer labels are already session-stable: no embeddings, no
+        # cosine registry for loopback.
+        stable_labels = uses_stable_labels(ctx.config.diarization)
+        if not stable_labels:
+            assert ctx.embedder is not None
 
         # Metrics: track diarize timing for the Pipeline tab (§5f).
         import time
@@ -280,7 +444,10 @@ class CaptureOrchestrator:
             # a label (Discord off / auto + no current speaker / on + a moment
             # without an active SPEAKING_START). Only NOW do we pay the GPU
             # cost of computing an embedding and consulting the registry.
+            if stable_label is None and stable_labels:
+                stable_label = await self._stable_label(seg.speaker_label)
             if stable_label is None:
+                assert ctx.embedder is not None
                 try:
                     embedding = await ctx.embedder.embed(seg_audio, sample_rate)
                 except Exception:
@@ -328,6 +495,7 @@ class CaptureOrchestrator:
                     "text": utterance.text,
                     "timestamp": utterance.timestamp.isoformat(),
                     "source": utterance.source,
+                    "is_user": utterance.speaker_label == USER_LABEL,
                 },
             )
 
@@ -360,16 +528,17 @@ class CaptureOrchestrator:
         """
         ctx = self._ctx
         assert ctx.transcriber is not None
-        assert ctx.embedder is not None
         assert ctx.speaker_registry is not None
+        stable_labels = uses_stable_labels(ctx.config.diarization)
 
         import time
         sample_rate = 16000
         audio = np.frombuffer(chunk_bytes, dtype=np.float32).copy()
         duration_s = len(audio) / float(sample_rate)
 
-        # Resolve speaker — Discord first, embedding registry only as
-        # fallback. Same short-circuit as _process_chunk.
+        # Resolve speaker — Discord first, then the stable-label diarizer
+        # (Sortformer handles short backchannels well, so bypass chunks go
+        # through it too), embedding registry only as fallback.
         stable_label: str | None = None
         display_override: str | None = None
 
@@ -385,7 +554,15 @@ class CaptureOrchestrator:
                 stable_label = "Discord_unknown"
                 display_override = "(Discord — unknown speaker)"
 
+        if stable_label is None and stable_labels:
+            # Nobody labelled yet and Sortformer heard no frames: the stream's
+            # first arrival label is the only honest guess.
+            stable_label = await self._bypass_stable_label(chunk_bytes) or await self._stable_label(
+                "Speaker_A"
+            )
+
         if stable_label is None:
+            assert ctx.embedder is not None
             # Embedding fallback. Pass noisy=True so the registry uses the
             # strict-threshold + recency path regardless of nominal duration
             # — bypass chunks are audio we didn't trust enough for full
@@ -437,6 +614,7 @@ class CaptureOrchestrator:
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
+                "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
 
@@ -488,7 +666,10 @@ class CaptureOrchestrator:
 
         text = " ".join(s.text.strip() for s in transcript_segments).strip()
         logger.info("mic.transcribed", text_chars=len(text))
-        if len(text) < 10:
+        # The user's own mic is a single known speaker with no diarization to
+        # confuse, so keep short replies ("Yes, sure.", "Okay.") that the
+        # loopback path drops as noise. Only a lone character is discarded.
+        if len(text.strip(" .,!?-")) < 2:
             return
 
         display = ctx.speaker_registry.get_display_name(USER_LABEL)
@@ -509,6 +690,7 @@ class CaptureOrchestrator:
                 "text": utterance.text,
                 "timestamp": utterance.timestamp.isoformat(),
                 "source": utterance.source,
+                "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
         logger.info("mic.utterance_published", id=str(utterance.id))

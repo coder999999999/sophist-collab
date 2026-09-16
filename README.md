@@ -19,14 +19,18 @@ Runs entirely on your machine. No API keys, no cloud LLM.
 
 ## Status
 
-**Pre-alpha — not yet runnable as a collab app.** This repo was forked
-from the original Sophist (a debate fallacy detector) and stripped of
-its v1 brain. The capture/STT/diarization/Discord bot plumbing
-inherited from v1 is intact; the new collab brain (summarizer,
-retrieval, suggestions, UI) has not been built yet.
+**Alpha — runs end to end on a Windows + RTX box.** Capture → STT →
+diarization → rolling summary → inline lookup cards → soft
+suggestions all work against a live Discord call (`uv run sophist
+start`, browser on `localhost:8765`).
 
-See [PRODUCT.md](PRODUCT.md) for the product vision and
-[CLAUDE.md](CLAUDE.md) for the build-order plan.
+The next version, the "sidekick", is specified in
+[docs/sidekick-plan.md](docs/sidekick-plan.md): a faster two-lane
+brain, opt-in cloud models with cost and latency metering, a
+conversation-first UI with tap-to-work, and NVIDIA Parakeet /
+Nemotron / Sortformer in the speech stack. See
+[PRODUCT.md](PRODUCT.md) for the product vision and
+[CLAUDE.md](CLAUDE.md) for agent rules.
 
 ## Relationship to the original Sophist
 
@@ -56,3 +60,25 @@ uv run sophist collab start
 ```
 
 For now, see CLAUDE.md for the build order.
+
+## Benchmarking model setups (`sophist bench`)
+
+`sophist bench` replays a conversation through one or more fast-lane /
+deep-lane model combos and prints speed, dollars and judged quality
+side by side, with a one-line recommendation. It replays your newest
+recorded session (`sessions/`) or a bundled 5-minute meeting fixture,
+and never needs a microphone.
+
+```powershell
+# What would a cloud fast lane cost? No model is called.
+uv run sophist bench --dry-run --fast openrouter:google/gemini-3.5-flash-lite
+
+# Run it (sends transcript text to OpenRouter; needs OPENROUTER_API_KEY)
+uv run sophist bench --fast openrouter:google/gemini-3.5-flash-lite --taps 3 --yes-send-transcript
+
+# Local only: every installed Ollama model as the fast lane
+uv run sophist bench --taps 3
+```
+
+Reports land in `bench/<timestamp>/report.md` and `results.json`. See
+[docs/bench.md](docs/bench.md) for how to read the table.
