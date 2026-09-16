@@ -26,10 +26,18 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "websockets>=13.0",
     # ML stack — CUDA build of torch is selected via the index URL below
-    "torch>=2.2.0",
-    "torchaudio>=2.2.0",
+    # pyannote.audio 4.x needs torch>=2.8. Pinned to the 2.8 line so torch,
+    # torchaudio and torchcodec stay a matched set (torchcodec 0.7 <-> torch 2.8).
+    "torch>=2.8.0,<2.9.0",
+    "torchaudio>=2.8.0,<2.9.0",
     "faster-whisper>=1.0.0",
-    "pyannote.audio>=3.3.0,<4.0.0",
+    # 4.x for pyannote/speaker-diarization-community-1 (3.1 still loads).
+    "pyannote.audio>=4.0.0,<5.0.0",
+    # pyannote 4 hard-depends on torchcodec for *file* decoding. Sophist never
+    # decodes files through pyannote (it always passes in-memory waveforms),
+    # so torchcodec's FFmpeg-DLL requirement on Windows never bites. Pinned
+    # to the release that matches torch 2.8.
+    "torchcodec>=0.7.0,<0.8.0",
     # WASAPI loopback capture
     "PyAudioWPatch>=0.2.12.7",
     # Server-side Discord bot integration (opt-in via discord_bot.enabled).
@@ -56,14 +64,16 @@ dev = [
 [project.scripts]
 sophist = "sophist.cli:main"
 
-# Use the CUDA wheels for torch. Adjust cu124 to match your CUDA toolkit.
+# Use the CUDA wheels for torch. cu128 because torch 2.8 (required by
+# pyannote.audio 4.x) is not published for cu124. The wheels bundle their own
+# CUDA runtime, so only a recent NVIDIA driver is needed, not a toolkit.
 [tool.uv.sources]
-torch = { index = "pytorch-cu124" }
-torchaudio = { index = "pytorch-cu124" }
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
 
 [[tool.uv.index]]
-name = "pytorch-cu124"
-url = "https://download.pytorch.org/whl/cu124"
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
 explicit = true
 
 [build-system]

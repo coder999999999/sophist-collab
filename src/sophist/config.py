@@ -66,11 +66,17 @@ class TranscriptionConfig(BaseModel):
 
 class DiarizationConfig(BaseModel):
     # Required. Get a free token at https://huggingface.co/settings/tokens
-    # and accept the model terms at
-    # https://huggingface.co/pyannote/speaker-diarization-3.1
-    # AND https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM
-    # (Sophist loads both — the latter for per-segment embeddings.)
+    # and accept the model terms for the selected pipeline (gated repos):
+    #   community-1: https://huggingface.co/pyannote/speaker-diarization-community-1
+    #   3.1:         https://huggingface.co/pyannote/speaker-diarization-3.1
+    #                https://huggingface.co/pyannote/segmentation-3.0
+    # Per-segment embeddings reuse the pipeline's embedding model; the
+    # standalone fallback (pyannote/wespeaker-voxceleb-resnet34-LM) is public.
     hf_token: str = ""
+    # pyannote pipeline (pyannote.audio 4.x). community-1 has lower published
+    # DER than 3.1 and an overlap-free "exclusive" output that lines up with
+    # STT timestamps. "pyannote/speaker-diarization-3.1" is still supported.
+    pipeline: str = "pyannote/speaker-diarization-community-1"
     # Estimated max distinct speakers. Helps stability. null = let pyannote decide.
     max_speakers: int | None = 6
     # Cosine-similarity threshold for matching a segment to an existing
