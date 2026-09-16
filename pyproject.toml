@@ -42,6 +42,15 @@ dependencies = [
     # for the web lookup source.
     "sentence-transformers>=3.0.0",
     "beautifulsoup4>=4.12.0",
+    # STT backend: NVIDIA Parakeet TDT 0.6B v3 exported to ONNX, run by
+    # onnx-asr on onnxruntime-gpu (CUDA EP). No NeMo toolkit.
+    # onnxruntime-gpu is pinned to 1.24.x on purpose: 1.24.4 is the LAST
+    # PyPI build linked against CUDA 12 / cuDNN 9, which is exactly the
+    # DLL set torch's cu124 wheel already ships in torch/lib. 1.27+ link
+    # CUDA 13 and would need a second, conflicting CUDA runtime.
+    # onnx-asr itself blacklists 1.24.1, 1.25.* and 1.26.0.
+    "onnx-asr[hub]>=0.12.0",
+    "onnxruntime-gpu>=1.24.4,<1.25",
 ]
 
 [project.optional-dependencies]
@@ -60,6 +69,15 @@ sophist = "sophist.cli:main"
 [tool.uv.sources]
 torch = { index = "pytorch-cu124" }
 torchaudio = { index = "pytorch-cu124" }
+
+[tool.uv]
+# faster-whisper depends on the CPU `onnxruntime` wheel (for its Silero VAD).
+# `onnxruntime` and `onnxruntime-gpu` install into the SAME `onnxruntime/`
+# import package, so having both makes whichever installs last win at random
+# and usually leaves the CUDA EP missing. Drop the CPU wheel with a
+# never-true marker; onnxruntime-gpu also ships the CPU EP that faster-
+# whisper's VAD uses, so faster-whisper keeps working unchanged.
+override-dependencies = ["onnxruntime; python_version < '3'"]
 
 [[tool.uv.index]]
 name = "pytorch-cu124"

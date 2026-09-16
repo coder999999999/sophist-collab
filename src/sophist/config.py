@@ -43,11 +43,34 @@ class CaptureConfig(BaseModel):
 
 
 class TranscriptionConfig(BaseModel):
-    # faster-whisper model. Default `large-v3` is the right choice on a 4090.
+    # Which speech-to-text engine turns VAD chunks into text. Both run on
+    # CUDA only; neither has a CPU fallback.
+    #   parakeet       - NVIDIA Parakeet TDT 0.6B via onnx-asr + onnxruntime-gpu
+    #                    (no NeMo toolkit). ~5x faster per chunk than whisper
+    #                    large-v3 at the same WER on our eval set;
+    #                    punctuation + token timestamps built in.
+    #   faster_whisper - OpenAI Whisper via CTranslate2. The long-standing
+    #                    backend; kept as the fallback.
+    # See docs/stt-eval.md for the numbers behind the default.
+    backend: Literal["parakeet", "faster_whisper"] = "parakeet"
+    # faster-whisper model (only used when backend == "faster_whisper").
+    # Default `large-v3` is the right choice on a 4090.
     # Other valid values: tiny, base, small, medium, distil-large-v3.
     model: str = "large-v3"
+    # Parakeet model (only used when backend == "parakeet"). Any onnx-asr
+    # model name or Hugging Face repo id works; these two are the tested ones:
+    #   nemo-parakeet-tdt-0.6b-v2 - English-only (default; Sophist is English-only
+    #                               and v2 had the lower English WER in our eval)
+    #   nemo-parakeet-tdt-0.6b-v3 - multilingual (25 European languages)
+    parakeet_model: str = "nemo-parakeet-tdt-0.6b-v2"
+    # Parakeet ONNX weights. fp32 runs fully on the GPU. int8 is 1/4 the
+    # download but its quantized MatMul ops have no CUDA kernels, so ONNX
+    # Runtime runs them on the CPU: ~20x slower per chunk. Keep fp32.
+    parakeet_quantization: Literal["fp32", "int8"] = "fp32"
+    # Whisper: forces language="en". Parakeet has no language switch (v2 is
+    # English-only by construction; v3 auto-detects among 25 languages).
     english_only: bool = True
-    # float16 for CUDA. We don't ship a CPU fallback.
+    # float16 for CUDA. We don't ship a CPU fallback. (faster-whisper only.)
     compute_type: Literal["float16", "int8_float16", "float32"] = "float16"
     vad_silence_seconds: float = Field(default=0.8, ge=0.2, le=5.0)
     # Minimum chunk duration before *full diarization*. pyannote 3.1 needs

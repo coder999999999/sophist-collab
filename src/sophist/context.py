@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .server.llm_log import LLMCallLog
     from .server.log_buffer import LogRingBuffer
     from .server.metrics import MetricsCollector
-    from .transcription.faster_whisper import FasterWhisperTranscriber
+    from .transcription.base import Transcriber
 
 
 CaptureSource = Literal["wasapi", "bot"]
@@ -35,7 +35,7 @@ class Context:
     bus: EventBus
     capture_loopback: WasapiCapture | None = field(default=None, repr=False)
     capture_mic: WasapiCapture | None = field(default=None, repr=False)
-    transcriber: FasterWhisperTranscriber | None = field(default=None, repr=False)
+    transcriber: Transcriber | None = field(default=None, repr=False)
     diarizer: PyannoteDiarizer | None = field(default=None, repr=False)
     embedder: SpeakerEmbedder | None = field(default=None, repr=False)
     speaker_registry: SpeakerRegistry | None = field(default=None, repr=False)
