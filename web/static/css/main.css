@@ -710,3 +710,11 @@ body.compact .demo-strip { padding: 0 12px; }
 .preset-label { font-size: 13px; font-weight: 600; }
 .preset-note { font-size: 11px; color: var(--dim); }
 @media (max-width: 480px) { .presets { grid-template-columns: minmax(0, 1fr); } }
+
+/* Live partial transcript lines (transcript.partial) */
+.live-lines { display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
+.live-line { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 4px 0; font-size: 14px; line-height: 1.5; font-style: italic; color: var(--dim); user-select: none; }
+.live-line.live-user { padding-left: 8px; border-radius: 8px; background: var(--user-bg, transparent); }
+.live-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: live-pulse 1.2s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }

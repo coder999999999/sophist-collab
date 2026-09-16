@@ -275,6 +275,24 @@
  ],
  "timeline": [
   {
+   "t": 1.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok let's start,",
+    "is_user": false
+   }
+  },
+  {
+   "t": 1.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok let's start, the main thing",
+    "is_user": false
+   }
+  },
+  {
    "t": 2,
    "topic": "transcript.utterance",
    "data": {
@@ -284,6 +302,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "ok let's start, the main thing today is Atlas."
+   }
+  },
+  {
+   "t": 5.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we finished the dry run",
+    "is_user": false
+   }
+  },
+  {
+   "t": 5.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we finished the dry run on staging yesterday and the schema",
+    "is_user": false
    }
   },
   {
@@ -326,6 +362,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "eleven minutes with writes paused?"
+   }
+  },
+  {
+   "t": 13.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "no, writes stay on,",
+    "is_user": false
+   }
+  },
+  {
+   "t": 13.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "no, writes stay on, we dual-write through the shadow",
+    "is_user": false
    }
   },
   {
@@ -375,6 +429,24 @@
    }
   },
   {
+   "t": 18.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "and we",
+    "is_user": false
+   }
+  },
+  {
+   "t": 18.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "and we tested rollback on",
+    "is_user": false
+   }
+  },
+  {
    "t": 19,
    "topic": "transcript.utterance",
    "data": {
@@ -384,6 +456,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "and we tested rollback on staging, it works."
+   }
+  },
+  {
+   "t": 23.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "how big was",
+    "is_user": true
+   }
+  },
+  {
+   "t": 23.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "how big was the backfill on staging",
+    "is_user": true
    }
   },
   {
@@ -431,6 +521,24 @@
     ],
     "anchor_utterance_id": "u6",
     "latency_ms": 1330
+   }
+  },
+  {
+   "t": 27.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "staging is about forty",
+    "is_user": false
+   }
+  },
+  {
+   "t": 27.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "staging is about forty gigs, prod orders is a",
+    "is_user": false
    }
   },
   {
@@ -483,6 +591,24 @@
     "model": "anthropic/claude-sonnet-5",
     "latency_ms": 4810,
     "cost_usd": 0.01407
+   }
+  },
+  {
+   "t": 32.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "so the eleven",
+    "is_user": false
+   }
+  },
+  {
+   "t": 32.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "so the eleven minutes tells us basically",
+    "is_user": false
    }
   },
   {
@@ -550,6 +676,24 @@
    }
   },
   {
+   "t": 41.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "it's not linear",
+    "is_user": false
+   }
+  },
+  {
+   "t": 41.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "it's not linear though, the backfill is",
+    "is_user": false
+   }
+  },
+  {
    "t": 42,
    "topic": "transcript.utterance",
    "data": {
@@ -599,6 +743,24 @@
     "model": "anthropic/claude-sonnet-5",
     "latency_ms": 3920,
     "cost_usd": 0.01158
+   }
+  },
+  {
+   "t": 49.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "anyway, the plan is to flip the",
+    "is_user": false
+   }
+  },
+  {
+   "t": 49.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "anyway, the plan is to flip the flag friday and watch error rates for",
+    "is_user": false
    }
   },
   {
@@ -660,6 +822,24 @@
    }
   },
   {
+   "t": 58.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we saw that with the",
+    "is_user": false
+   }
+  },
+  {
+   "t": 58.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we saw that with the stripe webhook bug last quarter,",
+    "is_user": false
+   }
+  },
+  {
    "t": 59,
    "topic": "transcript.utterance",
    "data": {
@@ -712,6 +892,24 @@
    }
   },
   {
+   "t": 65.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I fixed the",
+    "is_user": true
+   }
+  },
+  {
+   "t": 65.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I fixed the webhook thing, the retry",
+    "is_user": true
+   }
+  },
+  {
    "t": 66,
    "topic": "transcript.utterance",
    "data": {
@@ -721,6 +919,24 @@
     "source": "mic",
     "is_user": true,
     "text": "I fixed the webhook thing, the retry path was the issue."
+   }
+  },
+  {
+   "t": 68.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "it's been quiet",
+    "is_user": true
+   }
+  },
+  {
+   "t": 68.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "it's been quiet since, zero dropped retries",
+    "is_user": true
    }
   },
   {
@@ -773,6 +989,24 @@
     "model": "qwen2.5:7b-instruct-q4_K_M",
     "latency_ms": 1220,
     "cost_usd": 0
+   }
+  },
+  {
+   "t": 74.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "sure, but that was one bug.",
+    "is_user": false
+   }
+  },
+  {
+   "t": 74.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "sure, but that was one bug. the point is staging doesn't show",
+    "is_user": false
    }
   },
   {
@@ -864,6 +1098,24 @@
    }
   },
   {
+   "t": 84.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "the swap itself is a",
+    "is_user": false
+   }
+  },
+  {
+   "t": 84.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "the swap itself is a metadata change, it holds the",
+    "is_user": false
+   }
+  },
+  {
    "t": 85,
    "topic": "transcript.utterance",
    "data": {
@@ -885,6 +1137,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "under a second on staging."
+   }
+  },
+  {
+   "t": 91.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "friday afternoon is also",
+    "is_user": false
+   }
+  },
+  {
+   "t": 91.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "friday afternoon is also the worst possible time, half",
+    "is_user": false
    }
   },
   {
@@ -940,6 +1210,24 @@
    }
   },
   {
+   "t": 98.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "what error rate would",
+    "is_user": true
+   }
+  },
+  {
+   "t": 98.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "what error rate would you actually accept for",
+    "is_user": true
+   }
+  },
+  {
    "t": 99,
    "topic": "transcript.utterance",
    "data": {
@@ -949,6 +1237,24 @@
     "source": "mic",
     "is_user": true,
     "text": "what error rate would you actually accept for an hour on friday?"
+   }
+  },
+  {
+   "t": 102.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "honestly anything over half",
+    "is_user": false
+   }
+  },
+  {
+   "t": 102.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "honestly anything over half a percent on checkout",
+    "is_user": false
    }
   },
   {
@@ -1004,6 +1310,24 @@
    }
   },
   {
+   "t": 109.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "that's fair, our",
+    "is_user": false
+   }
+  },
+  {
+   "t": 109.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "that's fair, our baseline on checkout is",
+    "is_user": false
+   }
+  },
+  {
    "t": 110,
    "topic": "transcript.utterance",
    "data": {
@@ -1056,6 +1380,24 @@
    }
   },
   {
+   "t": 117.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "right, so point five",
+    "is_user": false
+   }
+  },
+  {
+   "t": 117.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "right, so point five is more than double baseline,",
+    "is_user": false
+   }
+  },
+  {
    "t": 118,
    "topic": "transcript.utterance",
    "data": {
@@ -1065,6 +1407,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "right, so point five is more than double baseline, that's a real signal."
+   }
+  },
+  {
+   "t": 121.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok so what if we do a",
+    "is_user": false
+   }
+  },
+  {
+   "t": 121.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok so what if we do a five percent canary friday instead of the",
+    "is_user": false
    }
   },
   {
@@ -1115,6 +1475,24 @@
    }
   },
   {
+   "t": 128.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "a canary",
+    "is_user": false
+   }
+  },
+  {
+   "t": 128.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "a canary i could",
+    "is_user": false
+   }
+  },
+  {
    "t": 129,
    "topic": "transcript.utterance",
    "data": {
@@ -1124,6 +1502,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "a canary i could live with."
+   }
+  },
+  {
+   "t": 131.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "but who's",
+    "is_user": false
+   }
+  },
+  {
+   "t": 131.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "but who's watching it",
+    "is_user": false
    }
   },
   {
@@ -1179,6 +1575,24 @@
    }
   },
   {
+   "t": 138.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I'm on call",
+    "is_user": true
+   }
+  },
+  {
+   "t": 138.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I'm on call this weekend anyway, I",
+    "is_user": true
+   }
+  },
+  {
    "t": 139,
    "topic": "transcript.utterance",
    "data": {
@@ -1231,6 +1645,24 @@
    }
   },
   {
+   "t": 146.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "great, and if checkout",
+    "is_user": false
+   }
+  },
+  {
+   "t": 146.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "great, and if checkout goes over point five we",
+    "is_user": false
+   }
+  },
+  {
    "t": 147,
    "topic": "transcript.utterance",
    "data": {
@@ -1243,6 +1675,24 @@
    }
   },
   {
+   "t": 150.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "automatically meaning an",
+    "is_user": false
+   }
+  },
+  {
+   "t": 150.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "automatically meaning an alert rule, or someone",
+    "is_user": false
+   }
+  },
+  {
    "t": 151,
    "topic": "transcript.utterance",
    "data": {
@@ -1252,6 +1702,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "automatically meaning an alert rule, or someone pressing the button?"
+   }
+  },
+  {
+   "t": 154.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we'd wire the flag",
+    "is_user": false
+   }
+  },
+  {
+   "t": 154.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "we'd wire the flag to the alert, same as",
+    "is_user": false
    }
   },
   {
@@ -1304,6 +1772,24 @@
     "model": "qwen2.5:7b-instruct-q4_K_M",
     "latency_ms": 1460,
     "cost_usd": 0
+   }
+  },
+  {
+   "t": 164.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok, i'm fine with",
+    "is_user": false
+   }
+  },
+  {
+   "t": 164.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "ok, i'm fine with that if the auto-rollback",
+    "is_user": false
    }
   },
   {
@@ -1366,6 +1852,24 @@
    }
   },
   {
+   "t": 174.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "i'll wire the",
+    "is_user": false
+   }
+  },
+  {
+   "t": 174.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "i'll wire the flag to the checkout",
+    "is_user": false
+   }
+  },
+  {
    "t": 175,
    "topic": "transcript.utterance",
    "data": {
@@ -1375,6 +1879,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "i'll wire the flag to the checkout alert by wednesday."
+   }
+  },
+  {
+   "t": 178.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I'll test the",
+    "is_user": true
+   }
+  },
+  {
+   "t": 178.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "I'll test the rollback against a",
+    "is_user": true
    }
   },
   {
@@ -1430,6 +1952,24 @@
    }
   },
   {
+   "t": 186.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "a prod snapshot restore",
+    "is_user": false
+   }
+  },
+  {
+   "t": 186.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "a prod snapshot restore took like three hours",
+    "is_user": false
+   }
+  },
+  {
    "t": 187,
    "topic": "transcript.utterance",
    "data": {
@@ -1439,6 +1979,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "a prod snapshot restore took like three hours last time, start early."
+   }
+  },
+  {
+   "t": 190.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "noted, I'll",
+    "is_user": true
+   }
+  },
+  {
+   "t": 190.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "noted, I'll kick it",
+    "is_user": true
    }
   },
   {
@@ -1472,6 +2030,24 @@
    }
   },
   {
+   "t": 194.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "and bob,",
+    "is_user": false
+   }
+  },
+  {
+   "t": 194.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "and bob, can you write",
+    "is_user": false
+   }
+  },
+  {
    "t": 195,
    "topic": "transcript.utterance",
    "data": {
@@ -1481,6 +2057,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "and bob, can you write the go/no-go checklist?"
+   }
+  },
+  {
+   "t": 198.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "yeah, i'll",
+    "is_user": false
+   }
+  },
+  {
+   "t": 198.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "yeah, i'll have it in",
+    "is_user": false
    }
   },
   {
@@ -1505,6 +2099,24 @@
     "source": "loopback",
     "is_user": false,
     "text": "cool. anything else on atlas?"
+   }
+  },
+  {
+   "t": 207.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "one thing, do",
+    "is_user": false
+   }
+  },
+  {
+   "t": 207.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "one thing, do we tell support",
+    "is_user": false
    }
   },
   {
@@ -1538,6 +2150,24 @@
    }
   },
   {
+   "t": 211.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "probably worth a heads-up,",
+    "is_user": true
+   }
+  },
+  {
+   "t": 211.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "mic",
+    "text": "probably worth a heads-up, five percent of checkouts is",
+    "is_user": true
+   }
+  },
+  {
    "t": 212,
    "topic": "transcript.utterance",
    "data": {
@@ -1547,6 +2177,24 @@
     "source": "mic",
     "is_user": true,
     "text": "probably worth a heads-up, five percent of checkouts is still a lot of people."
+   }
+  },
+  {
+   "t": 216.0,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "agreed, i'll post",
+    "is_user": false
+   }
+  },
+  {
+   "t": 216.5,
+   "topic": "transcript.partial",
+   "data": {
+    "stream": "loopback",
+    "text": "agreed, i'll post in the support",
+    "is_user": false
    }
   },
   {
