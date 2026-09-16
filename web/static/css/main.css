@@ -701,3 +701,12 @@ body.compact .demo-strip { padding: 0 12px; }
 .modal-header h2 { margin: 0; font-size: 15px; }
 .modal-close { background: transparent; border: 0; color: var(--dim); cursor: pointer; }
 .modal-help { color: var(--dim); font-size: 13px; }
+
+/* Model presets (settings → Models) */
+.presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.preset:hover:not(:disabled) { border-color: var(--accent); }
+.preset:disabled { opacity: 0.55; cursor: not-allowed; }
+.preset-label { font-size: 13px; font-weight: 600; }
+.preset-note { font-size: 11px; color: var(--dim); }
+@media (max-width: 480px) { .presets { grid-template-columns: minmax(0, 1fr); } }

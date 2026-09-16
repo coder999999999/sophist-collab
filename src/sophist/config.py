@@ -96,10 +96,12 @@ class DiarizationConfig(BaseModel):
     # Per-segment embeddings reuse the pipeline's embedding model; the
     # standalone fallback (pyannote/wespeaker-voxceleb-resnet34-LM) is public.
     hf_token: str = ""
-    # pyannote pipeline (pyannote.audio 4.x). community-1 has lower published
-    # DER than 3.1 and an overlap-free "exclusive" output that lines up with
-    # STT timestamps. "pyannote/speaker-diarization-3.1" is still supported.
-    pipeline: str = "pyannote/speaker-diarization-community-1"
+    # pyannote pipeline (pyannote.audio 4.x). 3.1 is the default because it
+    # beat community-1 on our VAD-chunked eval (docs/diar-eval.md) despite
+    # community-1's lower published DER. "pyannote/speaker-diarization-
+    # community-1" is still supported; if its terms aren't accepted Sophist
+    # falls back to 3.1 with a notice.
+    pipeline: str = "pyannote/speaker-diarization-3.1"
     # Estimated max distinct speakers. Helps stability. null = let pyannote decide.
     max_speakers: int | None = 6
     # Cosine-similarity threshold for matching a segment to an existing
@@ -204,6 +206,11 @@ class OpenAICompatPresetConfig(BaseModel):
     api_key_env: str
     # Suggestions for the UI model picker; any model string is accepted.
     models: list[str] = Field(default_factory=list)
+    # OpenRouter only: which upstream host serves each request. "latency"
+    # picks the fastest-responding provider (best for the fast lane),
+    # "throughput" the highest tokens/s, "price" the cheapest. Structured
+    # output support is required of the chosen host either way.
+    route: Literal["latency", "throughput", "price"] = "latency"
 
 
 class ProvidersConfig(BaseModel):
@@ -217,9 +224,17 @@ class ProvidersConfig(BaseModel):
         base_url="https://openrouter.ai/api/v1",
         api_key_env="OPENROUTER_API_KEY",
         models=[
-            "anthropic/claude-haiku-4.5",
-            "google/gemini-3.5-flash-lite",
+            # fast-lane picks (cheap, low latency)
+            "openai/gpt-oss-120b",
+            "google/gemini-2.5-flash-lite",
             "deepseek/deepseek-v4-flash",
+            "google/gemini-3.1-flash-lite",
+            "anthropic/claude-haiku-4.5",
+            # deep-lane picks (smarter, slower)
+            "anthropic/claude-sonnet-5",
+            "google/gemini-3.5-flash",
+            "openai/gpt-5.4-mini",
+            "anthropic/claude-opus-5",
         ],
     )
 
@@ -235,16 +250,23 @@ class ModelPrice(BaseModel):
 
 
 def _default_prices() -> dict[str, ModelPrice]:
-    # Estimates from docs/sidekick-plan.md §4.3 (Sept 2026). Verify against
-    # the vendor's pricing page before trusting the meter to the cent.
+    # OpenRouter list prices fetched 2026-09-16 (openrouter.ai/api/v1/models).
+    # OpenRouter also reports the real billed cost per call, which the ledger
+    # prefers; these are the fallback and the source for estimates.
     # Keys match the model string; an OpenRouter "vendor/model" id also
     # matches a key equal to the part after the slash.
     return {
-        "gpt-5.4-mini": ModelPrice(input=0.75, output=4.50),
-        "gpt-5.6-luna": ModelPrice(input=0.20, output=1.20),
+        "gpt-oss-120b": ModelPrice(input=0.037, output=0.17),
+        "gemini-2.5-flash-lite": ModelPrice(input=0.10, output=0.40),
+        "deepseek-v4-flash": ModelPrice(input=0.084, output=0.168),
+        "gemini-3.1-flash-lite": ModelPrice(input=0.25, output=1.50),
         "claude-haiku-4.5": ModelPrice(input=1.00, output=5.00, cache_read=0.10),
+        "claude-sonnet-5": ModelPrice(input=2.00, output=10.00, cache_read=0.20),
+        "gemini-3.5-flash": ModelPrice(input=1.50, output=9.00, cache_read=0.15),
+        "gpt-5.4-mini": ModelPrice(input=0.75, output=4.50, cache_read=0.075),
+        "claude-opus-5": ModelPrice(input=5.00, output=25.00, cache_read=0.50),
+        "gpt-5.6-luna": ModelPrice(input=0.20, output=1.20),
         "gemini-3.5-flash-lite": ModelPrice(input=0.30, output=2.50),
-        "deepseek-v4-flash": ModelPrice(input=0.14, output=0.28),
     }
 
 

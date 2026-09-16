@@ -329,3 +329,33 @@ async def test_ledger_records_publishes_and_summarises() -> None:
     assert snap["lanes"]["fast"]["provider"] == "ollama"
     assert snap["lanes"]["fast"]["p50_ms"] is not None
     assert len(snap["recent"]) == 4
+
+
+async def test_openrouter_routes_by_latency_and_falls_back_on_no_endpoints_404() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if body["response_format"]["type"] == "json_schema":
+            return httpx.Response(
+                404,
+                json={"error": {"message": "No endpoints found that can handle the requested parameters."}},
+            )
+        return _openai_ok('{"topic": "ok"}', {"prompt_tokens": 10, "completion_tokens": 5})
+
+    result = await _call(_compat("openrouter", handler), "openai/gpt-oss-120b")
+    assert result.ok and result.data == {"topic": "ok"}
+    assert bodies[0]["provider"] == {"sort": "latency", "require_parameters": True}
+    assert [b["response_format"]["type"] for b in bodies] == ["json_schema", "json_object"]
+
+
+async def test_openai_preset_sends_no_openrouter_routing() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return _openai_ok('{"topic": "x"}', {"prompt_tokens": 1, "completion_tokens": 1})
+
+    await _call(_compat("openai", handler), "gpt-5.4-mini")
+    assert "provider" not in seen["body"]

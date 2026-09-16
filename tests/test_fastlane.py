@@ -291,3 +291,16 @@ def test_parse_caps_triggers_before_validation() -> None:
         fast_reply(triggers=[bad, bad, good]), lines, enabled_sources=["web"], allowed_kinds=[]
     )
     assert parsed.triggers == []
+
+
+def test_topic_grounding_rejects_echoed_prompt_example() -> None:
+    from sophist.collab.fastlane import topic_grounded
+    from sophist.collab.plays import BufferedLine
+
+    lines = [
+        BufferedLine(id="u1", speaker="Luigi", text="Used to be Russian. Like the Dutch company gets bought.", ts="", is_user=False),
+        BufferedLine(id="u2", speaker="Luigi", text="I think it's a very good idea.", ts="", is_user=False),
+    ]
+    assert not topic_grounded("Whether to ship the Atlas migration this sprint", lines)
+    assert topic_grounded("Luigi's opinion on a Dutch company being bought", lines)
+    assert topic_grounded("What is this", lines)  # no content words: nothing to check

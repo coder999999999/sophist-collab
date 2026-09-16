@@ -112,9 +112,23 @@ Setup: RTX 4090, Windows 11. Baseline = commit `da5a94d` code with pyannote
 
 ### community-1
 
-| run | result |
-|---|---|
-| community-1, exclusive / full, vad / random, shared / standalone embedder | **not run**: `403 GatedRepoError`. Accept https://huggingface.co/pyannote/speaker-diarization-community-1, then `run_matrix.ps1 -Only community` |
+| run | chunking | exclusive | labels mean / max (true 3) | attribution acc | segment acc | DER | missed / FA / confusion | diarize ms p50 / p95 |
+|---|---|---|---|---|---|---|---|---|
+| **3.1 exclusive, merge_gap 0.8 (default)** | vad | yes | 4.3 / 6 | **89.5%** | — | **15.5%** | — | 20 / 26 |
+| community-1 exclusive | vad | yes | 4.0 / 6 | 78.4% | 86.3% | 26.8% | 4.3 / 3.2 / 19.3% | 21 / 26 |
+| community-1 full | vad | no | 4.0 / 6 | 81.6% | 89.4% | 23.4% | 4.5 / 3.0 / 15.9% | 21 / 331 |
+| community-1 exclusive, standalone wespeaker embedder | vad | yes | 4.0 / 6 | 78.4% | 86.3% | 26.8% | 4.3 / 3.2 / 19.3% | 23 / 26 |
+| **3.1 exclusive, merge_gap 0.8 (default)** | random | yes | 3.7 / 4 | **88.9%** | 93.5% | **15.2%** | 3.1 / 3.2 / 9.0% | 19 / 22 |
+| community-1 exclusive | random | yes | 3.7 / 4 | 87.9% | 93.4% | 16.2% | 3.1 / 3.2 / 10.0% | 21 / 24 |
+| community-1 full | random | no | 3.7 / 4 | 88.7% | 92.9% | 15.1% | 3.0 / 2.9 / 9.1% | 21 / 27 |
+
+Run 2026-09-16 after the terms were accepted, same clips and merge_gap 0.8,
+GPU shared with other jobs. On VAD chunks (what the live app uses)
+community-1 confuses speakers far more often (19% vs ~9% of speech). The
+standalone-embedder row is identical, so the speaker registry's embeddings
+are not the cause; the difference is in community-1's segmentation and
+clustering on these short TTS chunks. On arbitrary 3–8 s chunks the two are
+within a point.
 
 ## What the numbers say
 
@@ -153,20 +167,17 @@ Setup: RTX 4090, Windows 11. Baseline = commit `da5a94d` code with pyannote
 
 ## Default chosen
 
-- `diarization.pipeline` defaults to `pyannote/speaker-diarization-community-1`
-  as planned. This is **provisional until the community-1 rows exist**. If
-  they come out worse than the baseline row, set the default back to 3.1. 3.1
-  keeps working on 4.x without community-1 access.
+- `diarization.pipeline` defaults to **`pyannote/speaker-diarization-3.1`**.
+  community-1 was measured after its terms were accepted and came out worse
+  on the VAD-chunked path the live app uses (attribution 78% vs 90%, DER 27%
+  vs 16%). It stays selectable. These are TTS voices; re-run on real call
+  recordings before revisiting.
+- If community-1 is selected but its terms are not accepted, Sophist falls
+  back to 3.1 with a notice instead of refusing to start.
 - Exclusive output on.
 - `_MERGE_GAP_SECONDS` 0.3 → 0.8, `_MIN_SEGMENT_DURATION` unchanged (0.5).
 - The embedder shares the pipeline's embedding model, with standalone
   wespeaker as the fallback.
-
-Registry thresholds (`embedding_threshold` etc.) were tuned on the 3.1
-wespeaker embedding space. community-1 ships its own `embedding/` weights.
-The file is 824 bytes larger than `wespeaker-voxceleb-resnet34-LM`, which
-suggests the same ResNet34 re-saved, but the hashes are hidden behind the
-gate. Check the community-1 labels column before retuning anything.
 
 ## Reproducing
 

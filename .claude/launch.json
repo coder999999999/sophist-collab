@@ -4,14 +4,48 @@
     {
       "name": "sophist-running",
       "runtimeExecutable": "powershell",
-      "runtimeArgs": ["-NoProfile", "-Command", "while($true){Start-Sleep -Seconds 60}"],
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "while($true){Start-Sleep -Seconds 60}"
+      ],
       "port": 8765
     },
     {
       "name": "static-preview",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8766", "--directory", "web/static"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766",
+        "--directory",
+        "web/static"
+      ],
       "port": 8766
+    },
+    {
+      "name": "sophist",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "sophist",
+        "start",
+        "--config",
+        "C:/Users/user1/AppData/Local/Temp/claude/C--Users-user1-Documents-source-sophist-collab/d1330abc-c62d-46c1-b6a1-18b7a3babbb7/scratchpad/e2e-config.yaml"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "ui-demo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8771",
+        "--directory",
+        "web/static"
+      ],
+      "port": 8771
     }
   ]
 }

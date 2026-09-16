@@ -45,6 +45,30 @@ export function fillDeviceSelect(select, devices, { loopback, value }) {
   if (select.value !== (value == null ? "" : String(value))) select.value = "";
 }
 
+// Pick the mic most likely to be the user's: the input on the same device as
+// the output they listen on (a headset), else the Windows default input, else
+// the first input. Returns a device index or null when there are no inputs.
+export function autoMic(devices, loopbackIndex) {
+  const inputs = (devices || []).filter((d) => !d.is_loopback);
+  if (!inputs.length) return null;
+  const outs = (devices || []).filter((d) => d.is_loopback);
+  const out = outs.find((d) => d.index === loopbackIndex) || outs.find((d) => d.is_default);
+  const hw = (name) => {
+    const m = /\(([^)]*)\)/.exec(name || "");
+    return (m ? m[1] : "").replace(/^\d+-\s*/, "").trim().toLowerCase();
+  };
+  const outHw = out ? hw(out.name) : "";
+  const sameHw = outHw && inputs.find((d) => hw(d.name) === outHw);
+  return (sameHw || inputs.find((d) => d.is_default) || inputs[0]).index;
+}
+
+export function resolveMic(raw, devices) {
+  if (raw.mic === "none") return null;
+  const inputs = (devices || []).filter((d) => !d.is_loopback);
+  if (typeof raw.mic === "number" && (inputs.length === 0 || inputs.some((d) => d.index === raw.mic))) return raw.mic;
+  return autoMic(devices, raw.loopback);
+}
+
 export function initCapture(ctx) {
   const { store, transport } = ctx;
   const firstrun = $("firstrun");
@@ -56,7 +80,14 @@ export function initCapture(ctx) {
   const frCloud = $("fr-cloud");
   let busy = false;
 
-  const prefs = () => storageGet(AUDIO_KEY, { loopback: null, mic: null }) || { loopback: null, mic: null };
+  const rawPrefs = () => storageGet(AUDIO_KEY, { loopback: null, mic: null }) || { loopback: null, mic: null };
+  // Effective prefs. The mic defaults ON: without it Sophist only hears the
+  // other side (loopback never contains your own voice) and treats you as a
+  // silent observer. "none" is an explicit opt-out.
+  const prefs = () => {
+    const r = rawPrefs();
+    return { loopback: r.loopback, mic: resolveMic(r, store.devices) };
+  };
   const hasConsent = () => storageGet(CONSENT_KEY, false) === true;
 
   function setPrefs(next) {
@@ -134,7 +165,7 @@ export function initCapture(ctx) {
     render();
   });
   frLoop.addEventListener("change", () => setPrefs({ loopback: frLoop.value === "" ? null : Number(frLoop.value) }));
-  frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? null : Number(frMic.value) }));
+  frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? "none" : Number(frMic.value) }));
   frStart.addEventListener("click", start);
 
   store.on("devices", renderDevices);

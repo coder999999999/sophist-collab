@@ -37,7 +37,23 @@ WEB_STATIC = REPO_ROOT / "web" / "static"
 
 @click.group()
 def main() -> None:
-    """Sophist — local conversation analysis from a configurable viewpoint."""
+    """Sophist Collab — a local conversation sidekick."""
+    _force_utf8_stdio()
+
+
+def _force_utf8_stdio() -> None:
+    """Make ✓/✗ output safe when stdout is not a UTF-8 console.
+
+    Launched from a shortcut, a service, or with output redirected, Windows
+    hands Python a cp1252 stream and rich crashes on the first check mark.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
 
 
 def _require_windows() -> None:

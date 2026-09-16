@@ -16,10 +16,11 @@ round is in flight is coalesced into the next one.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -57,7 +58,7 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
-topic: one short sentence naming what is being discussed right now, e.g. "Whether to ship the Atlas migration this sprint". Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
+topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = banter, no agenda. debate = disagreement, claims and rebuttals. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
@@ -320,6 +321,11 @@ class FastLane:
             parsed.beat_break = False
 
         latest = lines[-1]
+        if parsed.topic and not topic_grounded(parsed.topic, lines):
+            # Small local models echo examples or invent a subject. A topic
+            # that shares no content word with the transcript is fabricated.
+            logger.info("brain.fast.topic_ungrounded", topic=parsed.topic[:80])
+            parsed.topic = ""
         if parsed.topic:
             self._topic = parsed.topic
             await self._state.publish_topic(
@@ -361,3 +367,36 @@ class FastLane:
             for trigger in parsed.triggers:
                 self._deep.submit_trigger(trigger)
         return parsed
+
+
+_TOPIC_STOPWORDS = frozenset(
+    "about after again being between could discussing discussion does doing from have into just like "
+    "more most other over should some talking that their them then there these they this those "
+    "through what when where whether which while with would your".split()
+)
+
+
+def topic_grounded(topic: str, lines: Sequence[Any]) -> bool:
+    """True when the topic shares at least one content word with the lines.
+
+    Content words are 4+ letter tokens that are not stopwords; a light
+    suffix strip lets "migrating" match "migration". Topics with no content
+    words at all are allowed through (nothing to check).
+    """
+
+    def stems(text: str) -> set[str]:
+        out: set[str] = set()
+        for tok in re.findall(r"[a-z0-9]+", text.lower()):
+            if len(tok) < 4 or tok in _TOPIC_STOPWORDS:
+                continue
+            out.add(tok[:5])
+        return out
+
+    wanted = stems(topic)
+    if not wanted:
+        return True
+    have: set[str] = set()
+    for line in lines:
+        have |= stems(str(getattr(line, "text", "")))
+        have |= stems(str(getattr(line, "speaker", "")))
+    return bool(wanted & have)

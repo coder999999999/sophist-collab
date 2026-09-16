@@ -63,6 +63,7 @@ class OpenAICompatProvider:
         self._preset = preset
         self._base_url = preset.base_url.rstrip("/")
         self._prices = prices
+        self._route = preset.route
         self._client = client or httpx.AsyncClient()
         self._owns_client = client is None
         self._timeout = timeout_seconds
@@ -133,6 +134,8 @@ class OpenAICompatProvider:
             body["max_tokens"] = max_tokens
         if self.is_openrouter:
             body["usage"] = {"include": True}
+            # Route to the fastest host that actually honours response_format.
+            body["provider"] = {"sort": self._route, "require_parameters": True}
         return body
 
     async def complete_json(
@@ -176,7 +179,9 @@ class OpenAICompatProvider:
                 return self._fail(
                     model, t0, f"{self.label} request failed: {short_error(e) or type(e).__name__}"
                 )
-            if r.status_code == 400 and self._adapt(q, model, _error_detail(r)):
+            # 400: the model rejected a parameter. 404 on OpenRouter: no host
+            # for this model supports every requested parameter.
+            if r.status_code in (400, 404) and self._adapt(q, model, _error_detail(r)):
                 continue
             break
         assert r is not None
@@ -223,7 +228,7 @@ class OpenAICompatProvider:
         Returns False when there's nothing (new) to try."""
         low = detail.lower()
         if not q.json_object and any(
-            k in low for k in ("response_format", "json_schema", "structured output", "strict")
+            k in low for k in ("response_format", "json_schema", "structured output", "strict", "requested parameters")
         ):
             q.json_object = True
             logger.info("brain.openai_compat.fallback_json_object", provider=self.id, model=model)

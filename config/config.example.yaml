@@ -115,16 +115,17 @@ diarization:
 
   # Which pyannote pipeline to run (pyannote.audio 4.x).
   #
-  #   pyannote/speaker-diarization-community-1   default. Lower published DER
-  #       than 3.1, and an overlap-free "exclusive" output so each moment of
-  #       audio belongs to one speaker and lines up with transcript timing.
-  #   pyannote/speaker-diarization-3.1           the previous default. Use it
-  #       if you can't accept the community-1 terms. Also run exclusive.
+  #   pyannote/speaker-diarization-3.1           default. Beat community-1 on
+  #       our live-style eval (docs/diar-eval.md). Run with overlap-free
+  #       "exclusive" output so each moment of audio belongs to one speaker.
+  #   pyannote/speaker-diarization-community-1   lower published DER, but
+  #       confused speakers more often on our short VAD chunks. Try it on
+  #       your own calls; needs its terms accepted (falls back to 3.1 if not).
   #
   # Both are ~30 MB of weights on the GPU. Audio is passed to pyannote in
   # memory, so no FFmpeg install is needed. pyannote's usage telemetry is
   # switched off by Sophist.
-  pipeline: "pyannote/speaker-diarization-community-1"
+  pipeline: "pyannote/speaker-diarization-3.1"
 
   # Estimated max distinct speakers per session. Helps stability.
   # null = let pyannote decide.

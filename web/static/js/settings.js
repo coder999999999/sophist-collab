@@ -36,7 +36,7 @@ export function initSettings(ctx) {
     el.loop = h("select", { id: "set-loop" });
     el.mic = h("select", { id: "set-mic" });
     el.loop.addEventListener("change", () => ctx.capture.setPrefs({ loopback: el.loop.value === "" ? null : Number(el.loop.value) }));
-    el.mic.addEventListener("change", () => ctx.capture.setPrefs({ mic: el.mic.value === "" ? null : Number(el.mic.value) }));
+    el.mic.addEventListener("change", () => ctx.capture.setPrefs({ mic: el.mic.value === "" ? "none" : Number(el.mic.value) }));
     el.audioHint = h("p", { class: "set-hint" });
 
     el.lanes = {};
@@ -58,6 +58,40 @@ export function initSettings(ctx) {
         h("div", { class: "lane-name" }, h("span", { text: label }), h("span", { class: "set-hint", text: hint })),
         h("div", { class: "lane-controls" }, provider, model, datalist)));
     }
+    // One-tap presets. Estimates assume a busy-to-typical hour of talk:
+    // ~240-480 fast-lane rounds of ~1.6k tokens in / 200 out, plus ~30
+    // deep-lane calls (see docs/cloud-costs.md). OpenRouter reports the real
+    // billed cost, which the meter shows.
+    const PRESETS = [
+      { id: "local", label: "Local", note: "Your GPU · $0 · can load the GPU during calls",
+        fast: ["ollama", "llama3.1:8b-instruct-q4_K_M"], deep: ["ollama", "qwen2.5:14b-instruct-q4_K_M"] },
+      { id: "cheap", label: "Cloud · fast & cheap", note: "OpenRouter · about $0.20/hour",
+        fast: ["openrouter", "openai/gpt-oss-120b"], deep: ["openrouter", "google/gemini-3.5-flash"] },
+      { id: "best", label: "Cloud · best", note: "OpenRouter · about $0.90–1.50/hour",
+        fast: ["openrouter", "anthropic/claude-haiku-4.5"], deep: ["openrouter", "anthropic/claude-sonnet-5"] },
+    ];
+    el.presets = h("div", { class: "presets", role: "group", "aria-label": "Model presets" });
+    el.presetButtons = PRESETS.map((pr) => {
+      const b = h("button", { class: "preset", type: "button" },
+        h("span", { class: "preset-label", text: pr.label }),
+        h("span", { class: "preset-note", text: pr.note }));
+      b.addEventListener("click", () => {
+        for (const lane of ["fast", "deep"]) {
+          const [prov, model] = pr[lane];
+          const row = el.lanes[lane];
+          row.provider.value = prov;
+          fillModels(row.datalist, providerById(prov));
+          row.model.value = model;
+        }
+        markDirty();
+        if (pr.id !== "local" && !el.consent.checked) {
+          el.consent.focus();
+          flash(el.modelStatus, "Tick “Send transcript text to cloud models”, then Apply.");
+        }
+      });
+      el.presets.append(b);
+      return { pr, b };
+    });
     el.reasons = h("ul", { class: "set-reasons" });
     el.consent = h("input", { type: "checkbox", id: "set-consent" });
     el.consent.addEventListener("change", markDirty);
@@ -66,7 +100,7 @@ export function initSettings(ctx) {
     el.apply.addEventListener("click", applyModels);
     el.modelStatus = h("span", { class: "set-status", role: "status" });
     el.modelsBody = h("div", { class: "models-body" },
-      ...laneRows, el.reasons,
+      el.presets, ...laneRows, el.reasons,
       h("label", { class: "check", for: "set-consent" }, el.consent, h("span", { text: "Send transcript text to cloud models" })),
       h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." }),
       el.error,
@@ -88,7 +122,7 @@ export function initSettings(ctx) {
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
-        h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone (optional)" })), el.mic,
+        h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone" })), el.mic,
         el.audioHint),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Models" }),
@@ -144,6 +178,12 @@ export function initSettings(ctx) {
       provider.value = s[lane]?.provider || "";
       model.value = s[lane]?.model || "";
       fillModels(datalist, providerById(provider.value));
+    }
+    for (const { pr, b } of el.presetButtons) {
+      const needs = [pr.fast[0], pr.deep[0]].map(providerById);
+      const blocked = needs.find((p) => !p || !p.available);
+      b.disabled = !!blocked;
+      b.title = blocked ? (blocked.reason || `${pr.fast[0]} is not available`) : "";
     }
     const unavailable = (s.providers || []).filter((p) => !p.available && p.reason);
     el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason)));

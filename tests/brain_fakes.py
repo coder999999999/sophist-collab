@@ -133,7 +133,7 @@ def utt(uid: str, speaker: str, text: str, *, is_user: bool = False) -> dict[str
 
 def fast_reply(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "topic": "Shipping the Atlas migration",
+        "topic": "Whether rollback on staging is enough",
         "mode": "meeting",
         "mode_confidence": 0.9,
         "beat_break": False,
