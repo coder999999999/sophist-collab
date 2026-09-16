@@ -29,9 +29,7 @@
       "runtimeArgs": [
         "run",
         "sophist",
-        "start",
-        "--config",
-        "C:/Users/user1/AppData/Local/Temp/claude/C--Users-user1-Documents-source-sophist-collab/d1330abc-c62d-46c1-b6a1-18b7a3babbb7/scratchpad/e2e-config.yaml"
+        "start"
       ],
       "port": 8765
     },
