@@ -94,8 +94,32 @@ transcription:
   # raise it if random background noise is sneaking through as utterances.
   min_bypass_seconds: 0.8
 
+  # Streaming partials: show a provisional live line while someone is still
+  # talking (transcript.partial), replaced by the final utterance. Re-runs
+  # Parakeet on the in-progress speech every partial_interval_ms and skips a
+  # tick whenever other GPU work is in flight. Off by default until measured
+  # on live calls; see docs/realtime-speech.md.
+  partials: false
+  partial_interval_ms: 600
+
 diarization:
-  # REQUIRED. Get a free "read" token at https://huggingface.co/settings/tokens
+  # Who-spoke-when for loopback audio.
+  #   pyannote   - default. pyannote per VAD chunk + voice-embedding registry.
+  #   sortformer - opt-in NVIDIA Streaming Sortformer (stable labels, strong on
+  #                2-4 person calls, HARD CAP of 4 speakers). Needs a manual
+  #                runtime install: set this, run `uv run sophist doctor` and
+  #                follow the printed steps. Does not need hf_token.
+  backend: "pyannote"
+  sortformer:
+    # Where you unzipped NVIDIA's NeMo-Speech.cpp v0.1.0 Windows CUDA release.
+    # null = %LOCALAPPDATA%\Programs\NeMoSpeech
+    runtime_dir: null
+    # low = 1.04 s label latency (recommended), ultra_low = 0.32 s.
+    latency_mode: "low"
+    # null = download the pinned 147 MB model from Hugging Face on first start.
+    gguf_path: null
+
+  # REQUIRED for pyannote. Get a free "read" token at https://huggingface.co/settings/tokens
   # and, logged in as the same account, open the model page for the pipeline
   # you pick below and click "Agree and access repository". The models are
   # gated: without that click the download fails with 403 even with a valid

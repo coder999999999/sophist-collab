@@ -85,9 +85,48 @@ class TranscriptionConfig(BaseModel):
     # voices, get a new label via the lenient cosine threshold).
     # Chunks below this duration are pure noise — still dropped.
     min_bypass_seconds: float = Field(default=0.8, ge=0.3, le=2.0)
+    # Streaming partials (transcript.partial): while someone is still talking,
+    # re-run the transcriber on the VAD's in-progress speech every
+    # `partial_interval_ms` and show it as a provisional live line, replaced
+    # by the final utterance. A tick is skipped whenever other GPU work is in
+    # flight (final chunks, a local LLM round), so partials never delay final
+    # utterances. Off by default until measured on live calls (the GPU cost
+    # is one ~0.1 s Parakeet call per tick per talking stream); see
+    # docs/realtime-speech.md. Parakeet only in practice: faster-whisper is
+    # ~5x slower per call.
+    partials: bool = False
+    partial_interval_ms: int = Field(default=600, ge=250, le=3000)
+
+
+class SortformerConfig(BaseModel):
+    # NVIDIA NeMo-Speech.cpp runtime (prebuilt Windows CUDA release, not on
+    # PyPI, not code-signed; Sophist never downloads executables). Download
+    # the release zip yourself, check its SHA-256, and unzip it so that
+    # <runtime_dir>\bin\nemo_speech_asr_c.dll exists. `sophist doctor` prints
+    # the exact steps. null = %LOCALAPPDATA%\Programs\NeMoSpeech (where
+    # NVIDIA's own install script puts it).
+    runtime_dir: Path | None = None
+    # Label latency. low = 1.04 s (recommended by docs/spikes/sortformer.md),
+    # ultra_low = 0.32 s at ~2x the GPU steps and slightly more confusion.
+    # Changing it needs a restart (NeMo-Speech.cpp v0.1.0 geometry bug).
+    latency_mode: Literal["low", "ultra_low"] = "low"
+    # Optional local GGUF. null = fetch the pinned 147 MB Q8_0 model from the
+    # official nvidia/diar_streaming_sortformer_4spk-v2 Hugging Face repo on
+    # first start (SHA-256 checked).
+    gguf_path: Path | None = None
 
 
 class DiarizationConfig(BaseModel):
+    # Which diarizer labels loopback speakers.
+    #   pyannote   - pyannote.audio per VAD chunk + embedding registry (default).
+    #   sortformer - NVIDIA Streaming Sortformer 4spk-v2 on NeMo-Speech.cpp.
+    #                Opt-in: stable arrival-order labels, much better on 2-4
+    #                person calls, HARD CAP of 4 speakers. Needs a manual
+    #                runtime install (see `sortformer` below and
+    #                docs/spikes/sortformer.md). Mic stays "You"; Discord
+    #                RPC/bot attribution is unchanged.
+    backend: Literal["pyannote", "sortformer"] = "pyannote"
+    sortformer: SortformerConfig = SortformerConfig()
     # Required. Get a free token at https://huggingface.co/settings/tokens
     # and accept the model terms for the selected pipeline (gated repos):
     #   community-1: https://huggingface.co/pyannote/speaker-diarization-community-1

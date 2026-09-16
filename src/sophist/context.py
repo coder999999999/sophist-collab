@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from .capture.vad import VadSegmenter
     from .capture.windows import WasapiCapture
     from .diarization.embedder import SpeakerEmbedder
-    from .diarization.pyannote import PyannoteDiarizer
+    from .diarization.base import Diarizer
     from .diarization.speaker_registry import SpeakerRegistry
     from .integrations.discord_bot import DiscordBotClient
     from .integrations.discord_bot.orchestrator import BotCaptureOrchestrator
@@ -37,7 +37,7 @@ class Context:
     capture_loopback: WasapiCapture | None = field(default=None, repr=False)
     capture_mic: WasapiCapture | None = field(default=None, repr=False)
     transcriber: Transcriber | None = field(default=None, repr=False)
-    diarizer: PyannoteDiarizer | None = field(default=None, repr=False)
+    diarizer: Diarizer | None = field(default=None, repr=False)
     embedder: SpeakerEmbedder | None = field(default=None, repr=False)
     speaker_registry: SpeakerRegistry | None = field(default=None, repr=False)
     # v2 collab brain. Phase 1 will populate this with a CollabPipeline

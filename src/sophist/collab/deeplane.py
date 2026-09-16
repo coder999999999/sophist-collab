@@ -241,6 +241,11 @@ class DeepLane:
     def source_names(self) -> list[str]:
         return list(self._sources.keys())
 
+    @property
+    def busy(self) -> bool:
+        """Any deep-lane work in flight (streaming partials yield to it)."""
+        return bool(self._tasks)
+
     async def stop(self) -> None:
         tasks = list(self._tasks)
         for t in tasks:

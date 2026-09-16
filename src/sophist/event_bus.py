@@ -89,6 +89,10 @@ class EventBus:
 
 class Topics:
     TRANSCRIPT_UTTERANCE = "transcript.utterance"
+    # Live provisional text while someone is still talking (WP7). Payload
+    # {stream: loopback|mic|bot, text, is_user, ts}; empty text clears the
+    # stream's live line. Never quoted by plays (docs/sidekick-contract.md).
+    TRANSCRIPT_PARTIAL = "transcript.partial"
     ANALYSIS_RESULT = "analysis.result"
     ANALYSIS_FALLACY = "analysis.fallacy_hit"
     ANALYSIS_COUNTER = "analysis.counter"

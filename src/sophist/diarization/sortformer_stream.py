@@ -1,4 +1,10 @@
-"""Streaming Sortformer diarizer — PROTOTYPE (WP10 spike). Not wired into cli.py.
+"""Streaming Sortformer diarizer (WP10). Opt-in via ``diarization.backend: sortformer``.
+
+The app wires the ``nemo_cpp`` backend through ``diarization/factory.py``
+(runtime dir, latency mode and GGUF path from ``diarization.sortformer``); the
+orchestrator publishes its labels directly and skips the embedding registry.
+``sophist doctor`` checks the install via ``probe_runtime`` / ``gguf_status``
+and prints ``setup_steps``. The ``nemo`` backend stays a manual reference only.
 
 NVIDIA Streaming Sortformer (``nvidia/diar_streaming_sortformer_4spk-v2``,
 CC-BY-4.0) labels up to 4 speakers per 80 ms frame and keeps the labels in
@@ -98,8 +104,97 @@ RELEASE_URL = (
 )
 
 
+RELEASE_PAGE = "https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.1.0"
+RELEASE_ZIP_SHA256 = "ba024204e76ca2fa4eefa8787506c3c49e418147f627f60cf9206a582b60089c"
+C_ABI_DLL = "nemo_speech_asr_c.dll"
+
+
+def default_nemo_speech_root() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "NeMoSpeech"
+
+
 def default_nemo_speech_bin() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "NeMoSpeech" / "bin"
+    return default_nemo_speech_root() / "bin"
+
+
+def resolve_runtime_bin(runtime_dir: Path | None) -> Path:
+    """The directory holding nemo_speech_asr_c.dll for a configured
+    `diarization.sortformer.runtime_dir` (the unzip root or its bin/)."""
+    root = runtime_dir if runtime_dir is not None else default_nemo_speech_root()
+    if (root / C_ABI_DLL).is_file():
+        return root
+    return root / "bin"
+
+
+def setup_steps(runtime_dir: Path | None) -> list[str]:
+    """Exact manual install steps, for `sophist doctor` and load errors.
+    Sophist never downloads or runs these executables on its own."""
+    root = runtime_dir if runtime_dir is not None else default_nemo_speech_root()
+    return [
+        f"Download nemo-speech-0.1.0-windows-x86_64-cuda.zip (106 MB) from NVIDIA's release page: {RELEASE_PAGE}",
+        f"  direct link: {RELEASE_URL}",
+        "Verify it in PowerShell: (Get-FileHash .\\nemo-speech-0.1.0-windows-x86_64-cuda.zip).Hash "
+        f"must equal {RELEASE_ZIP_SHA256.upper()}",
+        "  (the DLLs are not Authenticode-signed; the checksum is your integrity check)",
+        f"Unzip it so that {root}\\bin\\{C_ABI_DLL} exists "
+        "(or set diarization.sortformer.runtime_dir to where you unzipped it).",
+        "Update the NVIDIA driver to R580 or newer (the runtime needs CUDA 13 driver support; no CUDA Toolkit needed).",
+        f"The 147 MB model ({GGUF_NAME}) downloads from https://huggingface.co/{HF_REPO} on first start, "
+        "or run `sophist doctor` again after starting once.",
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeProbe:
+    """Result of checking the NeMo-Speech.cpp install without touching the GPU."""
+
+    dll_path: Path
+    dll_found: bool
+    loadable: bool
+    version: str
+    detail: str = ""
+
+
+def probe_runtime(runtime_dir: Path | None) -> RuntimeProbe:
+    """Is the C ABI DLL there, and does Windows load it (with its bundled
+    ggml-cuda / cuBLAS shim dependencies)? Only calls the version getter;
+    creates no model and no CUDA context. Never raises."""
+    bin_dir = resolve_runtime_bin(runtime_dir)
+    dll = bin_dir / C_ABI_DLL
+    if not dll.is_file():
+        return RuntimeProbe(dll, False, False, "", f"{dll} not found")
+    try:
+        with os.add_dll_directory(str(bin_dir)):
+            lib = ctypes.CDLL(str(dll))
+            lib.nemo_speech_asr_version.restype = ctypes.c_char_p
+            raw = lib.nemo_speech_asr_version()
+        version = raw.decode() if raw else "?"
+    except OSError as e:
+        return RuntimeProbe(
+            dll, True, False, "",
+            f"Windows could not load {dll}: {e}. Re-extract the full release zip (the "
+            "DLLs next to it, e.g. ggml-cuda.dll and cublas64_13.dll, are required) and "
+            "update the NVIDIA driver.",
+        )
+    except AttributeError as e:
+        return RuntimeProbe(dll, True, False, "", f"{dll} is not the NeMo-Speech.cpp C ABI: {e}")
+    return RuntimeProbe(dll, True, True, version)
+
+
+def gguf_status(gguf_path: Path | None) -> tuple[bool, str]:
+    """(model file available locally?, path or what will happen). Never downloads."""
+    if gguf_path is not None:
+        if gguf_path.is_file():
+            return True, str(gguf_path)
+        return False, f"diarization.sortformer.gguf_path points at a missing file: {gguf_path}"
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError as e:
+        return False, f"cannot check the Hugging Face cache: {e}"
+    hit = try_to_load_from_cache(HF_REPO, GGUF_NAME, revision=HF_REVISION)
+    if isinstance(hit, str):
+        return True, hit
+    return False, f"{HF_REPO}/{GGUF_NAME} not downloaded yet (147 MB, fetched on first start)"
 
 
 # --------------------------------------------------------------------------
@@ -134,12 +229,13 @@ class _CppBackend:
     """NeMo-Speech.cpp C ABI via ctypes. Streams are single-threaded by contract."""
 
     def __init__(self, bin_dir: Path, gguf: Path, mode: LatencyMode, gpu: int) -> None:
-        dll = bin_dir / "nemo_speech_asr_c.dll"
+        dll = bin_dir / C_ABI_DLL
         if not dll.is_file():
             raise RuntimeError(
-                f"NeMo-Speech.cpp not found at {dll}. Download {RELEASE_URL}, check it against "
-                "the .sha256 on the release page, and unzip it so that file exists (or pass "
-                "nemo_speech_bin=...)."
+                f"diarization.backend is 'sortformer' but NeMo-Speech.cpp was not found at {dll}. "
+                "Sophist does not download executables; install it by hand: "
+                + " | ".join(s.strip() for s in setup_steps(bin_dir.parent))
+                + " | Or set diarization.backend: pyannote."
             )
         self._dll_dir = os.add_dll_directory(str(bin_dir))
         lib = ctypes.CDLL(str(dll))

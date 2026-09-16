@@ -16,9 +16,10 @@ from rich.table import Table
 
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
-from .config import Config, TranscriptionConfig, load_config
+from .config import Config, DiarizationConfig, TranscriptionConfig, load_config
 from .context import Context
 from .diarization.embedder import SpeakerEmbedder
+from .diarization.factory import build_diarizer
 from .diarization.pyannote import PyannoteDiarizer
 from .diarization.speaker_registry import SpeakerRegistry
 from .orchestrator import CaptureOrchestrator
@@ -136,21 +137,36 @@ async def _run(ctx: Context) -> None:
         f"{stt.get('provider', '?')} on {stt.get('device', '?')})"
     )
 
-    diarizer = PyannoteDiarizer(cfg.diarization)
-    await diarizer.load()
-    ctx.diarizer = diarizer
-    console.print(
-        f"[green]✓[/green] Diarizer loaded ({diarizer.active_pipeline}, cuda, exclusive output)"
-    )
-    if diarizer.fallback_notice:
-        console.print(f"[yellow]![/yellow] {diarizer.fallback_notice}")
+    diarizer_model: str
+    if cfg.diarization.backend == "sortformer":
+        # Opt-in. Stable arrival-order labels, so no embedder and no
+        # cosine registry matching for loopback (orchestrator skips them).
+        sf = cfg.diarization.sortformer
+        sortformer = build_diarizer(cfg.diarization)
+        await sortformer.load()
+        ctx.diarizer = sortformer
+        diarizer_model = f"streaming sortformer 4spk-v2 ({sf.latency_mode})"
+        console.print(
+            f"[green]✓[/green] Diarizer loaded ({diarizer_model}, NeMo-Speech.cpp on cuda, "
+            "max 4 speakers)"
+        )
+    else:
+        diarizer = PyannoteDiarizer(cfg.diarization)
+        await diarizer.load()
+        ctx.diarizer = diarizer
+        diarizer_model = diarizer.active_pipeline
+        console.print(
+            f"[green]✓[/green] Diarizer loaded ({diarizer.active_pipeline}, cuda, exclusive output)"
+        )
+        if diarizer.fallback_notice:
+            console.print(f"[yellow]![/yellow] {diarizer.fallback_notice}")
 
-    # Reuses the diarization pipeline's embedding network when it exposes
-    # one; falls back to loading wespeaker standalone.
-    embedder = SpeakerEmbedder(cfg.diarization, shared_from=diarizer)
-    await embedder.load()
-    ctx.embedder = embedder
-    console.print(f"[green]✓[/green] Speaker embedder loaded ({embedder.source})")
+        # Reuses the diarization pipeline's embedding network when it exposes
+        # one; falls back to loading wespeaker standalone.
+        embedder = SpeakerEmbedder(cfg.diarization, shared_from=diarizer)
+        await embedder.load()
+        ctx.embedder = embedder
+        console.print(f"[green]✓[/green] Speaker embedder loaded ({embedder.source})")
 
     ctx.speaker_registry = SpeakerRegistry(
         threshold=cfg.diarization.embedding_threshold,
@@ -176,6 +192,11 @@ async def _run(ctx: Context) -> None:
     )
     ctx.vad_mic.load()
     console.print("[green]✓[/green] VAD loaded (silero, CPU, x2)")
+    if cfg.transcription.partials:
+        console.print(
+            f"[green]✓[/green] Streaming partials on (every {cfg.transcription.partial_interval_ms} ms, "
+            "yields to final chunks and local LLM rounds)"
+        )
 
     # Dev console (P5 §5e): track LLM calls server-side so the modal can
     # fetch full prompts. Bus + log are wired into the brain once Phase 1
@@ -187,7 +208,7 @@ async def _run(ctx: Context) -> None:
     ctx.metrics = MetricsCollector(ctx.bus)
     # Static stage info — model names, devices, etc.
     ctx.metrics.stage("transcribe").set_info(**ctx.transcriber.info())
-    ctx.metrics.stage("diarize").set_info(model=diarizer.active_pipeline, device="cuda")
+    ctx.metrics.stage("diarize").set_info(model=diarizer_model, device="cuda")
     ctx.metrics.stage("llm").set_info(
         model=f"fast {cfg.brain.fast.provider}:{cfg.brain.fast.model} · "
         f"deep {cfg.brain.deep.provider}:{cfg.brain.deep.model}"
@@ -365,7 +386,18 @@ async def _doctor(config_path: str) -> None:
     if not _doctor_transcription(cfg.transcription):
         ok = False
 
-    if not cfg.diarization.hf_token or cfg.diarization.hf_token == "YOUR_HUGGINGFACE_TOKEN":
+    if cfg.transcription.partials:
+        console.print(
+            f"[green]✓[/green] streaming partials: on, every {cfg.transcription.partial_interval_ms} ms "
+            "(skipped while other GPU work runs)"
+        )
+    else:
+        console.print("[dim]·[/dim] streaming partials: off (transcription.partials: false)")
+
+    if cfg.diarization.backend == "sortformer":
+        if not _doctor_sortformer(cfg.diarization):
+            ok = False
+    elif not cfg.diarization.hf_token or cfg.diarization.hf_token == "YOUR_HUGGINGFACE_TOKEN":
         console.print(
             "[yellow]![/yellow] diarization.hf_token not set. "
             "Diarization will fail. Get a token at https://huggingface.co/settings/tokens"
@@ -430,6 +462,49 @@ def _doctor_transcription(tcfg: TranscriptionConfig) -> bool:
         f"(CTranslate2 {ctranslate2.__version__}) — {torch.cuda.get_device_name(0)}"
     )
     return True
+
+
+def _doctor_sortformer(dcfg: DiarizationConfig) -> bool:
+    """diarization.backend: sortformer. Check the hand-installed NeMo-Speech.cpp
+    runtime (dir, DLL loads) and the model file. Never downloads anything and
+    never creates a CUDA context."""
+    from .diarization.sortformer_stream import (
+        gguf_status,
+        probe_runtime,
+        resolve_runtime_bin,
+        setup_steps,
+    )
+
+    sf = dcfg.sortformer
+    console.print(
+        f"[green]✓[/green] diarization backend: sortformer (streaming 4spk-v2, latency_mode {sf.latency_mode}, "
+        "max 4 speakers; mic stays 'You', Discord attribution unchanged)"
+    )
+    ok = True
+    probe = probe_runtime(sf.runtime_dir)
+    if probe.loadable:
+        console.print(f"[green]✓[/green] NeMo-Speech.cpp {probe.version}: {probe.dll_path}")
+    else:
+        where = sf.runtime_dir or resolve_runtime_bin(None).parent
+        if not probe.dll_found:
+            console.print(f"[red]✗[/red] NeMo-Speech.cpp runtime not found in {where}")
+        else:
+            console.print(f"[red]✗[/red] NeMo-Speech.cpp runtime is present but does not load: {probe.detail}")
+        console.print("  Sophist never downloads executables. Install it by hand:")
+        for i, step in enumerate(setup_steps(sf.runtime_dir), 1):
+            console.print(f"  {step}" if step.startswith("  ") else f"  {i}. {step}")
+        console.print("  Or set diarization.backend: pyannote in config/config.yaml.")
+        ok = False
+
+    have_model, where_model = gguf_status(sf.gguf_path)
+    if have_model:
+        console.print(f"[green]✓[/green] Sortformer model: {where_model}")
+    elif sf.gguf_path is not None:
+        console.print(f"[red]✗[/red] {where_model}")
+        ok = False
+    else:
+        console.print(f"[yellow]![/yellow] Sortformer model: {where_model}")
+    return ok
 
 
 async def _doctor_diarization(pipeline_id: str, token: str) -> bool:
