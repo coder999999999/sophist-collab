@@ -61,7 +61,7 @@ async def test_tap_respond_emits_act_state_and_tap_play() -> None:
 async def test_tap_lookup_with_text_uses_sources_and_bypasses_budget() -> None:
     wiki = FakeSource("wikipedia")
     provider = ScriptedProvider(
-        replies=[{"relevant": True, "title": "Stripe webhooks retry failed deliveries for 3 days", "body": "line one"}]
+        replies=[{"passage": 1, "title": "Stripe webhooks retry failed deliveries for 3 days", "body": "line one"}]
     )
     p = make_pipeline(provider, sources={"wikipedia": wiki}, config=make_config(lookup_budget_per_minute=1))
     await _conversation(p)
@@ -88,7 +88,7 @@ async def test_tap_fact_check_without_text_picks_query_then_verdict() -> None:
     provider = ScriptedProvider(
         replies=[
             {"query": "Atlas migration Friday", "quote": "ship the Atlas migration"},
-            {"verdict": "contradicts", "title": "Atlas migration is scheduled for Monday", "body": "per notes"},
+            {"verdict": "contradicts", "passage": 1, "title": "Atlas migration is scheduled for Monday", "body": "per notes"},
         ]
     )
     p = make_pipeline(provider, sources={"web": web})
@@ -158,7 +158,7 @@ async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
     wiki = FakeSource("wikipedia")
     provider = ScriptedProvider(
         replies=[
-            {"relevant": True, "title": "Stripe is a payments company", "body": "b"},
+            {"passage": 1, "title": "Stripe is a payments company", "body": "b"},
         ]
     )
     p = make_pipeline(provider, sources={"wikipedia": wiki})
@@ -177,8 +177,8 @@ async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
 async def test_auto_trigger_irrelevant_or_unclear_stays_quiet() -> None:
     provider = ScriptedProvider(
         replies=[
-            {"relevant": False, "title": "Unrelated", "body": ""},
-            {"verdict": "unclear", "title": "Can't tell", "body": ""},
+            {"passage": 0, "title": "Unrelated", "body": ""},
+            {"verdict": "supports", "passage": 0, "title": "No passage settles it", "body": ""},
         ]
     )
     p = make_pipeline(provider, sources={"web": FakeSource("web")})

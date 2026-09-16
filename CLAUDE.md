@@ -239,11 +239,12 @@ Inherited from v1, still used:
 - `discord_bot.state`, `discord_bot.audio_activity`, `discord_bot.post`
 - `error` — `{source, message}`
 
-New for collab:
-- `collab.summary` — `{now, recent_bullets, ts}`
-- `collab.lookup` — `{trigger_text, source, title, body, url, ts}`
-- `collab.suggestion` — `{kind, text, anchor_utterance_id, ts}`
-- `collab.goal_changed` — `{goal_text, sources, verbosity}`
+Sidekick v3 (payloads in `docs/sidekick-contract.md`, the source of truth):
+- `collab.topic`, `collab.play`, `collab.goal_changed` (`{text, mode_override, chattiness}`)
+- `brain.call`, `brain.act_state`, `brain.settings_changed`
+- `transcript.utterance` also carries `is_user` and `source: loopback|mic|bot`
+
+Retired with v3: `collab.summary`, `collab.lookup`, `collab.suggestion`.
 
 Gone (do NOT add):
 - `analysis.result`

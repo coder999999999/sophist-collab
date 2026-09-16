@@ -27,6 +27,7 @@ import structlog
 
 from ..event_bus import EventBus, Topics
 from .plays import (
+    QUOTE_MAX,
     TITLE_MAX,
     BufferedLine,
     Play,
@@ -92,19 +93,20 @@ _QUERY_SCHEMA: dict[str, Any] = {
 }
 
 _LOOKUP_SYSTEM = """You turn search results into a note for someone in a live conversation. Reply with JSON only.
-relevant: false if the passages are not about what the conversation refers to.
-title: one line, at most 90 characters, the most useful fact about the query for this conversation. Concrete; no "This article".
-body: at most 3 short lines with only facts stated in the passages. No advice, no speculation."""
+passage: the number of the passage that is about QUERY as the conversation uses it, or 0 if none is.
+title: one line, at most 90 characters, the most useful fact from that passage for this conversation. Concrete; no "This article".
+body: at most 3 short lines with only facts stated in that passage. No advice, no speculation."""
 
 _LOOKUP_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "properties": {"relevant": {"type": "boolean"}, "title": {"type": "string"}, "body": {"type": "string"}},
-    "required": ["relevant", "title", "body"],
+    "properties": {"passage": {"type": "integer"}, "title": {"type": "string"}, "body": {"type": "string"}},
+    "required": ["passage", "title", "body"],
     "additionalProperties": False,
 }
 
 _CHECK_SYSTEM = """You fact-check one claim from a live conversation against search results. Reply with JSON only.
 verdict: supports if the passages back the claim, contradicts if they conflict with it, unclear if they don't settle it.
+passage: the number of the passage that best settles it, or 0 if none does.
 title: one line, at most 90 characters, stating what the sources say about the claim.
 body: at most 3 short lines citing what the passages say. Only facts stated in the passages."""
 
@@ -112,10 +114,11 @@ _CHECK_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "verdict": {"type": "string", "enum": ["supports", "contradicts", "unclear"]},
+        "passage": {"type": "integer"},
         "title": {"type": "string"},
         "body": {"type": "string"},
     },
-    "required": ["verdict", "title", "body"],
+    "required": ["verdict", "passage", "title", "body"],
     "additionalProperties": False,
 }
 
@@ -145,14 +148,15 @@ _RESPOND_STANCE: dict[str, str] = {
     "unknown": "Stance: clear and constructive.",
 }
 
-_EXPLAIN_SYSTEM = """Explain a term from a live conversation in plain words. Reply with JSON only.
+_EXPLAIN_SYSTEM = """Explain a term from a live conversation in plain words, as the conversation uses it. Reply with JSON only.
+passage: the number of the passage you relied on, or 0 if no passage is about this meaning of the term.
 title: "<term>: <definition>" in one line, at most 90 characters.
-body: at most 2 short lines of context relevant to the conversation. If passages are given, prefer them and don't contradict them."""
+body: at most 2 short lines on how the term applies here, using only what the transcript and that passage say."""
 
 _EXPLAIN_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "properties": {"title": {"type": "string"}, "body": {"type": "string"}},
-    "required": ["title", "body"],
+    "properties": {"passage": {"type": "integer"}, "title": {"type": "string"}, "body": {"type": "string"}},
+    "required": ["passage", "title", "body"],
     "additionalProperties": False,
 }
 
@@ -187,6 +191,17 @@ def _transcript(lines: Sequence[BufferedLine], target_id: str | None = None) -> 
         tgt = "   <TARGET" if target_id is not None and l.id == target_id else ""
         out.append(f"[{l.id}] {l.speaker}{mark}: {l.text}{tgt}")
     return "\n".join(out)
+
+
+def _chosen_passage(data: dict[str, Any], passages: Sequence[Passage]) -> Passage | None:
+    """The passage the model says it used (1-based), or None for 0 /
+    out-of-range / missing. Source attribution follows this, so a play
+    never links to a result the model ignored."""
+    try:
+        n = int(data.get("passage") or 0)
+    except (TypeError, ValueError):
+        return None
+    return passages[n - 1] if 1 <= n <= len(passages) else None
 
 
 def _passages_block(passages: Sequence[Passage]) -> str:
@@ -503,6 +518,7 @@ class DeepLane:
         if not passages:
             if origin == "tap":
                 raise ActionError(f'No results for "{clip(query, 60)}" on {", ".join(order) or "any source"}.')
+            logger.info("brain.deep.trigger_no_results", query=query, sources=list(order))
             return None
         user = (
             f"{self._goal_line()}QUERY: {query}\nFROM THE CONVERSATION: \"{quote}\"\n\n"
@@ -513,19 +529,23 @@ class DeepLane:
             verdict = str(data.get("verdict") or "unclear")
             if verdict not in ("supports", "contradicts", "unclear"):
                 verdict = "unclear"
+            chosen = _chosen_passage(data, passages)
+            if chosen is None:
+                verdict = "unclear"
             if origin == "auto" and verdict == "unclear":
                 return None  # quiet: an inconclusive auto check isn't worth a chip
             kind = "check"
         else:
             data = await self._call(run, action=action, system=_LOOKUP_SYSTEM, user=user, schema=_LOOKUP_SCHEMA)
-            if data.get("relevant") is False:
-                return None
+            chosen = _chosen_passage(data, passages)
+            if chosen is None:
+                return None  # grounded or nothing
             verdict = None
             kind = "fact"
         title = clip(str(data.get("title") or ""), TITLE_MAX)
         if not title:
             return None
-        top = passages[0]
+        top = chosen or passages[0]
         play = Play(
             id=self._state.next_play_id(),
             kind=kind,
@@ -533,7 +553,7 @@ class DeepLane:
             body=str(data.get("body") or "").strip()[:600],
             quote=quote,
             anchor_utterance_id=anchor_id,
-            source=source_name or top.source,
+            source=top.source or source_name or "web",
             url=top.url_or_path or None,
             verdict=verdict,
             origin=origin,
@@ -569,7 +589,7 @@ class DeepLane:
         if not bullets:
             raise ActionError("The model didn't return anything usable; try again.")
         found = find_quote(str(data.get("quote") or ""), [anchor])
-        quote = found[1] if found else excerpt(anchor.text)
+        quote = excerpt(found[1], QUOTE_MAX) if found else excerpt(anchor.text)
         play = Play(
             id=self._state.next_play_id(),
             kind="scaffold",
@@ -614,7 +634,7 @@ class DeepLane:
         title = clip(str(data.get("title") or ""), TITLE_MAX)
         if not title:
             raise ActionError(f'Couldn\'t explain "{clip(term, 60)}".')
-        top = passages[0] if passages else None
+        top = _chosen_passage(data, passages)
         play = Play(
             id=self._state.next_play_id(),
             kind="explain",
@@ -622,7 +642,7 @@ class DeepLane:
             body=str(data.get("body") or "").strip()[:400],
             quote=quote,
             anchor_utterance_id=anchor_id,
-            source=(source_name or top.source) if top else "model",
+            source=(top.source or source_name or "web") if top else "model",
             url=(top.url_or_path or None) if top else None,
             origin="tap",
             request_id=request_id,

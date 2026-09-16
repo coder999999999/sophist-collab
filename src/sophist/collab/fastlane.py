@@ -46,6 +46,10 @@ _TICK_SECONDS = 0.25
 # A speaker change only closes a "turn" worth a round if it carried at
 # least this many new words — backchannels ("yeah", "right") don't count.
 _TURN_MIN_WORDS = 6
+# ...and only if the last round started at least this long ago. Measured
+# live: without it, quick back-and-forth fires a round on nearly every
+# line (~1.5 s apart), which keeps the GPU busy for little new signal.
+_TURN_MIN_GAP_SECONDS = 4.0
 # Mode hysteresis: switching away from an established mode needs this
 # much confidence, so the chip doesn't flicker round to round.
 _MODE_SWITCH_CONFIDENCE = 0.6
@@ -53,7 +57,7 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
-topic: one short present-tense sentence saying what is being discussed right now. Be concrete: names, numbers, decisions. Never "the speakers are talking".
+topic: one short sentence naming what is being discussed right now, e.g. "Whether to ship the Atlas migration this sprint". Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = banter, no agenda. debate = disagreement, claims and rebuttals. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
@@ -197,10 +201,15 @@ class FastLane:
             return False
         if self._new_words >= self._cfg.min_new_words:
             return True
-        if self._turn_closed and self._new_words >= _TURN_MIN_WORDS:
+        now = self._clock()
+        if (
+            self._turn_closed
+            and self._new_words >= _TURN_MIN_WORDS
+            and (self._last_round_at is None or now - self._last_round_at >= _TURN_MIN_GAP_SECONDS)
+        ):
             return True
         ref = self._last_round_at if self._last_round_at is not None else self._pending_since
-        return self._clock() - ref >= self._cfg.max_interval_seconds
+        return now - ref >= self._cfg.max_interval_seconds
 
     async def maybe_run(self) -> FastRound | None:
         if self.busy or not self.should_run():
