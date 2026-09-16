@@ -44,7 +44,14 @@ def apply_process_limits(cfg: PerformanceConfig) -> None:
     os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
     try:
+        from ctypes import wintypes
+
         kernel32 = ctypes.windll.kernel32
+        # HANDLEs are pointer-sized; without these prototypes ctypes passes
+        # GetCurrentProcess()'s -1 as a 32-bit int and the call fails.
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.SetPriorityClass.restype = wintypes.BOOL
         ok = kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), _PRIORITY_CLASS[cfg.priority])
         if not ok:
             logger.warning("performance.priority_failed", priority=cfg.priority)

@@ -15,13 +15,16 @@ from sophist.performance import THREADS_ENV, apply_process_limits, cpu_threads
 def test_apply_process_limits_sets_threads_env(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[Any] = []
 
-    class _K32:
-        def GetCurrentProcess(self) -> int:
-            return 1
+    class _Fn:
+        def __init__(self, fn: Any) -> None:
+            self.fn = fn
 
-        def SetPriorityClass(self, h: int, cls: int) -> int:
-            calls.append(cls)
-            return 1
+        def __call__(self, *a: Any) -> Any:
+            return self.fn(*a)
+
+    class _K32:
+        GetCurrentProcess = _Fn(lambda: 1)
+        SetPriorityClass = _Fn(lambda h, cls: calls.append(cls) or 1)
 
     import ctypes
 
