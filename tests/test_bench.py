@@ -51,7 +51,10 @@ def _cfg(**brain: Any) -> Config:
 
 
 def _u(uid: str, speaker: str, words: int, t: float, *, is_user: bool = False) -> ReplayUtterance:
-    return ReplayUtterance(uid, speaker, " ".join(f"w{i}" for i in range(words)), t, is_user, f"S_{speaker}")
+    # First word "staging" keeps fake topics ("...rollback on staging...")
+    # grounded, so the fast lane's topic check doesn't drop them.
+    text = " ".join(["staging", *(f"w{i}" for i in range(1, words))])
+    return ReplayUtterance(uid, speaker, text, t, is_user, f"S_{speaker}")
 
 
 def _input(utterances: list[ReplayUtterance], goal: str = "") -> BenchInput:
@@ -266,7 +269,9 @@ async def test_virtual_clock_hand_computed_rounds() -> None:
 
 async def test_virtual_clock_matches_cadence_rules_on_fixture() -> None:
     provider = ScriptedProvider()
-    provider.default = fast_reply()
+    # A topic word that recurs through the fixture, so every round's topic
+    # passes the fast lane's grounding check and marks the round time.
+    provider.default = fast_reply(topic="The migration plan")
     inp = load_input(None, fixture=True)
     result = await _replay(inp, provider, speed=0.0)
     predicted = predict_rounds(inp.utterances, FastLaneConfig(model="x"))
