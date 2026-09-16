@@ -6,10 +6,11 @@ frozen contract in docs/sidekick-contract.md.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import structlog
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel
 
 from ..config import masked_config_dump
@@ -67,6 +68,11 @@ class BrainAct(BaseModel):
     action: Literal["lookup", "fact_check", "respond", "explain", "catch_up"]
     anchor_utterance_id: str | None = None
     text: str | None = None
+
+
+class PlayFeedback(BaseModel):
+    play_id: str
+    vote: Literal["up", "down", "pin", "dismiss"]
 
 
 def build_api_router(ctx: Context) -> APIRouter:
@@ -140,6 +146,23 @@ def build_api_router(ctx: Context) -> APIRouter:
             raise HTTPException(400, "Tap a line or select some text first.")
         request_id = p.act(body.action, body.anchor_utterance_id, body.text)
         return {"request_id": request_id}
+
+    @router.post("/collab/feedback", status_code=204)
+    async def collab_feedback(body: PlayFeedback) -> Response:
+        """WP9: append the vote (+ a snapshot of the play) to the current
+        session's feedback.jsonl. No-op when not recording."""
+        p = ctx.collab_pipeline
+        play = p.state.find_play(body.play_id) if p is not None else None
+        if ctx.recorder is not None:
+            ctx.recorder.append_feedback(
+                {
+                    "play_id": body.play_id,
+                    "vote": body.vote,
+                    "ts": datetime.now(UTC).isoformat(),
+                    "play": play,
+                }
+            )
+        return Response(status_code=204)
 
     # ── Brain providers + ledger (sidekick v3) ─────────────────────────────
 

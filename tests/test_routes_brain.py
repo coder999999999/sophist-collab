@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -124,7 +125,7 @@ async def test_state_topic_utterances_plays_and_ledger(api: Any) -> None:
     assert set(ledger["lanes"]["fast"]) == {"provider", "model", "calls", "p50_ms", "p95_ms", "cost_usd"}
 
 
-async def test_act_202_then_play(tmp_path: Path) -> None:
+async def test_act_202_then_play_and_feedback_file(tmp_path: Path) -> None:
     provider = ScriptedProvider(
         replies=[{"title": "Respond to Alice", "bullets": ["a", "b", "c"], "quote": "rollback"}]
     )
@@ -142,11 +143,33 @@ async def test_act_202_then_play(tmp_path: Path) -> None:
         ledger = (await client.get("/api/brain/ledger")).json()
         assert ledger["lanes"]["deep"]["calls"] == 1 and ledger["recent"][0]["action"] == "respond"
 
+        r = await client.post("/api/collab/feedback", json={"play_id": plays[0]["id"], "vote": "up"})
+        assert r.status_code == 204
+        session = ctx.recorder.current_dir  # type: ignore[union-attr]
+        assert session is not None
+        (line,) = (session / "feedback.jsonl").read_text("utf-8").splitlines()
+        record = json.loads(line)
+        assert record["play_id"] == plays[0]["id"] and record["vote"] == "up"
+        assert record["play"]["title"] == "Respond to Alice" and record["ts"]
+
+        assert (await client.post("/api/collab/feedback", json={"play_id": "p1", "vote": "meh"})).status_code == 422
         assert (await client.post("/api/brain/act", json={"action": "dance"})).status_code == 422
         r = await client.post("/api/brain/act", json={"action": "lookup", "anchor_utterance_id": None, "text": None})
         assert r.status_code == 400
         assert (await client.post("/api/brain/act", json={"action": "catch_up"})).status_code == 202
         await ctx.collab_pipeline.deep.wait_idle()
+    finally:
+        await client.aclose()
+        await ctx.collab_pipeline.close()
+        await ctx.recorder.close()  # type: ignore[union-attr]
+
+
+async def test_feedback_is_noop_204_when_not_recording(tmp_path: Path) -> None:
+    client, ctx = await _app(tmp_path, recording=False)
+    try:
+        r = await client.post("/api/collab/feedback", json={"play_id": "p9", "vote": "dismiss"})
+        assert r.status_code == 204
+        assert not (tmp_path / "sessions").exists()
     finally:
         await client.aclose()
         await ctx.collab_pipeline.close()
