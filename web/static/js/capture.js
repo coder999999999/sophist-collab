@@ -1,0 +1,149 @@
+// Capture control, audio device prefs, recording consent, and the calm
+// first-run / "listening…" states that replace an empty conversation.
+
+import { $, h, storageGet, storageSet, toast } from "./dom.js";
+
+const AUDIO_KEY = "sophist:audio";
+const CONSENT_KEY = "sophist:consent";
+
+export function cloudLanes(settings) {
+  if (!settings) return [];
+  const out = [];
+  for (const lane of ["fast", "deep"]) {
+    const id = settings[lane]?.provider;
+    if (!id) continue;
+    const prov = (settings.providers || []).find((p) => p.id === id);
+    if (prov ? prov.cloud : id !== "ollama") out.push({ lane, provider: id, label: prov?.label || id });
+  }
+  return out;
+}
+
+// Cloud lanes grouped by provider: [{ provider, label, lanes: ["fast", "deep"] }]
+export function cloudProviders(settings) {
+  const out = new Map();
+  for (const c of cloudLanes(settings)) {
+    if (!out.has(c.provider)) out.set(c.provider, { provider: c.provider, label: c.label, lanes: [] });
+    out.get(c.provider).lanes.push(c.lane);
+  }
+  return [...out.values()];
+}
+
+export function laneWords(lanes) {
+  return lanes.length > 1 ? `${lanes.join(" and ")} lanes` : `${lanes[0]} lane`;
+}
+
+export function fillDeviceSelect(select, devices, { loopback, value }) {
+  const opts = [];
+  if (loopback) opts.push(h("option", { value: "" }, "Default output (what you hear)"));
+  else opts.push(h("option", { value: "" }, "No microphone"));
+  for (const d of devices || []) {
+    if (!!d.is_loopback !== loopback) continue;
+    opts.push(h("option", { value: String(d.index) }, d.name + (d.is_default ? " · default" : "")));
+  }
+  select.replaceChildren(...opts);
+  select.value = value == null ? "" : String(value);
+  if (select.value !== (value == null ? "" : String(value))) select.value = "";
+}
+
+export function initCapture(ctx) {
+  const { store, transport } = ctx;
+  const firstrun = $("firstrun");
+  const listening = $("listening");
+  const consent = $("fr-consent");
+  const frLoop = $("fr-loop");
+  const frMic = $("fr-mic");
+  const frStart = $("fr-start");
+  const frCloud = $("fr-cloud");
+  let busy = false;
+
+  const prefs = () => storageGet(AUDIO_KEY, { loopback: null, mic: null }) || { loopback: null, mic: null };
+  const hasConsent = () => storageGet(CONSENT_KEY, false) === true;
+
+  function setPrefs(next) {
+    storageSet(AUDIO_KEY, { ...prefs(), ...next });
+    store.emit("devices");
+  }
+
+  async function loadDevices() {
+    const r = await transport.get("/api/devices");
+    store.devices = r?.devices || [];
+    store.emit("devices");
+  }
+
+  function renderDevices() {
+    const p = prefs();
+    fillDeviceSelect(frLoop, store.devices, { loopback: true, value: p.loopback });
+    fillDeviceSelect(frMic, store.devices, { loopback: false, value: p.mic });
+  }
+
+  function render() {
+    const live = store.isListening;
+    const empty = store.utterances.length === 0;
+    const showFirst = empty && !live;
+    if (showFirst && firstrun.hidden) requestAnimationFrame(() => { $("scroller").scrollTop = 0; });
+    firstrun.hidden = !showFirst;
+    listening.hidden = !(empty && live);
+    consent.checked = hasConsent();
+    frStart.disabled = busy || !consent.checked;
+    frStart.textContent = busy ? "Starting…" : "Start listening";
+    const cloud = cloudProviders(store.settings);
+    frCloud.hidden = cloud.length === 0;
+    if (cloud.length) {
+      frCloud.textContent = `Transcript text (never audio) goes to ${cloud.map((c) => `${c.label} (${laneWords(c.lanes)})`).join(" and ")}. Change this in Settings.`;
+    }
+    store.emit("ui", { busy });
+  }
+
+  async function start() {
+    if (busy) return;
+    if (!hasConsent()) {
+      firstrun.hidden = false;
+      consent.focus();
+      toast("Tick the box confirming the others know first.", { timeout: 5000 });
+      return;
+    }
+    busy = true;
+    render();
+    const p = prefs();
+    try {
+      await transport.send("POST", "/api/capture/start", { loopback_device_index: p.loopback, mic_device_index: p.mic });
+    } catch (err) {
+      toast(`Couldn't start listening: ${err.detail || err.message}`, { kind: "error", timeout: 12000 });
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function stop() {
+    if (busy) return;
+    busy = true;
+    render();
+    try {
+      await transport.send("POST", "/api/capture/stop", {});
+    } catch (err) {
+      toast(`Couldn't stop: ${err.detail || err.message}`, { kind: "error", timeout: 10000 });
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  consent.addEventListener("change", () => {
+    storageSet(CONSENT_KEY, consent.checked);
+    render();
+  });
+  frLoop.addEventListener("change", () => setPrefs({ loopback: frLoop.value === "" ? null : Number(frLoop.value) }));
+  frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? null : Number(frMic.value) }));
+  frStart.addEventListener("click", start);
+
+  store.on("devices", renderDevices);
+  for (const t of ["reset", "utterance", "capture", "settings"]) store.on(t, render);
+  render();
+
+  return {
+    start, stop, loadDevices, prefs, setPrefs,
+    toggle: () => (store.isListening ? stop() : start()),
+    isBusy: () => busy,
+  };
+}

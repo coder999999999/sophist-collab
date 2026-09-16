@@ -1,0 +1,454 @@
+// Demo transport (?demo=1). Replays fixtures/demo-session.json as if it were
+// the backend: same REST paths, same event topics, same payload shapes as
+// docs/sidekick-contract.md. Nothing here touches the network except loading
+// the fixture file.
+//
+// URL knobs:  ?demo=1            first-run state; press Start to play the call
+//             &join=1            open mid-call (older plays, catch-me-up pill)
+//             &speed=4           replay speed (default from fixture, 4x)
+//             &stress=2000       seed N extra utterances before joining (perf check)
+
+import { ApiError } from "./api.js";
+import { snippet } from "./dom.js";
+
+const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
+const CHATTINESS = ["quiet", "normal", "chatty"];
+const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up"];
+const VOTES = ["up", "down", "pin", "dismiss"];
+const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup" };
+
+const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// USD per token (in, out). Demo-only estimates, matched on model substring.
+const RATES = [
+  ["sonnet", 3e-6, 15e-6], ["haiku", 1e-6, 5e-6], ["flash-lite", 0.3e-6, 2.5e-6],
+  ["deepseek", 0.14e-6, 0.28e-6], ["gpt-5.4-mini", 0.75e-6, 4.5e-6], ["luna", 0.2e-6, 1.2e-6],
+];
+
+export async function createDemoTransport(params) {
+  const res = await fetch("./fixtures/demo-session.json");
+  if (!res.ok) throw new Error(`Demo fixture missing (HTTP ${res.status}).`);
+  const fx = await res.json();
+
+  const speed = Number(params.get("speed")) || fx.meta.speed || 4;
+  const stressN = Math.min(Number(params.get("stress")) || 0, 20000);
+
+  let handlers = {};
+  let session = 0;
+  let prefix = "";
+  let clockBase = Date.now();
+  let scriptT = 0;
+  let idx = 0;
+  let running = false;
+  let lastWall = performance.now();
+  let counters = { tap: 0, req: 0, call: 0 };
+  let detected = { mode: "unknown", mode_confidence: 0 };
+
+  const srv = {
+    utterances: [], plays: [], topic: null, calls: [],
+    goal: clone(fx.goal), settings: clone(fx.settings),
+    capture: { state: "stopped", device_name: "" },
+  };
+
+  const iso = (t) => new Date(clockBase + t * 1000).toISOString();
+  const emit = (topic, data) => handlers.onEvent?.(topic, data);
+  const providerOf = (id) => srv.settings.providers.find((p) => p.id === id);
+
+  function costFor(lane, inTok, outTok) {
+    const { provider, model } = srv.settings[lane];
+    if (!providerOf(provider)?.cloud) return 0;
+    const rate = RATES.find(([k]) => model.includes(k)) || ["", 1e-6, 5e-6];
+    return +(inTok * rate[1] + outTok * rate[2]).toFixed(5);
+  }
+
+  function materialize(ev, t) {
+    const d = clone(ev.data);
+    const p = (id) => (id ? `${prefix}${id}` : id);
+    switch (ev.topic) {
+      case "transcript.utterance":
+        d.id = p(d.id);
+        d.timestamp = iso(t);
+        break;
+      case "collab.topic":
+        d.anchor_utterance_id = p(d.anchor_utterance_id);
+        d.ts = iso(t);
+        detected = { mode: d.mode, mode_confidence: d.mode_confidence };
+        if (srv.goal.mode_override) {
+          d.mode = srv.goal.mode_override;
+          d.mode_confidence = 1;
+          d.mode_source = "user";
+        }
+        break;
+      case "collab.play": {
+        d.id = p(d.id);
+        d.anchor_utterance_id = p(d.anchor_utterance_id);
+        d.ts = iso(t);
+        Object.assign(d, srv.settings[d.lane]);
+        d.cost_usd = d.lane === "deep" ? costFor("deep", 3100, 320) : costFor("fast", 1500, 150);
+        break;
+      }
+      case "brain.call":
+        d.id = p(d.id);
+        d.ts = iso(t);
+        Object.assign(d, srv.settings[d.lane]);
+        d.cost_usd = costFor(d.lane, d.input_tokens, d.output_tokens);
+        break;
+      default:
+        break;
+    }
+    return d;
+  }
+
+  function record(topic, d) {
+    const cap = stressN ? Infinity : 300;
+    if (topic === "transcript.utterance") {
+      srv.utterances.push(d);
+      if (srv.utterances.length > cap) srv.utterances.shift();
+    } else if (topic === "collab.play") {
+      srv.plays.push(d);
+      if (srv.plays.length > (stressN ? Infinity : 50)) srv.plays.shift();
+    } else if (topic === "collab.topic") {
+      srv.topic = d;
+    } else if (topic === "brain.call") {
+      srv.calls.push(d);
+      if (srv.calls.length > 5000) srv.calls.shift();
+    }
+  }
+
+  function fire(ev, t, silent = false) {
+    const d = materialize(ev, t);
+    record(ev.topic, d);
+    if (!silent) emit(ev.topic, d);
+  }
+
+  function captureListening() {
+    const loop = fx.devices.find((d) => d.is_loopback && d.is_default) || fx.devices[0];
+    const mic = fx.devices.find((d) => !d.is_loopback && d.is_default);
+    return {
+      state: "listening", source: "wasapi", device_name: loop.name,
+      loopback_device_name: loop.name, mic_device_name: mic?.name || null, mic_enabled: !!mic,
+      started_at: new Date(clockBase).toISOString(),
+    };
+  }
+
+  function newSession({ listening, t0 = 0 }) {
+    session += 1;
+    prefix = `s${session}-`;
+    idx = 0;
+    scriptT = t0;
+    clockBase = Date.now() - t0 * 1000;
+    counters = { tap: 0, req: 0, call: 0 };
+    detected = { mode: "unknown", mode_confidence: 0 };
+    srv.utterances = [];
+    srv.plays = [];
+    srv.topic = null;
+    srv.calls = [];
+    srv.capture = listening ? captureListening() : { state: "stopped", device_name: "" };
+    running = listening;
+    lastWall = performance.now();
+  }
+
+  function simulateReconnect(delay = 350) {
+    handlers.onClose?.();
+    setTimeout(() => handlers.onOpen?.(), delay);
+  }
+
+  function seedStress(n) {
+    const utts = fx.timeline.filter((e) => e.topic === "transcript.utterance").map((e) => e.data);
+    const plays = fx.timeline.filter((e) => e.topic === "collab.play").map((e) => e.data);
+    const start = -600 - n * 2.5;
+    for (let i = 0; i < n; i++) {
+      const t = start + i * 2.5;
+      const u = { ...clone(utts[i % utts.length]), id: `${prefix}x${i}`, timestamp: iso(t) };
+      srv.utterances.push(u);
+      if (i % 20 === 5) {
+        const pl = clone(plays[Math.floor(i / 20) % plays.length]);
+        Object.assign(pl, { id: `${prefix}xp${i}`, anchor_utterance_id: u.id, ts: iso(t + 2), quote: u.text.slice(0, 40) });
+        srv.plays.push(pl);
+      }
+    }
+  }
+
+  function joinMidCall() {
+    newSession({ listening: true, t0: fx.meta.join_at });
+    if (stressN) seedStress(stressN);
+    for (const ev of fx.prelude) fire(ev, ev.t, true);
+    while (idx < fx.timeline.length && fx.timeline[idx].t <= scriptT) {
+      fire(fx.timeline[idx], fx.timeline[idx].t, true);
+      idx += 1;
+    }
+  }
+
+  function tick() {
+    const nowWall = performance.now();
+    const dt = (nowWall - lastWall) / 1000;
+    lastWall = nowWall;
+    if (!running) return;
+    scriptT += dt * speed;
+    while (idx < fx.timeline.length && fx.timeline[idx].t <= scriptT) {
+      fire(fx.timeline[idx], fx.timeline[idx].t);
+      idx += 1;
+    }
+    if (idx >= fx.timeline.length && scriptT > fx.meta.duration + 16) {
+      // Loop: a fresh call starts, the UI rebuilds through its reconnect path.
+      newSession({ listening: true });
+      simulateReconnect();
+    }
+  }
+  setInterval(tick, 100);
+
+  // ── REST: reads ───────────────────────────────────────────────────────────
+
+  function ledger() {
+    const pct = (arr, p) => (arr.length ? arr[Math.max(0, Math.ceil(p * arr.length) - 1)] : null);
+    const lanes = {};
+    let total = 0;
+    for (const lane of ["fast", "deep"]) {
+      const calls = srv.calls.filter((c) => c.lane === lane);
+      const ms = calls.filter((c) => c.ok).map((c) => c.total_ms).sort((a, b) => a - b);
+      const cost = calls.reduce((s, c) => s + (c.cost_usd || 0), 0);
+      total += cost;
+      lanes[lane] = { ...srv.settings[lane], calls: calls.length, p50_ms: pct(ms, 0.5), p95_ms: pct(ms, 0.95), cost_usd: +cost.toFixed(5) };
+    }
+    return { totals: { calls: srv.calls.length, cost_usd: +total.toFixed(5) }, lanes, recent: clone(srv.calls.slice(-50)) };
+  }
+
+  async function get(path) {
+    await wait(40 + Math.random() * 80);
+    const url = new URL(path, location.origin);
+    const limit = Number(url.searchParams.get("limit")) || 0;
+    const tail = (arr, n) => (stressN ? arr : arr.slice(-n));
+    switch (url.pathname) {
+      case "/api/state":
+        return { collab: clone(srv.goal), topic: clone(srv.topic), capture: clone(srv.capture), version: "demo" };
+      case "/api/collab/topic":
+        return srv.topic ? clone(srv.topic) : {};
+      case "/api/collab/plays":
+        return { plays: clone(tail(srv.plays, limit || 50)) };
+      case "/api/collab/utterances":
+        return { utterances: clone(tail(srv.utterances, limit || 300)) };
+      case "/api/collab/goal":
+        return clone(srv.goal);
+      case "/api/brain/settings":
+        return clone(srv.settings);
+      case "/api/brain/ledger":
+        return ledger();
+      case "/api/devices":
+        return { devices: clone(fx.devices) };
+      default:
+        return null;
+    }
+  }
+
+  // ── REST: writes ──────────────────────────────────────────────────────────
+
+  function putGoal(body = {}) {
+    if ("text" in body && body.text != null && typeof body.text !== "string") throw new ApiError(400, "Goal text must be a string.");
+    if ("mode_override" in body && body.mode_override !== null && !MODES.includes(body.mode_override)) {
+      throw new ApiError(400, `Unknown mode "${body.mode_override}". Use one of: ${MODES.join(", ")}.`);
+    }
+    if ("chattiness" in body && !CHATTINESS.includes(body.chattiness)) {
+      throw new ApiError(400, `Chattiness must be quiet, normal, or chatty.`);
+    }
+    for (const k of ["text", "mode_override", "chattiness"]) if (k in body) srv.goal[k] = body[k];
+    emit("collab.goal_changed", clone(srv.goal));
+    if ("mode_override" in body && srv.topic) {
+      const s = session;
+      setTimeout(() => {
+        if (s !== session || !srv.topic) return;
+        const d = clone(srv.topic);
+        d.beat_break = false;
+        d.ts = iso(scriptT);
+        if (srv.goal.mode_override) Object.assign(d, { mode: srv.goal.mode_override, mode_confidence: 1, mode_source: "user" });
+        else Object.assign(d, detected, { mode_source: "auto" });
+        srv.topic = d;
+        emit("collab.topic", d);
+      }, 500);
+    }
+    return clone(srv.goal);
+  }
+
+  function putSettings(body = {}) {
+    const next = clone(srv.settings);
+    if ("cloud_transcript_consent" in body) next.cloud_transcript_consent = !!body.cloud_transcript_consent;
+    for (const lane of ["fast", "deep"]) {
+      if (!body[lane]) continue;
+      const { provider, model } = body[lane];
+      const prov = next.providers.find((p) => p.id === provider);
+      if (!prov) throw new ApiError(400, `Unknown provider "${provider}" for the ${lane} lane.`);
+      if (!prov.available) throw new ApiError(400, prov.reason || `${prov.label} is not available.`);
+      if (!model || !String(model).trim()) throw new ApiError(400, `Pick a model for the ${lane} lane.`);
+      next[lane] = { provider, model: String(model).trim() };
+    }
+    if (!next.cloud_transcript_consent) {
+      for (const lane of ["fast", "deep"]) {
+        const prov = next.providers.find((p) => p.id === next[lane].provider);
+        if (!prov?.cloud) continue;
+        if (body[lane]) throw new ApiError(400, "Tick 'send transcript text to cloud models' first.");
+        throw new ApiError(400, `Switch the ${lane} lane to Local (Ollama) before turning off cloud consent.`);
+      }
+    }
+    srv.settings = next;
+    emit("brain.settings_changed", clone(next));
+    return clone(next);
+  }
+
+  function quoteFor(anchor, text) {
+    if (text) {
+      const q = text.slice(0, 80);
+      if (anchor?.text.includes(q)) return q;
+      const hit = srv.utterances.find((u) => u.text.includes(q));
+      if (hit) return q;
+    }
+    if (!anchor) return "";
+    const t = anchor.text;
+    if (t.length <= 80) return t;
+    const cut = t.lastIndexOf(" ", 80);
+    return t.slice(0, cut > 20 ? cut : 80);
+  }
+
+  function pickResponse(action, anchorBase, text) {
+    const spec = fx.actions[action];
+    if (action === "explain") {
+      if (!text) return spec.noText;
+      const lower = text.toLowerCase();
+      const key = Object.keys(spec.byText).find((k) => lower.includes(k));
+      return key ? { latency_ms: 3400, ...spec.byText[key] } : spec.default;
+    }
+    if (action === "catch_up") {
+      const have = new Set(srv.utterances.map((u) => u.id.slice(prefix.length)));
+      const entry = [...spec.byAfter].reverse().find((e) => have.has(e.after));
+      return entry ? { kind: "catchup", source: "model", ...entry } : { error: "Nothing to catch up on yet. Give it a few lines.", latency_ms: 400 };
+    }
+    return spec.byAnchor[anchorBase] || spec.default;
+  }
+
+  function act(body = {}) {
+    if (!ACTIONS.includes(body.action)) throw new ApiError(400, `Unknown action "${body.action}".`);
+    const latest = srv.utterances.at(-1);
+    if (!latest) throw new ApiError(400, "Nothing to work on yet. Wait for someone to speak.");
+    let anchor = latest;
+    if (body.anchor_utterance_id) {
+      anchor = srv.utterances.find((u) => u.id === body.anchor_utterance_id);
+      if (!anchor) throw new ApiError(400, "That line is no longer in the buffer. Tap a more recent one.");
+    }
+    if (body.action === "catch_up") anchor = latest;
+    counters.req += 1;
+    const requestId = `${prefix}r${counters.req}`;
+    const text = typeof body.text === "string" && body.text.trim() ? body.text.trim() : null;
+    runAct(body.action, anchor, text, requestId);
+    return { request_id: requestId };
+  }
+
+  function runAct(action, anchor, text, requestId) {
+    const s = session;
+    const spec = fx.actions[action];
+    const resp = pickResponse(action, anchor.id.slice(prefix.length), text);
+    const snip = snippet(text || anchor.text, 40);
+    const fill = (str) => String(str || "").replaceAll("{snippet}", snip);
+    const total = Math.max(600, (resp.latency_ms || 4500) / 2); // tap work runs at 2x so "running" is visible
+    const state = (st, message) => emit("brain.act_state", {
+      request_id: requestId, action, anchor_utterance_id: anchor.id, state: st, message, ts: iso(scriptT),
+    });
+    const later = (ms, fn) => setTimeout(() => { if (s === session) fn(); }, ms);
+
+    later(150, () => state("running", fill(spec.steps[0])));
+    if (spec.steps[1] && !resp.error) later(150 + total * 0.45, () => state("running", fill(spec.steps[1])));
+    later(total, () => {
+      if (resp.error) {
+        state("error", resp.error);
+        return;
+      }
+      const inTok = 2400 + Math.round(Math.random() * 1200);
+      const outTok = 220 + Math.round(Math.random() * 180);
+      const cost = costFor("deep", inTok, outTok);
+      counters.call += 1;
+      const call = {
+        id: `${prefix}tc${counters.call}`, lane: "deep", action, ...srv.settings.deep,
+        input_tokens: inTok, output_tokens: outTok, ttft_ms: Math.round(resp.latency_ms * 0.2),
+        total_ms: resp.latency_ms, cost_usd: cost, ok: true, error: null, ts: iso(scriptT),
+      };
+      record("brain.call", call);
+      emit("brain.call", call);
+      counters.tap += 1;
+      const play = {
+        id: `${prefix}t${counters.tap}`, kind: resp.kind || ACTION_KIND[action], title: fill(resp.title), body: fill(resp.body),
+        quote: action === "catch_up" ? "" : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
+        source: resp.source || "model", url: resp.url || null, verdict: resp.verdict || null,
+        origin: "tap", request_id: requestId, lane: "deep", ...srv.settings.deep,
+        latency_ms: resp.latency_ms, cost_usd: cost, ts: iso(scriptT),
+      };
+      record("collab.play", play);
+      emit("collab.play", play);
+      state("done", "Done");
+    });
+  }
+
+  function captureStart(body = {}) {
+    const loopIdx = body.loopback_device_index ?? null;
+    const micIdx = body.mic_device_index ?? null;
+    const loop = loopIdx == null ? fx.devices.find((d) => d.is_loopback && d.is_default) : fx.devices.find((d) => d.is_loopback && d.index === loopIdx);
+    if (!loop) throw new ApiError(400, `Loopback device ${loopIdx} not found. Pick another source in Settings.`);
+    const mic = micIdx == null ? null : fx.devices.find((d) => !d.is_loopback && d.index === micIdx);
+    if (micIdx != null && !mic) throw new ApiError(400, `Microphone ${micIdx} not found. Pick another one in Settings.`);
+    if (srv.capture.state !== "listening") {
+      if (idx === 0 && scriptT === 0) clockBase = Date.now();
+      srv.capture = {
+        ...captureListening(), device_name: loop.name, loopback_device_name: loop.name,
+        mic_device_name: mic?.name || null, mic_enabled: !!mic,
+      };
+      running = true;
+      lastWall = performance.now();
+      emit("capture.state", clone(srv.capture));
+    }
+    return { ok: true, source: "wasapi" };
+  }
+
+  async function send(method, path, body) {
+    await wait(90 + Math.random() * 120);
+    const key = `${method} ${new URL(path, location.origin).pathname}`;
+    switch (key) {
+      case "PUT /api/collab/goal":
+        return putGoal(body);
+      case "PUT /api/brain/settings":
+        return putSettings(body);
+      case "POST /api/brain/act":
+        return act(body);
+      case "POST /api/collab/feedback":
+        if (!body?.play_id || !VOTES.includes(body.vote)) throw new ApiError(400, "Feedback needs play_id and a vote of up, down, pin, or dismiss.");
+        return null;
+      case "POST /api/capture/start":
+        return captureStart(body);
+      case "POST /api/capture/stop":
+        running = false;
+        srv.capture = { state: "stopped", device_name: "" };
+        emit("capture.state", clone(srv.capture));
+        return { ok: true };
+      default:
+        throw new ApiError(404, "Not available in demo mode.");
+    }
+  }
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+
+  if (params.get("join") === "1" || stressN) joinMidCall();
+  else newSession({ listening: false });
+
+  return {
+    kind: "demo",
+    now: () => clockBase + scriptT * 1000,
+    get,
+    send,
+    connect(h) {
+      handlers = h;
+      setTimeout(() => handlers.onOpen?.(), 120);
+    },
+    demo: {
+      title: fx.meta.title,
+      speed,
+      restart() { newSession({ listening: false }); simulateReconnect(); },
+      joinMidCall() { joinMidCall(); simulateReconnect(); },
+    },
+  };
+}
