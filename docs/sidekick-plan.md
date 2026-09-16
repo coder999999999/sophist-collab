@@ -112,7 +112,7 @@ user can override with one tap on the mode chip. Mode changes what
 | `interview_interviewer` | you asking, they answering | follow-ups, inconsistencies with earlier answers, unexplored areas | medium |
 | `meeting` | agenda words, decisions, tickets, names | lookups for names/tickets/terms, decisions + action items, "you said earlier…" | medium |
 | `support` | customer/account language | account facts from notes, next steps | medium |
-| `unknown` | first 15 s or ambiguous | topic only | silent |
+| `unknown` | first 15 s or ambiguous | topic + auto lookups, no plays | quiet |
 
 `debate` absorbs the old argue mode. Steelman/push-back/devil's-
 advocate become *play kinds* the fast lane may emit when mode is

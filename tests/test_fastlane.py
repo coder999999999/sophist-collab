@@ -243,13 +243,50 @@ async def test_at_most_two_triggers_reach_the_deep_lane() -> None:
     assert [t.query for t in submitted] == ["a", "b"]
 
 
-async def test_unknown_mode_sends_no_triggers_or_plays() -> None:
-    provider = ScriptedProvider(replies=[fast_reply(mode="unknown", mode_confidence=0.1)])
-    p = make_pipeline(provider)
-    await _feed(p, utt("u1", "Alice", LONG + " " + LONG))
-    await p.fast.run_round()
+async def test_unknown_mode_allows_triggers_but_no_plays() -> None:
+    from brain_fakes import FakeSource
+
+    trig = {"kind": "lookup", "query": "Postgres", "source": "wikipedia", "quote": "Postgres", "anchor_id": "u1"}
+    fact = {"kind": "fact", "text": "Postgres is a database", "quote": "Postgres", "anchor_id": "u1"}
+    provider = ScriptedProvider(replies=[fast_reply(mode="unknown", mode_confidence=0.1, triggers=[trig], play=fact)])
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia")})
+    submitted: list[Any] = []
+    p.deep.submit_trigger = lambda t: submitted.append(t) or True  # type: ignore[method-assign]
+    await _feed(p, utt("u1", "Alice", "the Postgres upgrade finished " + LONG))
+    parsed = await p.fast.run_round()
     prompt = provider.calls[0]["user"]
-    assert "triggers must be []" in prompt and "play must be null" in prompt
+    assert "TRIGGER SOURCES: wikipedia" in prompt and "play must be null" in prompt
+    assert "Decide the register now" in prompt
+    assert parsed is not None and parsed.play is None
+    assert [t.query for t in submitted] == ["Postgres"]
+
+
+async def test_play_echoing_a_shown_card_is_rejected() -> None:
+    from sophist.collab.plays import Play
+
+    provider = ScriptedProvider(
+        replies=[
+            fast_reply(
+                play={
+                    "kind": "remind",
+                    "text": 'Recall the earlier note: "text city ASCII: A text-based city projection made of ASCII"',
+                    "quote": "tested rollback on staging",
+                    "anchor_id": "u1",
+                }
+            )
+        ]
+    )
+    p = make_pipeline(provider)
+    await p.goal_store.update(mode_override="meeting")
+    await p.state.publish_play(
+        Play(id="p0", kind="explain", title="text city ASCII: A text-based city projection made of ASCII characters")
+    )
+    await _feed(p, utt("u1", "Alice", LONG + " " + LONG))
+    parsed = await p.fast.run_round()
+    assert "CARDS ALREADY SHOWN" in provider.calls[0]["user"]
+    assert parsed is not None and parsed.play is None
+    assert "play:echoes_card" in parsed.rejected
+    assert len(p.state.plays) == 1
 
 
 async def test_play_cooldown_blocks_next_play() -> None:
@@ -286,6 +323,15 @@ def test_find_quote_requires_whole_words_in_order() -> None:
     assert find_quote("cat", lines) is None
     assert find_quote("staging logs it's", lines) == (lines[0], "staging logs; it's")
     assert find_quote("logs staging", lines) is None
+
+
+def test_echoes_card_needs_a_run_of_title_words() -> None:
+    from sophist.collab.plays import echoes_card
+
+    titles = ["Stripe webhooks retry failed deliveries for 3 days", "Atlas"]
+    assert echoes_card("You could recall that Stripe webhooks retry failed deliveries", titles)
+    assert not echoes_card("You could ask whether Stripe retries at all", titles)
+    assert not echoes_card("You could mention Atlas again", titles)  # too short a title to match on
 
 
 def test_parse_caps_triggers_before_validation() -> None:

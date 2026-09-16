@@ -36,12 +36,14 @@ class LookupBudget:
         self._clock = clock
         self._stamps: deque[float] = deque()
 
-    def allow(self) -> bool:
+    def allow(self, factor: float = 1.0) -> bool:
+        """`factor` scales the cap for this call (chattiness); never below 1."""
         now = self._clock()
         cutoff = now - 60.0
         while self._stamps and self._stamps[0] < cutoff:
             self._stamps.popleft()
-        if len(self._stamps) >= self._per_minute:
+        cap = max(1, round(self._per_minute * factor))
+        if len(self._stamps) >= cap:
             return False
         self._stamps.append(now)
         return True

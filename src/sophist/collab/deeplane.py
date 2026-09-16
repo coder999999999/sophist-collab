@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from ..event_bus import EventBus, Topics
+from .modes import budget_factor
 from .plays import (
     QUOTE_MAX,
     TITLE_MAX,
@@ -275,7 +276,7 @@ class DeepLane:
         if not self._dedup.fresh(trigger.query, trigger.source):
             logger.debug("brain.deep.dedup_skip", query=trigger.query, source=trigger.source)
             return False
-        if not self._budget.allow():
+        if not self._budget.allow(budget_factor(self._goal_store.current.chattiness)):
             logger.info("brain.deep.budget_exhausted", query=trigger.query, used=self._budget.used_in_window)
             return False
         self._spawn(self._run_trigger(trigger))
@@ -633,9 +634,18 @@ class DeepLane:
             await self._act_state(request_id, "explain", anchor_id, "running", "Finding the term to explain…")
             term, quote = await self._pick_query(run, "explain", context, anchor)
         await self._act_state(request_id, "explain", anchor_id, "running", f'Explaining "{clip(term, 60)}"…')
-        source_name, passages = await self._retrieve(term, self._order("explain"))
-        block = f"\n\nPASSAGES:\n{_passages_block(passages)}" if passages else ""
-        user = f"{self._goal_line()}TERM: {term}\n\nTRANSCRIPT:\n{_transcript(context[-8:], anchor_id)}{block}"
+        order = self._order("explain")
+        if not order:
+            raise ActionError("No lookup sources are enabled; add notes, wikipedia or web to collab.sources.")
+        source_name, passages = await self._retrieve(term, order)
+        if not passages:
+            # Without a source the model can only paraphrase the transcript
+            # back, which is worse than saying so.
+            raise ActionError(f'Nothing found for "{clip(term, 60)}" on {", ".join(order)}.')
+        user = (
+            f"{self._goal_line()}TERM: {term}\n\nTRANSCRIPT:\n{_transcript(context[-8:], anchor_id)}"
+            f"\n\nPASSAGES:\n{_passages_block(passages)}"
+        )
         data = await self._call(run, action="explain", system=_EXPLAIN_SYSTEM, user=user, schema=_EXPLAIN_SCHEMA, max_tokens=200)
         title = clip(str(data.get("title") or ""), TITLE_MAX)
         if not title:

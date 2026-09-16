@@ -264,6 +264,7 @@ def parse_fast_round(
     *,
     enabled_sources: Iterable[str],
     allowed_kinds: Iterable[str],
+    shown_titles: Iterable[str] = (),
 ) -> FastRound:
     """Validate a fast-lane reply against the transcript. Anything that
     fails a check is dropped (and listed in `rejected` for logs/tests)."""
@@ -271,6 +272,7 @@ def parse_fast_round(
     ids = {l.id for l in lines}
     sources = set(enabled_sources)
     allowed = set(allowed_kinds)
+    titles = [t for t in shown_titles if t]
 
     topic = clip(str(raw.get("topic") or ""), 200)
     mode = str(raw.get("mode") or "unknown").strip()
@@ -311,6 +313,8 @@ def parse_fast_round(
         p = _validate_play(item, lines, ids, allowed)
         if isinstance(p, str):
             rejected.append(p)
+        elif echoes_card(p.text, titles):
+            rejected.append("play:echoes_card")
         else:
             play = p
 
@@ -324,6 +328,28 @@ def parse_fast_round(
         play=play,
         rejected=rejected,
     )
+
+
+_ECHO_WORDS = 5
+
+
+def echoes_card(text: str, shown_titles: Iterable[str]) -> bool:
+    """True when `text` repeats a run of words from a card we already
+    showed. Cards are our notes, not the conversation; a play built on
+    one ("Recall the earlier note: …") is the model quoting itself."""
+    words = _WORD.findall(_norm_apostrophes(text).lower())
+    if len(words) < _ECHO_WORDS:
+        return False
+    haystack = " " + " ".join(words) + " "
+    for title in shown_titles:
+        tw = _WORD.findall(_norm_apostrophes(title).lower())
+        n = min(_ECHO_WORDS, len(tw))
+        if n < 3:
+            continue
+        for i in range(len(tw) - n + 1):
+            if " " + " ".join(tw[i : i + n]) + " " in haystack:
+                return True
+    return False
 
 
 def _anchor_and_quote(

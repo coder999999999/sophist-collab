@@ -176,6 +176,52 @@ async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
     assert play["origin"] == "auto" and play["request_id"] is None and play["lane"] == "deep"
 
 
+async def test_explain_without_results_errors_instead_of_paraphrasing() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia", passages=[])})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE, Topics.COLLAB_PLAY])
+    p.act("explain", "u1", "Atlas")
+    await p.deep.wait_idle()
+    events = await _events(q)
+    assert [e.topic for e in events][-1] == Topics.BRAIN_ACT_STATE
+    assert events[-1].payload["state"] == "error"
+    assert 'Nothing found for "Atlas" on wikipedia' in events[-1].payload["message"]
+    assert provider.calls == []  # never asked the model to make something up
+
+
+async def test_chattiness_scales_trigger_budget() -> None:
+    provider = ScriptedProvider()
+    provider.default = {"passage": 0, "title": "", "body": ""}
+    p = make_pipeline(provider, sources={"web": FakeSource("web")}, config=make_config(lookup_budget_per_minute=2))
+    await _conversation(p)
+    trig = lambda q: Trigger("lookup", q, "web", "Atlas", "u1")  # noqa: E731
+
+    await p.goal_store.update(chattiness="quiet")  # cap 1
+    assert p.deep.submit_trigger(trig("a")) is True
+    assert p.deep.submit_trigger(trig("b")) is False
+
+    await p.goal_store.update(chattiness="chatty")  # cap 4
+    assert p.deep.submit_trigger(trig("c")) is True
+    assert p.deep.submit_trigger(trig("d")) is True
+    assert p.deep.submit_trigger(trig("e")) is True
+    assert p.deep.submit_trigger(trig("f")) is False
+    await p.deep.wait_idle()
+
+
+def test_lookup_budget_factor_never_drops_below_one() -> None:
+    from brain_fakes import FakeClock
+
+    from sophist.collab.triggers import LookupBudget
+
+    clock = FakeClock()
+    budget = LookupBudget(per_minute=1, clock=clock)
+    assert budget.allow(0.5) is True
+    assert budget.allow(0.5) is False
+    clock.advance(61)
+    assert budget.allow(0.5) is True
+
+
 async def test_auto_trigger_irrelevant_or_unclear_stays_quiet() -> None:
     provider = ScriptedProvider(
         replies=[

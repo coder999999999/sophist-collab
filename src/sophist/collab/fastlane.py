@@ -60,7 +60,7 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
 topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
-mode: the register. casual = banter, no agenda. debate = disagreement, claims and rebuttals. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
+mode: the register. casual = banter or stories with no claim being argued. debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
@@ -106,7 +106,10 @@ def build_fast_user_prompt(
         parts.append("PLAY: not this round; play must be null.")
     titles = [t for t in recent_play_titles if t]
     if titles:
-        parts.append("ALREADY SHOWN (don't repeat): " + " | ".join(titles))
+        parts.append(
+            "CARDS ALREADY SHOWN (our notes to the user, not something anyone said; never quote or repeat them): "
+            + " | ".join(titles)
+        )
     transcript = []
     for l in lines:
         mark = " [user]" if l.is_user else ""
@@ -265,8 +268,11 @@ class FastLane:
         observer = not any(l.is_user for l in lines)
         plays_ok = self._cooldown.allow(mode, goal.chattiness)
         kinds = allowed_play_kinds(mode, observer=observer) if plays_ok else ()
-        triggers_ok = mode != "unknown" and bool(self._sources) and self._deep is not None
+        # Lookups are worth it in any register (a name is a name); only
+        # plays wait for a mode. The deep lane's budget is the throttle.
+        triggers_ok = bool(self._sources) and self._deep is not None
         sources = self._sources if triggers_ok else []
+        recent_titles = self._state.recent_play_titles()
 
         user = build_fast_user_prompt(
             lines=lines,
@@ -279,7 +285,7 @@ class FastLane:
             sources=sources,
             allowed_kinds=kinds,
             triggers_allowed=triggers_ok,
-            recent_play_titles=self._state.recent_play_titles(),
+            recent_play_titles=recent_titles,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -306,6 +312,7 @@ class FastLane:
             lines,
             enabled_sources=sources,
             allowed_kinds=kinds,
+            shown_titles=recent_titles,
         )
         if parsed.rejected:
             logger.info("brain.fast.rejected", items=parsed.rejected)
