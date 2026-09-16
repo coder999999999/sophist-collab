@@ -429,6 +429,37 @@ Vanilla ES modules + CSS, no bundler (unchanged). Phone width with
 60 fps scroll with 2,000 utterances (virtualise beats if needed).
 All state re-derivable from `/api/state` + ring buffers on reconnect.
 
+### 5.5 UI build notes (WP4/WP8 as built)
+
+Where the shipped UI differs from the text above, and why:
+
+- **Settings sit behind a gear next to the mode chip**, not inside the
+  mode popover. Mode is changed mid-call; goal/audio/models are set once.
+  Mixing them made the mode popover long and slow to use.
+- **Chattiness is a quiet/normal/chatty segmented control** (the
+  contract's enum), not a slider.
+- **No right-click/long-press Explain.** Hijacking the context menu
+  breaks copy on desktop and phones. Selecting a word and tapping
+  Explain does the same thing.
+- **Action bar "Pin" pins the line locally** (localStorage, per capture
+  session); the contract's `pin` vote only applies to plays.
+- **Auto-follow pauses while a line is selected**, so the action bar
+  doesn't scroll away; the catch-up pill counts what arrives meanwhile.
+- **Compact overlay** hides Stop while live (hard to hit by accident in
+  a small window) and "Show transcript" toggles the transcript inside
+  compact rather than leaving compact.
+- **The "joined mid-call" catch-up nudge retires after 3 minutes** or
+  once opened.
+- **Topic dividers after a reconnect:** only the latest topic's divider
+  can be rebuilt (`GET /api/collab/topic` has no history). Earlier
+  dividers survive WS blips in the same page, not page reloads.
+- **Contrast:** `--faint` is `#838b98` (mockup `#7d8592`) to keep 4.5:1
+  on hover surfaces. Stale auto chips fade to 0.55 opacity on purpose;
+  hover/focus restores them.
+- Demo mode replays `web/static/fixtures/demo-session.json` (one JSON
+  file with prelude, timeline, and canned tap responses) rather than
+  `.jsonl` files.
+
 ---
 
 ## 6. Speech stack upgrade
