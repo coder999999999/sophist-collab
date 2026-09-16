@@ -7,6 +7,49 @@ That is the fix when local Ollama models make Discord audio stutter.
 Audio never leaves the PC. The recent transcript **text** is sent to the
 model provider on each call.
 
+## Privacy
+
+Two things are true of every cloud call, not configurable, not opt-out:
+
+- **Zero data retention only.** Every OpenRouter request carries
+  `provider.data_collection: "deny"`, which restricts routing to hosts that
+  don't log or retain prompts/completions. (This is separate from — and
+  doesn't require — OpenRouter's own account-level "prompt logging" toggle,
+  which should stay off; enabling it hands OpenRouter a broad commercial-use
+  right over your inputs and outputs.)
+- **No real names.** The brain never sees who's speaking. Before a line is
+  buffered for the fast or deep lane, its speaker is relabelled `You` (the
+  local user) or `Speaker A` / `Speaker B` / ... (stable for the length of
+  one capture session, reset on the next). This holds for local Ollama too,
+  not just cloud — a Discord display name, an RPC-resolved name, or a name
+  you typed into the speaker-rename UI never reaches any prompt. The
+  transcript pane in the web UI still shows real names; only what's sent to
+  the LLM is anonymized.
+
+What this does **not** do: if someone says their own name out loud
+("Hi, I'm Priya"), that word is still in the transcript text and still goes
+to the model — quotes are verbatim by design (see CLAUDE.md), so there is no
+content-level redaction. The anonymization is about the speaker-attribution
+label the app adds, not about scrubbing what was said.
+
+**Optional extra pin.** Beyond zero-data-retention, you can restrict
+OpenRouter routing to specific upstream hosts (Anthropic direct, Google AI
+Studio, etc.) with `brain.providers.openrouter.only_providers` in
+`config.yaml`:
+
+```yaml
+brain:
+  providers:
+    openrouter:
+      only_providers: ["anthropic"]
+```
+
+Check `openrouter.ai/models/<model>/providers` for the actual host slug(s)
+of every model your lanes use first — this isn't required for privacy (ZDR
+already covers that), and a model with no host in the list fails outright
+instead of falling back to another host. It's for when you want to pin to a
+specific company regardless of ZDR status, not a prerequisite for cloud use.
+
 ## Setup (once)
 
 1. Create a key at https://openrouter.ai/keys and add a little credit.

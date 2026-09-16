@@ -230,6 +230,12 @@ brain:
   # environment variable is set. Keys are never read from this file:
   #   setx OPENAI_API_KEY "sk-..."        (then open a new terminal)
   #   setx OPENROUTER_API_KEY "sk-or-..."
+  #
+  # Two things happen automatically, not configurable: every OpenRouter call
+  # is sent with data_collection: deny (only routes to hosts with zero data
+  # retention — see docs/cloud-costs.md#privacy), and speaker names never
+  # leave the process — the brain sees "You" / "Speaker A" / "Speaker B",
+  # never a Discord name or a renamed label, for local and cloud alike.
   cloud_transcript_consent: false
 
   providers:
@@ -241,6 +247,12 @@ brain:
       keep_alive: "30m"
     # openai / openrouter presets (base_url, api_key_env, suggested models)
     # are built in; override here only if you need to.
+    # openrouter:
+    #   # Optional extra pin beyond zero-data-retention: restrict routing to
+    #   # specific upstream hosts. Check openrouter.ai/models/<model>/providers
+    #   # for each model's actual host slugs first — a host missing from this
+    #   # list makes that model fail outright instead of falling back.
+    #   only_providers: ["anthropic"]
 
   # USD per 1M tokens, used by the cost meter when the vendor doesn't report
   # the charge itself (OpenRouter does). Add the models you use.

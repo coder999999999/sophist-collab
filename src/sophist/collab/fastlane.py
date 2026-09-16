@@ -33,6 +33,7 @@ from .modes import (
 )
 from .plays import BufferedLine, FastRound, Play, clip, fast_round_schema, parse_fast_round
 from .providers import SettingsError
+from .state import ANON_USER_LABEL
 
 if TYPE_CHECKING:
     from .deeplane import DeepLane
@@ -271,7 +272,7 @@ class FastLane:
             lines=lines,
             new_from_id=new_from_id,
             goal=goal,
-            user_name=self._state.user_display_name,
+            user_name=ANON_USER_LABEL,
             current_topic=self._topic,
             mode=mode,
             mode_source=mode_source,

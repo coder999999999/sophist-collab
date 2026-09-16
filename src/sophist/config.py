@@ -250,6 +250,14 @@ class OpenAICompatPresetConfig(BaseModel):
     # "throughput" the highest tokens/s, "price" the cheapest. Structured
     # output support is required of the chosen host either way.
     route: Literal["latency", "throughput", "price"] = "latency"
+    # OpenRouter only: allowlist of upstream provider slugs (e.g.
+    # "anthropic", "google-ai-studio") this preset is pinned to — see
+    # openrouter.ai/models/<model>/providers for the slug of each model's
+    # actual hosts. Empty = no extra restriction beyond zero-data-retention
+    # (see OpenAICompatProvider, which always sends data_collection: deny).
+    # A model with no host in this list will fail rather than fall back, so
+    # keep it in sync with the models each lane actually uses.
+    only_providers: list[str] = Field(default_factory=list)
 
 
 class ProvidersConfig(BaseModel):

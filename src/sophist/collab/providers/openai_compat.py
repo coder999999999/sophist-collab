@@ -149,8 +149,17 @@ class OpenAICompatProvider:
             body["max_tokens"] = max_tokens
         if self.is_openrouter:
             body["usage"] = {"include": True}
-            # Route to the fastest host that actually honours response_format.
-            body["provider"] = {"sort": self._route, "require_parameters": not q.loose_routing}
+            # Route to the fastest host that actually honours response_format,
+            # and never one that retains prompts/completions (zero data
+            # retention only — not a config toggle, always on for cloud calls).
+            provider: dict[str, Any] = {
+                "sort": self._route,
+                "require_parameters": not q.loose_routing,
+                "data_collection": "deny",
+            }
+            if self._preset.only_providers:
+                provider["only"] = list(self._preset.only_providers)
+            body["provider"] = provider
         return body
 
     async def complete_json(

@@ -110,7 +110,7 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
         "anchor_utterance_id", "latency_ms", "ts",
     }
     assert topic["mode"] == "meeting" and topic["mode_source"] == "auto"
-    assert topic["catchup"] == ['Alice: "tested rollback on staging"']
+    assert topic["catchup"] == ['Speaker A: "tested rollback on staging"']
     assert topic["anchor_utterance_id"] == "u2"
     assert p.topic == topic
 
@@ -156,7 +156,10 @@ async def test_valid_play_published_with_exact_span_and_rebound_anchor() -> None
                     "kind": "remind",
                     "text": "You could remind them rollback was already tested on staging",
                     # decorated + case/punctuation drift; lives on u1 not u2
-                    "quote": "[u1] Alice: Tested rollback, on staging",
+                    # ("Alice" -> "Speaker A": names are anonymized before the
+                    # model ever sees them, so a scripted reply must echo
+                    # back the pseudonym the prompt actually used).
+                    "quote": "[u1] Speaker A: Tested rollback, on staging",
                     "anchor_id": "u2",
                 }
             )

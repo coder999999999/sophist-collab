@@ -124,7 +124,9 @@ async def test_catch_up_drops_unverifiable_bullets() -> None:
     play = ev.payload
     assert play["kind"] == "catchup" and play["quote"] == ""
     assert play["anchor_utterance_id"] == "u3"
-    assert play["body"] == 'Alice wants Friday — Alice: "ship the Atlas migration on Friday"'
+    # The quote-attribution half is rendered from the (anonymized) speaker
+    # label, not the free-text bullet the scripted model returned.
+    assert play["body"] == 'Alice wants Friday — Speaker A: "ship the Atlas migration on Friday"'
 
 
 async def test_tap_error_states_are_actionable() -> None:

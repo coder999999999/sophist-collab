@@ -38,6 +38,7 @@ from .plays import (
     render_quote_bullet,
 )
 from .providers import SettingsError
+from .state import ANON_USER_LABEL
 
 if TYPE_CHECKING:
     from .goal import GoalStore
@@ -586,7 +587,7 @@ class DeepLane:
         mode = goal.mode_override or str((self._state.topic or {}).get("mode") or "unknown")
         focus = f'\nFOCUS ON: "{text}"' if text else ""
         user = (
-            f"{self._goal_line()}USER: {self._state.user_display_name}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}"
+            f"{self._goal_line()}USER: {ANON_USER_LABEL}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}"
             f"{focus}\n\nTRANSCRIPT:\n{_transcript(context, anchor.id)}"
         )
         data = await self._call(run, action="respond", system=_RESPOND_SYSTEM, user=user, schema=_RESPOND_SCHEMA)

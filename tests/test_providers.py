@@ -348,7 +348,11 @@ async def test_openrouter_routes_by_latency_and_sheds_params_on_no_endpoints_404
 
     result = await _call(_compat("openrouter", handler), "vendor/some-model")
     assert result.ok and result.data == {"topic": "ok"}
-    assert bodies[0]["provider"] == {"sort": "latency", "require_parameters": True}
+    assert bodies[0]["provider"] == {
+        "sort": "latency",
+        "require_parameters": True,
+        "data_collection": "deny",
+    }
     assert "reasoning" in bodies[0] and "temperature" in bodies[0]
     assert "reasoning" not in bodies[1]  # shed first
     assert "temperature" not in bodies[2]  # then sampling
@@ -369,6 +373,27 @@ async def test_claude_5_and_gpt_5_skip_temperature_up_front() -> None:
     await _call(provider, "anthropic/claude-haiku-4.5")
     assert "temperature" not in seen[0] and "temperature" not in seen[1]
     assert "temperature" in seen[2]
+
+
+async def test_openrouter_only_providers_allowlist_is_forwarded() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return _openai_ok('{"topic": "x"}', {"prompt_tokens": 1, "completion_tokens": 1})
+
+    presets = ProvidersConfig()
+    presets.openrouter.only_providers = ["anthropic"]
+    provider = OpenAICompatProvider(
+        "openrouter",
+        presets.openrouter,
+        {},
+        client=_client(handler),
+        env={"OPENROUTER_API_KEY": "or-test"},
+    )
+    await _call(provider, "anthropic/claude-haiku-4.5")
+    assert seen["body"]["provider"]["only"] == ["anthropic"]
+    assert seen["body"]["provider"]["data_collection"] == "deny"
 
 
 async def test_openai_preset_sends_no_openrouter_routing() -> None:

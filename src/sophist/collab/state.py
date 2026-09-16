@@ -2,11 +2,18 @@
 
 The UI rebuilds itself from GET /api/state plus these rings, so they hold
 exactly the payloads that went out on the bus.
+
+`lines` (BufferedLine) is what the brain — every prompt, local or cloud —
+actually reads. Real names never reach it: speakers are relabelled "You" /
+"Speaker A" / "Speaker B" (stable per speaker_label, for the length of one
+capture session) before a line is buffered. `utterances` keeps the raw
+payload, real display name included, for the UI's own transcript pane.
 """
 
 from __future__ import annotations
 
 import itertools
+import string
 from collections import deque
 from typing import Any
 
@@ -15,6 +22,20 @@ from .plays import BufferedLine, Play
 
 UTTERANCE_RING = 300
 PLAY_RING = 200
+
+ANON_USER_LABEL = "You"
+
+
+def _pseudonym(index: int) -> str:
+    """0, 1, ..., 25, 26, 27 -> "Speaker A", ..., "Speaker Z", "Speaker AA", ..."""
+    letters = ""
+    n = index
+    while True:
+        n, rem = divmod(n, 26)
+        letters = string.ascii_uppercase[rem] + letters
+        if n == 0:
+            return f"Speaker {letters}"
+        n -= 1
 
 
 class BrainState:
@@ -28,6 +49,8 @@ class BrainState:
         self.capture: dict[str, Any] = {"state": "stopped"}
         self._play_ids = itertools.count(1)
         self._request_ids = itertools.count(1)
+        self._pseudonyms: dict[str, str] = {}
+        self._next_pseudonym = itertools.count()
 
     def clear(self) -> None:
         """New capture session: forget the previous conversation. Id
@@ -36,26 +59,53 @@ class BrainState:
         self.lines.clear()
         self.plays.clear()
         self.topic = None
+        self._pseudonyms.clear()
+        self._next_pseudonym = itertools.count()
+
+    def _anon_speaker(self, speaker_label: str, fallback_key: str, is_user: bool) -> str:
+        if is_user:
+            return ANON_USER_LABEL
+        key = speaker_label or fallback_key
+        pseudonym = self._pseudonyms.get(key)
+        if pseudonym is None:
+            pseudonym = _pseudonym(next(self._next_pseudonym))
+            self._pseudonyms[key] = pseudonym
+        return pseudonym
 
     def add_utterance(self, payload: dict[str, Any]) -> BufferedLine | None:
         line = BufferedLine.from_payload(payload, self.user_display_name)
         if line is None:
             return None
         self.utterances.append(dict(payload))
+        speaker = self._anon_speaker(line.speaker_label, line.speaker, line.is_user)
+        if speaker != line.speaker:
+            line = BufferedLine(
+                id=line.id,
+                speaker=speaker,
+                text=line.text,
+                ts=line.ts,
+                is_user=line.is_user,
+                speaker_label=line.speaker_label,
+            )
         self.lines.append(line)
         return line
 
     def rename_speaker(self, speaker_label: str, display_name: str) -> None:
+        """A `speaker.renamed` event only corrects the UI's own transcript
+        pane (built from `utterances`, untouched here) and, when the new
+        name matches the local user's, reclassifies past lines as the
+        user's own voice. It never puts the real name into `lines`."""
         if not speaker_label:
             return
+        is_user = display_name == self.user_display_name
         for i, line in enumerate(self.lines):
             if line.speaker_label == speaker_label:
                 self.lines[i] = BufferedLine(
                     id=line.id,
-                    speaker=display_name,
+                    speaker=self._anon_speaker(speaker_label, line.speaker, is_user or line.is_user),
                     text=line.text,
                     ts=line.ts,
-                    is_user=line.is_user,
+                    is_user=is_user or line.is_user,
                     speaker_label=line.speaker_label,
                 )
 
