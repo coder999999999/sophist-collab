@@ -112,6 +112,7 @@ class FastRound:
     triggers: list[Trigger]
     play: PlayCandidate | None
     rejected: list[str] = field(default_factory=list)
+    gist: list[str] = field(default_factory=list)
 
 
 # ── Quote matching ─────────────────────────────────────────────────────────
@@ -252,10 +253,11 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
             "mode_confidence": {"type": "number"},
             "beat_break": {"type": "boolean"},
             "catchup": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+            "gist": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
             "triggers": {"type": "array", "items": trigger, "maxItems": 2},
             "play": {"anyOf": [play, {"type": "null"}]},
         },
-        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "triggers", "play"],
+        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "triggers", "play"],
         "additionalProperties": False,
     }
 
@@ -300,6 +302,8 @@ def parse_fast_round(
         if bullet not in catchup:
             catchup.append(bullet)
 
+    gist = parse_gist(raw.get("gist"), lines, rejected)
+
     triggers: list[Trigger] = []
     items = raw.get("triggers")
     for item in (items if isinstance(items, list) else [])[:2]:  # hard cap before validation
@@ -329,7 +333,33 @@ def parse_fast_round(
         triggers=triggers,
         play=play,
         rejected=rejected,
+        gist=gist,
     )
+
+
+GIST_MAX = 110
+_GIST_WHO = re.compile(r"^\s*([^:]{1,24}):\s*(.+)$")
+
+
+def parse_gist(items: Any, lines: Sequence[BufferedLine], rejected: list[str]) -> list[str]:
+    """Short "who is saying what" points for the headline ticker. A point
+    may lead with a speaker label ("Speaker A: ..."); the label must be one
+    that is in the transcript, so the UI can map it back to a real name."""
+    speakers = {l.speaker for l in lines}
+    out: list[str] = []
+    for item in (items if isinstance(items, list) else [])[:3]:
+        text = " ".join(str(item).split()) if isinstance(item, str) else ""
+        if not text:
+            continue
+        m = _GIST_WHO.match(text)
+        if m and m.group(1).strip() not in speakers:
+            rejected.append(f"gist:{text[:40]}")
+            continue
+        point = f"{m.group(1).strip()}: {m.group(2).strip()}" if m else text
+        point = clip(point, GIST_MAX)
+        if point not in out:
+            out.append(point)
+    return out
 
 
 _ECHO_WORDS = 5

@@ -38,9 +38,12 @@ An empty `text` means the partial for that stream ended (clear the live line).
 Published by the fast lane every round that produced output.
 ```json
 {"topic":"Whether to ship the Atlas migration this sprint","mode":"debate","mode_confidence":0.82,"mode_source":"auto|user",
- "beat_break":false,"catchup":["Alice: \"we tested rollback on staging\"","Bob: \"staging traffic isn't realistic\""],
+ "beat_break":false,"catchup":["Speaker A: \"we tested rollback on staging\"","Speaker B: \"staging traffic isn't realistic\""],
+ "gist":["Speaker A: rollback was tested on staging","Speaker B: says staging traffic isn't realistic"],
+ "speakers":{"Speaker A":"Discord_123","Speaker B":"SPEAKER_01"},
  "anchor_utterance_id":"u7","latency_ms":1310,"ts":"…"}
 ```
+`catchup` is verbatim quotes; `gist` is 0-3 short summary points (≤ 110 chars) for the headline ticker. Both use the brain's pseudonyms ("You", "Speaker A"…); `speakers` maps each pseudonym to a `speaker_label` so the UI can show real names. Real names never reach a model.
 `beat_break: true` means a topic shift happened at `anchor_utterance_id`; the UI draws a topic divider before that utterance.
 
 ### `collab.play`

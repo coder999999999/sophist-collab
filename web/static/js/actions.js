@@ -6,7 +6,7 @@ import { $, h, icon, snippet, shortModel, toast } from "./dom.js";
 const ACTIONS = [
   { id: "lookup", label: "Look up" },
   { id: "fact_check", label: "Fact-check" },
-  { id: "respond", label: "Help me respond" },
+  { id: "respond", label: "Respond" },
   { id: "explain", label: "Explain" },
   { id: "pin", label: "Pin" },
 ];
@@ -44,11 +44,7 @@ export function initActions(ctx) {
   });
 
   function updateNote() {
-    if (selText) note.textContent = `on “${snippet(selText, 44)}”`;
-    else {
-      const m = store.settings?.deep?.model;
-      note.textContent = m ? `deep lane · ${shortModel(m)}` : "deep lane";
-    }
+    note.textContent = selText ? `“${snippet(selText, 44)}”` : "";
   }
 
   function select(beatId, { uttId = null, keepText = false } = {}) {
@@ -170,6 +166,8 @@ export function initActions(ctx) {
       close.addEventListener("click", () => removeLine(line.key));
       return { el, msg, close };
     };
+    const beat = beatId && store.beatById.get(beatId);
+    if (beat) store.sealBeatOf(beat.uttIds[beat.uttIds.length - 1]);
     const home = lineHome(beatId);
     if (home) {
       const a = mk();
@@ -189,7 +187,7 @@ export function initActions(ctx) {
       e.el.classList.toggle("error", state === "error");
       e.el.classList.toggle("done", state === "done");
       e.el.setAttribute("role", state === "error" ? "alert" : "status");
-      e.msg.textContent = state === "error" ? message : `deep lane · ${message}`;
+      e.msg.textContent = message;
       e.close.hidden = state !== "error";
     }
     if (state === "done") line.timer = setTimeout(() => removeLine(line.key), 500);

@@ -14,7 +14,8 @@ export function initTray(ctx) {
 
   function renderCount() {
     const n = store.pins.length;
-    count.textContent = `${n} pinned`;
+    count.textContent = String(n);
+    btn.hidden = n === 0;
     btn.setAttribute("aria-label", `${n} pinned. Open pinned items`);
   }
 

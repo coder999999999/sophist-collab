@@ -425,7 +425,14 @@
      "Alice: \"the schema flip took about eleven minutes\""
     ],
     "anchor_utterance_id": "u4",
-    "latency_ms": 1210
+    "latency_ms": 1210,
+    "gist": [
+     "Speaker A: dry run schema flip took about eleven minutes"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -520,7 +527,15 @@
      "Alice: \"we tested rollback on staging, it works\""
     ],
     "anchor_utterance_id": "u6",
-    "latency_ms": 1330
+    "latency_ms": 1330,
+    "gist": [
+     "Speaker A: dry run took eleven minutes",
+     "Speaker A: rollback was tested on staging and works"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -806,7 +821,15 @@
      "Alice: \"flip the flag friday and watch error rates for an hour\""
     ],
     "anchor_utterance_id": "u11",
-    "latency_ms": 1270
+    "latency_ms": 1270,
+    "gist": [
+     "Speaker A: rollback works on staging",
+     "Speaker A: wants to flip the flag Friday and watch errors"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -1054,7 +1077,16 @@
      "You: \"the retry path was the issue\""
     ],
     "anchor_utterance_id": "u16",
-    "latency_ms": 1410
+    "latency_ms": 1410,
+    "gist": [
+     "Speaker A: wants to flip the flag Friday",
+     "Speaker B: staging traffic isn't realistic",
+     "You: the webhook retry path was the issue"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -1471,7 +1503,16 @@
      "Bob: \"anything over half a percent on checkout and i'd roll back\""
     ],
     "anchor_utterance_id": "u24",
-    "latency_ms": 1320
+    "latency_ms": 1320,
+    "gist": [
+     "Speaker B: staging doesn't show lock contention",
+     "Speaker A: proposes a five percent canary Friday",
+     "Speaker B: would roll back over half a percent errors"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -1848,7 +1889,16 @@
      "Alice: \"let's write it down then\""
     ],
     "anchor_utterance_id": "u32",
-    "latency_ms": 1190
+    "latency_ms": 1190,
+    "gist": [
+     "Speaker A: five percent canary on Friday",
+     "Speaker B: agrees if auto-rollback is tested first",
+     "Speaker A: wants the action items written down"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   },
   {
@@ -2255,7 +2305,16 @@
      "Alice: \"i'll post in the support channel after this\""
     ],
     "anchor_utterance_id": "u43",
-    "latency_ms": 1260
+    "latency_ms": 1260,
+    "gist": [
+     "Speaker A: wiring the flag to the checkout alert by Wednesday",
+     "You: testing rollback on a prod snapshot Thursday",
+     "Speaker B: writing the doc tomorrow"
+    ],
+    "speakers": {
+     "Speaker A": "Speaker_A",
+     "Speaker B": "Speaker_B"
+    }
    }
   }
  ],

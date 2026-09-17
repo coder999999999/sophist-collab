@@ -106,13 +106,36 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
     (ev,) = await _drain(q)
     topic = ev.payload
     assert set(topic) == {
-        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup",
-        "anchor_utterance_id", "latency_ms", "ts",
+        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist",
+        "speakers", "anchor_utterance_id", "latency_ms", "ts",
     }
+    assert topic["speakers"] == {"Speaker A": "L_Alice", "Speaker B": "L_Bob"}
     assert topic["mode"] == "meeting" and topic["mode_source"] == "auto"
     assert topic["catchup"] == ['Speaker A: "tested rollback on staging"']
     assert topic["anchor_utterance_id"] == "u2"
     assert p.topic == topic
+
+
+async def test_gist_keeps_known_speakers_and_grounded_points() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            fast_reply(
+                gist=[
+                    "Speaker A: rollback was tested on staging",
+                    "Speaker Q: invented person weighs in on rollback",
+                    "Speaker B: quantum pineapples solve everything",
+                    "Speaker B: staging traffic is not realistic",
+                ],
+            )
+        ]
+    )
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    # Only three points are read; the unknown speaker and the ungrounded point go.
+    assert ev.payload["gist"] == ["Speaker A: rollback was tested on staging"]
 
 
 async def test_fabricated_quote_play_is_rejected() -> None:

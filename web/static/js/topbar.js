@@ -2,7 +2,7 @@
 // dot, Start/Stop — plus the mode chip (+ override popover), which lives in
 // the headline strip but is wired here.
 
-import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast } from "./dom.js";
+import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast, tsMs } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
 import { MODE_HINT, MODE_LABEL, effectiveMode } from "./modes.js";
 
@@ -10,7 +10,6 @@ export function initTopbar(ctx) {
   const { store, transport } = ctx;
   const modeChip = $("mode-chip");
   const modeLabel = $("mode-label");
-  const modeConf = $("mode-conf");
   const modePop = $("mode-pop");
   const meter = $("meter");
   const ledgerPop = $("ledger-pop");
@@ -25,12 +24,9 @@ export function initTopbar(ctx) {
     const m = effectiveMode(store);
     const label = MODE_LABEL[m.mode] || m.mode;
     modeLabel.textContent = label;
-    const confText = m.manual ? "manual" : m.mode === "unknown" ? "" : m.conf.toFixed(2);
-    modeConf.textContent = confText;
-    modeConf.hidden = !confText;
     modeChip.style.setProperty("--conf", String(m.manual ? 1 : 0.35 + 0.65 * Math.max(0, Math.min(1, m.conf))));
-    modeChip.setAttribute("aria-label", `Mode: ${label}${confText ? ` (${m.manual ? "set by you" : `confidence ${confText}`})` : ""}. Change mode`);
-    modeChip.title = m.manual ? "You set this mode. Tap to change it or go back to Auto." : "Auto-detected register. Tap to override.";
+    modeChip.setAttribute("aria-label", `Mode: ${label}${m.manual ? " (set by you)" : ""}. Change mode`);
+    modeChip.title = `${label}${m.manual ? " · set by you" : ""}`;
     if (!modePop.hidden) syncModePop();
   }
 
@@ -96,8 +92,8 @@ export function initTopbar(ctx) {
       const L = store.ledger;
       const fast = L.lanes.fast || {};
       const deep = L.lanes.deep || {};
-      const long = L.calls ? `${fmtUsd(L.cost)} · fast ${fmtMs(fast.p50)} · deep ${fmtMs(deep.p50)}` : "$0.00 · no calls yet";
-      const short = L.calls ? `${fmtUsd(L.cost)} · ${fmtMs(fast.p50)}` : "$0.00";
+      const long = fmtUsd(L.cost);
+      const short = long;
       $("meter-long").textContent = long;
       $("meter-short").textContent = short;
       meter.setAttribute("aria-label", `Session cost ${fmtUsd(L.cost)}, fast lane median ${fmtMs(fast.p50)}, deep lane median ${fmtMs(deep.p50)}. Open the ledger`);
@@ -150,8 +146,9 @@ export function initTopbar(ctx) {
     const groups = cloudProviders(store.settings);
     cloudChip.hidden = groups.length === 0;
     if (!groups.length) return;
-    const text = `cloud: ${groups.map((g) => `${g.provider} (${g.lanes.join(", ")})`).join(", ")}`;
-    $("cloud-text").textContent = text;
+    const text = `Cloud: ${groups.map((g) => `${g.provider} (${g.lanes.join(", ")})`).join(", ")}`;
+    $("cloud-text").textContent = "";
+    cloudChip.title = text;
     cloudChip.setAttribute("aria-label", `${text}. Transcript text leaves this PC. Open settings`);
   }
   cloudChip.addEventListener("click", () => ctx.settings.open(cloudChip));
@@ -162,7 +159,8 @@ export function initTopbar(ctx) {
     let state = store.isListening ? "live" : "stopped";
     if (store.connection === "closed") state = "reconnecting";
     live.dataset.state = state;
-    liveLabel.textContent = state;
+    live.title = state === "live" ? "Listening" : state === "reconnecting" ? "Reconnecting to Sophist…" : "Not listening";
+    renderClock();
     const busy = ctx.capture?.isBusy?.() || false;
     startBtn.textContent = store.isListening ? "Stop" : "Start";
     startBtn.classList.toggle("btn-primary", !store.isListening);
@@ -171,6 +169,20 @@ export function initTopbar(ctx) {
     document.body.classList.toggle("is-live", store.isListening);
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
+
+  // Elapsed time while live; "reconnecting" is the only state spelled out.
+  function renderClock() {
+    const state = live.dataset.state;
+    if (state === "reconnecting") { liveLabel.textContent = "reconnecting"; return; }
+    const start = tsMs(store.capture?.started_at);
+    if (state !== "live" || Number.isNaN(start)) { liveLabel.textContent = ""; return; }
+    const s = Math.max(0, Math.floor((transport.now() - start) / 1000));
+    const hh = Math.floor(s / 3600);
+    const mm = Math.floor((s % 3600) / 60);
+    const ss = String(s % 60).padStart(2, "0");
+    liveLabel.textContent = hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+  }
+  setInterval(renderClock, 1000);
 
   // ── Wiring ────────────────────────────────────────────────────────────────
 

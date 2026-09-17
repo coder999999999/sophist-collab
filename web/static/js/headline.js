@@ -1,6 +1,6 @@
 // Headline strip under the topbar: mode emoji tile, the live topic, and a
-// ticker of the latest catch-up quotes. Mode sets the accent for the whole
-// page via body[data-mode].
+// ticker of short "who is saying what" summary points (topic.gist). Mode
+// sets the accent for the whole page via body[data-mode].
 
 import { $, h } from "./dom.js";
 import { MODE_EMOJI, effectiveMode } from "./modes.js";
@@ -78,20 +78,13 @@ export function initHeadline(ctx) {
 
   // ── Ticker ────────────────────────────────────────────────────────────────
 
-  function parseQuote(s) {
-    const m = /^(.*?):\s*["“](.*)["”]\s*$/.exec(s);
-    if (m) return { who: m[1], quote: m[2] };
-    return { who: "", quote: String(s).replace(/^["“]|["”]$/g, "") };
-  }
-
-  function buildSet(quotes) {
+  function buildSet(points) {
     const set = h("span", { class: "tk-set" });
-    quotes.forEach((q, i) => {
-      const { who, quote } = parseQuote(q);
+    points.forEach(({ who, text }, i) => {
       if (i) set.append(h("span", { class: "tk-sep", "aria-hidden": "true", text: "◆" }));
       set.append(h("span", { class: "tk-item" },
         who ? h("span", { class: "tk-who", text: who }) : null,
-        h("q", { class: "tk-quote", text: quote })));
+        h("span", { class: "tk-text", text })));
     });
     return set;
   }
@@ -128,14 +121,14 @@ export function initHeadline(ctx) {
   }
 
   function renderTicker() {
-    const quotes = Array.isArray(store.topic?.catchup) ? store.topic.catchup.filter(Boolean) : [];
-    const key = quotes.join("");
-    ticker.hidden = quotes.length === 0;
+    const points = store.gistPoints();
+    const key = JSON.stringify(points);
+    ticker.hidden = points.length === 0;
     if (key === shownQuotes) return;
     shownQuotes = key;
     clearTimeout(fadeTimer);
     const swap = () => {
-      track.replaceChildren(buildSet(quotes));
+      track.replaceChildren(buildSet(points));
       track.style.removeProperty("--tk-w");
       layoutTicker();
       ticker.classList.remove("fading");
@@ -162,6 +155,7 @@ export function initHeadline(ctx) {
     renderTicker();
   });
   store.on("goal", renderMode);
+  store.on("speaker", () => { shownQuotes = ""; renderTicker(); });
   store.on("capture", () => renderTopic());
   store.on("utterance", () => renderTopic());
   window.addEventListener("resize", queueLayout);

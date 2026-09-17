@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
-  <link rel="stylesheet" href="css/main.css?v=sidekick5" />
+  <link rel="stylesheet" href="css/main.css?v=clear1" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -43,7 +43,7 @@
       <span id="meter-short" class="meter-short">$0.00</span>
     </button>
 
-    <span id="live" class="live" data-state="stopped"><span class="live-dot" aria-hidden="true"></span><span id="live-label">stopped</span></span>
+    <span id="live" class="live" data-state="stopped" role="status"><span class="live-led" aria-hidden="true"></span><span id="live-label"></span></span>
 
     <button id="start-btn" class="btn btn-primary start-btn" type="button">Start</button>
   </header>
@@ -51,15 +51,11 @@
   <section id="headline" class="headline placeholder" data-mode="unknown" aria-label="What's being discussed">
     <div class="headline-inner">
       <div class="hl-row">
-        <span id="hl-emoji" class="hl-emoji" aria-hidden="true">👂</span>
-        <div class="hl-text">
-          <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
-            <span id="mode-label" class="mode-label">detecting</span>
-            <span id="mode-conf" class="mode-conf" hidden></span>
-            <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          <h2 id="hl-topic" class="hl-topic">Press Start to listen in</h2>
-        </div>
+        <button id="mode-chip" class="hl-emoji" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
+          <span id="hl-emoji" aria-hidden="true">👂</span>
+          <span id="mode-label" class="sr-only">detecting</span>
+        </button>
+        <h2 id="hl-topic" class="hl-topic">Press Start to listen in</h2>
       </div>
       <div id="ticker" class="ticker" aria-label="Recent quotes" hidden>
         <div id="ticker-track" class="ticker-track"></div>
@@ -73,55 +69,47 @@
 
   <main id="scroller" class="scroller" tabindex="-1">
     <div class="column">
-      <div id="catchup" class="catchup" hidden>
-        <button id="catchup-pill" class="catchup-pill" type="button" aria-expanded="false" aria-controls="catchup-panel">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
-          <span>Catch me up</span>
-          <span id="catchup-meta" class="catchup-meta"></span>
-        </button>
-        <section id="catchup-panel" class="catchup-panel" aria-label="Catch-up" hidden>
-          <p id="catchup-topic" class="catchup-topic"></p>
-          <ul id="catchup-bullets" class="catchup-bullets"></ul>
-          <p id="catchup-empty" class="catchup-empty">No catch-up yet. The first topic lands about 15 seconds into the call.</p>
-          <div class="catchup-actions">
-            <button id="catchup-full" class="btn" type="button">Full catch-up</button>
-            <button id="catchup-live" class="btn btn-quiet" type="button">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
-              Jump to live
-            </button>
-          </div>
-        </section>
-      </div>
+      <section id="catchup" class="catchup" aria-label="Catch-up" hidden>
+        <div class="catchup-card">
+        <ul id="catchup-bullets" class="catchup-bullets"></ul>
+        <p id="catchup-empty" class="catchup-empty">Nothing yet</p>
+        <div class="catchup-actions">
+          <button id="catchup-full" class="btn btn-quiet" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>
+            Full recap
+          </button>
+          <button id="catchup-close" class="icon-btn" type="button" aria-label="Close catch-up">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        </div>
+      </section>
 
       <section id="firstrun" class="firstrun" aria-labelledby="fr-title" hidden>
         <h2 id="fr-title" class="fr-title">Ready when you are</h2>
-        <p class="fr-lead">Sophist listens to your call on this PC, keeps track of the topic, and offers the odd fact or question you could use. Tap any line to look something up.</p>
         <label class="check fr-consent" for="fr-consent">
           <input id="fr-consent" type="checkbox" />
-          <span>I've told the other people in this call that I'm transcribing it.</span>
+          <span>Everyone on the call knows I'm transcribing</span>
         </label>
         <div class="fr-fields">
-          <label class="set-field" for="fr-loop"><span>What you hear</span></label>
+          <label class="set-field" for="fr-loop"><span>Call audio</span></label>
           <select id="fr-loop"></select>
-          <label class="set-field" for="fr-mic"><span>Your microphone</span></label>
+          <label class="set-field" for="fr-mic"><span>Your mic</span></label>
           <select id="fr-mic"></select>
         </div>
         <p id="fr-cloud" class="cloud-line" hidden></p>
         <button id="fr-start" class="btn btn-primary btn-lg" type="button" disabled>Start listening</button>
-        <p class="fr-foot">Audio stays on this PC. You can change all of this later under the gear.</p>
       </section>
 
       <section id="stream" class="stream" aria-label="Plays">
         <div id="stream-acts" class="stream-acts"></div>
         <div id="stream-list" class="stream-list"></div>
         <div id="stream-empty" class="stream-empty">
-          <p class="stream-empty-title">Plays land here as the call goes</p>
           <div class="ghost-cards" aria-hidden="true">
             <div class="ghost-card"><span class="play-kind">fact</span><span class="ghost-line" style="--w: 64%"></span></div>
             <div class="ghost-card"><span class="play-kind">ask</span><span class="ghost-line" style="--w: 46%"></span></div>
             <div class="ghost-card"><span class="play-kind">check</span><span class="ghost-line" style="--w: 72%"></span></div>
           </div>
-          <p class="stream-empty-sub">Facts on names that come up, questions you could ask, claims worth checking. Quiet until there's something worth saying.</p>
         </div>
       </section>
 
@@ -130,22 +118,35 @@
       <div id="spine" class="spine" role="log" aria-label="Conversation" aria-live="off"></div>
     </div>
   </main>
+  <button id="jump-live" class="jump-live" type="button" hidden>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+    <span id="jump-live-text">Live</span>
+  </button>
 
   <footer class="footer">
     <div class="toolbar" role="toolbar" aria-label="Sidekick tools">
-      <button id="tb-catchup" class="btn" type="button" title="Catch me up (c)" aria-keyshortcuts="c">Catch me up</button>
-      <button id="tb-respond" class="btn" type="button" title="Help me respond (r)" aria-keyshortcuts="r">Help me respond</button>
+      <button id="tb-catchup" class="btn" type="button" title="Catch me up (c)" aria-keyshortcuts="c" aria-expanded="false" aria-controls="catchup">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+        <span>Catch me up</span><span id="tb-catchup-dot" class="badge-dot" hidden></span>
+      </button>
+      <button id="tb-respond" class="btn" type="button" title="Help me respond (r)" aria-keyshortcuts="r">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+        <span>Respond</span>
+      </button>
       <form id="tb-lookup" class="lookup" role="search">
         <svg class="lookup-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="tb-lookup-input" type="text" placeholder="Look up anything…" aria-label="Look something up" aria-keyshortcuts="/" autocomplete="off" maxlength="120" enterkeyhint="search" />
+        <input id="tb-lookup-input" type="text" placeholder="Look up…" aria-label="Look something up" aria-keyshortcuts="/" autocomplete="off" maxlength="120" enterkeyhint="search" />
         <kbd class="lookup-kbd" aria-hidden="true">/</kbd>
       </form>
       <span class="toolbar-spacer" aria-hidden="true"></span>
       <button id="pins-btn" class="ghost" type="button">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z"/></svg>
-        <span id="pins-count">0 pinned</span>
+        <span id="pins-count">0</span>
       </button>
-      <button id="tb-transcript" class="btn btn-quiet" type="button" aria-pressed="false" title="Show the transcript (t)" aria-keyshortcuts="t">Transcript</button>
+      <div class="view-switch" role="group" aria-label="View">
+        <button id="tb-plays" type="button" aria-pressed="true" title="Cards">Cards</button>
+        <button id="tb-transcript" type="button" aria-pressed="false" title="Transcript (t)" aria-keyshortcuts="t">Transcript</button>
+      </div>
       <button id="devconsole-pill" class="ghost mono" type="button" title="Dev console (Ctrl+`)" aria-label="Dev console">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"/><path d="M12 19h8"/></svg>
       </button>
@@ -162,7 +163,7 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
-    <p id="tray-empty" class="tray-empty">Nothing pinned yet. Pin a play, or tap a line and choose Pin, to keep it here for this call.</p>
+    <p id="tray-empty" class="tray-empty">Nothing pinned</p>
     <ul id="tray-list" class="tray-list"></ul>
   </dialog>
 
@@ -182,7 +183,7 @@
       <form id="dr-form" class="drawer-foot">
         <p id="dr-status" class="act-line dr-status" role="status" hidden><span class="act-dot" aria-hidden="true"></span><span id="dr-status-msg"></span></p>
         <div class="dig">
-          <input id="dr-input" type="text" placeholder="Ask about this card…" aria-label="Dig deeper: ask about this card" autocomplete="off" maxlength="200" enterkeyhint="send" />
+          <input id="dr-input" type="text" placeholder="Ask a follow-up…" aria-label="Dig deeper: ask about this card" autocomplete="off" maxlength="200" enterkeyhint="send" />
           <button class="btn btn-primary" type="submit">Ask</button>
         </div>
       </form>
@@ -216,6 +217,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=sidekick5"></script>
+  <script type="module" src="js/app.js?v=clear1"></script>
 </body>
 </html>

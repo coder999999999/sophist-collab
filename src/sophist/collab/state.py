@@ -150,6 +150,12 @@ class BrainState:
         await self._bus.publish(Topics.COLLAB_PLAY, payload)
         return payload
 
+    def speaker_map(self) -> dict[str, str]:
+        """Pseudonym -> speaker_label, so the UI (never the brain) can put
+        real names back on "Speaker A" in quotes and gist points."""
+        return {pseudonym: label for label, pseudonym in self._pseudonyms.items()}
+
     async def publish_topic(self, payload: dict[str, Any]) -> None:
+        payload = {**payload, "speakers": self.speaker_map()}
         self.topic = payload
         await self._bus.publish(Topics.COLLAB_TOPIC, payload)

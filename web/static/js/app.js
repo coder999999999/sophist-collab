@@ -131,6 +131,7 @@ function initView(ctx) {
     document.body.classList.toggle("show-transcript", value);
     storageSet(TRANSCRIPT_KEY, value);
     syncTranscriptBtn();
+    ctx.store.emit("view");
     if (value) ctx.conv?.scrollToBottom();
     else {
       ctx.plays?.renderStream();
@@ -139,11 +140,9 @@ function initView(ctx) {
   };
 
   function syncTranscriptBtn() {
-    const btn = $("tb-transcript");
     const showing = ctx.isTranscript();
-    btn.textContent = showing ? "Plays" : "Transcript";
-    btn.setAttribute("aria-pressed", String(showing));
-    btn.title = showing ? "Back to the plays" : "Show the transcript";
+    $("tb-transcript").setAttribute("aria-pressed", String(showing));
+    $("tb-plays").setAttribute("aria-pressed", String(!showing));
   }
   ctx.syncTranscriptBtn = syncTranscriptBtn;
 }
@@ -155,11 +154,7 @@ function initToolbar(ctx) {
   const input = $("tb-lookup-input");
   $("tb-catchup").addEventListener("click", () => {
     if (ctx.catchup.isOpen()) ctx.catchup.close();
-    else {
-      if (ctx.isTranscript()) ctx.conv.jumpToLive();
-      else $("scroller").scrollTop = 0;
-      ctx.catchup.openPanel();
-    }
+    else ctx.catchup.openPanel();
   });
   respond.addEventListener("click", () => {
     const u = store.lastNonUserUtterance();
@@ -175,11 +170,12 @@ function initToolbar(ctx) {
     input.value = "";
     if (!ctx.isTranscript()) $("scroller").scrollTop = 0;
   });
-  $("tb-transcript").addEventListener("click", () => ctx.setTranscript(!ctx.isTranscript()));
+  $("tb-transcript").addEventListener("click", () => ctx.setTranscript(true));
+  $("tb-plays").addEventListener("click", () => ctx.setTranscript(false));
   const sync = () => {
     const u = store.lastNonUserUtterance();
     respond.disabled = !u;
-    respond.title = u ? `Help me respond to ${store.speakerName(u)}: "${u.text.slice(0, 60)}"` : "Nobody else has spoken yet";
+    respond.title = u ? `Help me respond to ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
   };
   store.on("utterance", sync);
   store.on("reset", sync);
@@ -250,7 +246,7 @@ function initKeyboard(ctx) {
         $("tb-respond").click();
         break;
       case "t":
-        $("tb-transcript").click();
+        ctx.setTranscript(!ctx.isTranscript());
         break;
       default:
         handled = false;

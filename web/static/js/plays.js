@@ -131,8 +131,8 @@ export function initPlays(ctx) {
   // ── Card view ─────────────────────────────────────────────────────────────
 
   function sourceTag(play) {
-    const src = SOURCE_LABEL[play.source] || play.source || "";
-    return play.origin === "tap" ? (src ? `you asked · ${src}` : "you asked") : src;
+    // "model" is the default; only a real source is worth a label.
+    return play.source && play.source !== "model" ? SOURCE_LABEL[play.source] || play.source : "";
   }
 
   function buildView(play) {
@@ -249,6 +249,7 @@ export function initPlays(ctx) {
       return;
     }
     const stick = conv.shouldStick();
+    if (isNew) store.sealBeatOf(play.anchor_utterance_id);
     const prev = playBeat.get(play.id);
     const beatId = attach(play);
     syncPlay(play.id);
