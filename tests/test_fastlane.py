@@ -273,7 +273,9 @@ async def test_auto_mode_hysteresis() -> None:
 
 
 async def test_at_most_two_triggers_reach_the_deep_lane() -> None:
-    trig = lambda q: {"kind": "lookup", "query": q, "source": "wikipedia", "quote": "Postgres", "anchor_id": "u1"}  # noqa: E731
+    # Uncapitalised quotes: no candidate names, so the seen-term screen
+    # doesn't dedup them and only the cap of 2 applies.
+    trig = lambda q: {"kind": "lookup", "query": q, "source": "wikipedia", "quote": "upgrade finished", "anchor_id": "u1"}  # noqa: E731
     provider = ScriptedProvider(replies=[fast_reply(triggers=[trig("a"), trig("b"), trig("c"), trig("d")])])
     from brain_fakes import FakeSource
 
@@ -423,3 +425,86 @@ async def test_open_question_dropped_when_ungrounded_or_not_text() -> None:
         await p.fast.run_round()
         (ev,) = await _drain(q)
         assert ev.payload["open_question"] is None, bad
+
+
+# ── Code checks the prompt only asks for ────────────────────────────────────
+
+
+def _lookup(q: str, quote: str, anchor: str) -> dict[str, Any]:
+    return {"kind": "lookup", "query": q, "source": "wikipedia", "quote": quote, "anchor_id": anchor}
+
+
+async def test_triggers_on_old_lines_are_dropped() -> None:
+    from brain_fakes import FakeSource
+
+    provider = ScriptedProvider()
+    provider.replies = [fast_reply(), fast_reply(triggers=[_lookup("Postgres", "Postgres", "u1")])]
+    clock = FakeClock()
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia")}, clock=clock)
+    submitted: list[Any] = []
+    p.deep.submit_trigger = lambda t: submitted.append(t) or True  # type: ignore[method-assign]
+    await _feed(p, utt("u1", "Alice", "the Postgres upgrade finished " + LONG))
+    await p.fast.run_round()
+    await _feed(p, utt("u2", "Bob", LONG + " " + LONG))
+    parsed = await p.fast.run_round()
+    assert parsed is not None and parsed.triggers == []
+    assert "trigger:old_line:u1" in parsed.rejected
+    assert submitted == []
+
+
+async def test_triggers_for_names_already_said_or_looked_up_are_dropped() -> None:
+    from brain_fakes import FakeSource
+
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(triggers=[_lookup("Debezium connector", "Debezium", "u1")]),
+        fast_reply(triggers=[_lookup("Debezium fix owner", "Debezium", "u2")]),
+    ]
+    clock = FakeClock()
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia")}, clock=clock)
+    submitted: list[Any] = []
+    p.deep.submit_trigger = lambda t: submitted.append(t.query) or True  # type: ignore[method-assign]
+    await _feed(p, utt("u1", "Alice", "the Debezium connector drops events " + LONG))
+    await p.fast.run_round()
+    await _feed(p, utt("u2", "Bob", "who owns the Debezium fix then " + LONG))
+    parsed = await p.fast.run_round()
+    assert submitted == ["Debezium connector"]
+    assert parsed is not None and any(r.startswith("trigger:seen:") for r in parsed.rejected)
+
+
+async def test_topic_moves_only_on_beat_break_and_gap() -> None:
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(topic="Whether to ship the Atlas migration"),
+        fast_reply(topic="Whether to ship Atlas migration Friday"),  # reworded, no beat break
+        fast_reply(topic="Whether to staff the on call rotation", beat_break=True),  # inside the gap
+        fast_reply(topic="Whether to staff the on call rotation", beat_break=True),  # after the gap
+    ]
+    clock = FakeClock()
+    p = make_pipeline(provider, clock=clock)
+    topics: list[tuple[str, bool]] = []
+    for i, words in enumerate(["ship the Atlas migration", "ship Atlas Friday", "the on call rotation", "on call rotation staff"]):
+        await _feed(p, utt(f"u{i + 1}", "Alice", f"{words} {LONG}"))
+        r = await p.fast.run_round()
+        assert r is not None
+        topics.append((p.fast._topic or "", r.beat_break))
+        clock.advance(12)
+    assert topics == [
+        ("Whether to ship the Atlas migration", False),
+        ("Whether to ship the Atlas migration", False),
+        ("Whether to ship the Atlas migration", False),
+        ("Whether to staff the on call rotation", True),
+    ]
+
+
+async def test_beat_break_without_a_new_topic_is_dropped() -> None:
+    provider = ScriptedProvider()
+    provider.default = fast_reply(beat_break=True)
+    clock = FakeClock()
+    p = make_pipeline(provider, clock=clock)
+    await _feed(p, utt("u1", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+    clock.advance(60)
+    await _feed(p, utt("u2", "Bob", LONG + " " + LONG))
+    r = await p.fast.run_round()
+    assert r is not None and r.beat_break is False
