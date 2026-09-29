@@ -52,6 +52,7 @@ export function initSettings(ctx) {
     el.wrap.addEventListener("change", () => {
       storageSet(WRAP_KEY, el.wrap.checked);
       ctx.wrap?.refresh();
+      ctx.prizes?.refresh();
     });
 
     el.loop = h("select", { id: "set-loop" });
@@ -143,7 +144,7 @@ export function initSettings(ctx) {
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
         themeSeg,
-        h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Show highlights when a session ends" }))),
+        h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Prizes during the call and highlights at the end" }))),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,

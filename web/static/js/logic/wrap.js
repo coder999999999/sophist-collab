@@ -6,7 +6,7 @@ import { minutesWords } from "./recap.js";
 
 export const WRAP_KEY = "sophist.wrapHighlights";
 
-const TITLES = {
+export const TITLES = {
   line_picked_up: "The line everyone picked up",
   best_question: "Best question",
   most_words: "Most words",

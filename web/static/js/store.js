@@ -48,6 +48,7 @@ export function createStore() {
     children: new Map(), // parent play id → [answer play ids], oldest first
     topic: null,
     wrap: null, // latest collab.wrap (end-of-session highlights) or null
+    prizes: { prizes: [], changed: [] }, // latest collab.prizes (live prize holders)
     acts: new Map(),
     ledger: { calls: 0, cost: 0, lanes: { fast: laneBlank(), deep: laneBlank() }, recent: [] },
     settings: null,
@@ -109,6 +110,7 @@ export function createStore() {
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
       mergePseudonyms(snap.topic?.speakers);
       store.wrap = !store.isListening && snap.wrap?.highlights?.length ? snap.wrap : null;
+      store.prizes = { prizes: snap.prizes?.prizes || [], changed: [] };
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
 
       // "Joined late" only counts for a fresh page load, not for a WS blip.
@@ -194,6 +196,10 @@ export function createStore() {
               store.wrap = null;
               store.emit("wrap", null);
             }
+            if (store.prizes.prizes.length) {
+              store.prizes = { prizes: [], changed: [] };
+              store.emit("prizes", store.prizes);
+            }
           }
           store.emit("capture");
           break;
@@ -218,6 +224,10 @@ export function createStore() {
           store.emit("speaker", d);
           break;
         }
+        case "collab.prizes":
+          store.prizes = { prizes: Array.isArray(d?.prizes) ? d.prizes : [], changed: Array.isArray(d?.changed) ? d.changed : [] };
+          store.emit("prizes", store.prizes);
+          break;
         case "collab.wrap":
           store.wrap = d?.highlights?.length ? d : null;
           store.emit("wrap", store.wrap);

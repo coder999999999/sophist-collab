@@ -157,3 +157,19 @@ everyone picked up"; the UI replaces the card in place.
 
 ### `GET /api/collab/wrap`
 Latest `collab.wrap` payload, or `{}` (none yet, or a new session started).
+
+### `collab.prizes`
+Live prize holders during the call, shown as tiny icons by names. Published
+when a prize is first won or changes hands (`changed` lists those kinds;
+the UI pops confetti for them), and otherwise every 15 lines so hover
+counts stay current (`changed: []`). A tie keeps the prize with its
+holder. Cleared when a new session starts.
+```json
+{"prizes":[{"kind":"most_words","key":"L_sam","speaker_label":"L_sam","display_name":"Sam","is_user":false,
+            "value":1204,"seconds":null,"quote":null,"utterance_id":null,"ts":null}],
+ "changed":["most_words"],"utterance_id":"u88"}
+```
+`kind` is any `collab.wrap` kind except `last_word` and `line_picked_up`. `key` is `"__user__"` for the user, else the `speaker_label` (the UI's beat speaker key). Same thresholds as the wrap.
+
+### `GET /api/collab/prizes`
+Latest `collab.prizes` payload; `{"prizes":[],"changed":[],"utterance_id":null}` before any prize.
