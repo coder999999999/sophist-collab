@@ -14,6 +14,7 @@ Lifecycle:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Callable
 from typing import Any
@@ -32,10 +33,17 @@ from .providers import BrainSettings, LLMProvider, build_providers
 from .retrieval import LookupSource, build_sources
 from .state import BrainState
 from .triggers import LookupBudget, LookupDedup
+from .wrap import WrapPicker, WrapTally
 
 logger = structlog.get_logger(__name__)
 
-_LISTEN_TOPICS = [Topics.TRANSCRIPT_UTTERANCE, Topics.CAPTURE_STATE, Topics.SPEAKER_RENAMED]
+_LISTEN_TOPICS = [
+    Topics.TRANSCRIPT_UTTERANCE,
+    Topics.CAPTURE_STATE,
+    Topics.SPEAKER_RENAMED,
+    Topics.COLLAB_TOPIC,
+    Topics.COLLAB_PLAY,
+]
 
 
 class CollabPipeline:
@@ -86,6 +94,10 @@ class CollabPipeline:
             sources=list(self._sources.keys()),
             clock=clock,
         )
+        self.wrap = WrapTally()
+        self.wrap_payload: dict[str, Any] | None = None
+        self._wrap_picker = WrapPicker(self.settings, self.ledger)
+        self._wrap_task: asyncio.Task[None] | None = None
         self._listen_task: asyncio.Task[None] | None = None
         self._queue: asyncio.Queue[Event] | None = None
 
@@ -102,6 +114,9 @@ class CollabPipeline:
         await self.open()
         await self.deep.stop()
         self.state.clear()
+        await self._cancel_wrap()
+        self.wrap.reset()
+        self.wrap_payload = None
         self.fast.reset()
         await self.fast.start()
         logger.info(
@@ -118,6 +133,7 @@ class CollabPipeline:
 
     async def close(self) -> None:
         await self.stop()
+        await self._cancel_wrap()
         if self._listen_task is not None and not self._listen_task.done():
             self._listen_task.cancel()
             try:
@@ -178,6 +194,38 @@ class CollabPipeline:
         line = self.state.add_utterance(payload)
         if line is not None:
             self.fast.note_utterance(line)
+            self.wrap.add_line(line, str(payload.get("display_name") or ""))
+
+    async def finish_wrap(self) -> None:
+        """Capture stopped: publish the highlights card (spec
+        2026-09-29-session-wrap-highlights-design.md). Counted rows go out
+        at once; the model pick for "the line everyone picked up" follows
+        in a second `collab.wrap` for the same session."""
+        await self._cancel_wrap()
+        payload = self.wrap.finalize()
+        if payload is None:
+            self.wrap_payload = None
+            return
+        candidates = self.wrap.pick_candidates()
+        if candidates:
+            payload["complete"] = False
+        self.wrap_payload = payload
+        await self._bus.publish(Topics.COLLAB_WRAP, payload)
+        if candidates:
+            self._wrap_task = asyncio.create_task(self._finish_pick(payload, candidates))
+
+    async def _finish_pick(self, payload: dict[str, Any], candidates: list[dict[str, Any]]) -> None:
+        picked = await self._wrap_picker.pick(candidates)
+        full = self.wrap.reselect(payload, picked)
+        self.wrap_payload = full
+        await self._bus.publish(Topics.COLLAB_WRAP, full)
+
+    async def _cancel_wrap(self) -> None:
+        task, self._wrap_task = self._wrap_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
     # ── Internals ──────────────────────────────────────────────────────────
 
@@ -189,12 +237,19 @@ class CollabPipeline:
                     if ev.topic == Topics.TRANSCRIPT_UTTERANCE:
                         await self.ingest(ev.payload)
                     elif ev.topic == Topics.CAPTURE_STATE:
+                        was = self.state.capture.get("state")
                         self.state.capture = dict(ev.payload)
+                        if was == "listening" and ev.payload.get("state") == "stopped":
+                            await self.finish_wrap()
                     elif ev.topic == Topics.SPEAKER_RENAMED:
-                        self.state.rename_speaker(
-                            str(ev.payload.get("speaker_label") or ""),
-                            str(ev.payload.get("display_name") or ""),
-                        )
+                        label = str(ev.payload.get("speaker_label") or "")
+                        name = str(ev.payload.get("display_name") or "")
+                        self.state.rename_speaker(label, name)
+                        self.wrap.rename(label, name)
+                    elif ev.topic == Topics.COLLAB_TOPIC:
+                        self.wrap.add_topic(ev.payload)
+                    elif ev.topic == Topics.COLLAB_PLAY:
+                        self.wrap.add_play(ev.payload)
                 except Exception:
                     logger.exception("collab.pipeline.event_failed", topic=ev.topic)
         except asyncio.CancelledError:

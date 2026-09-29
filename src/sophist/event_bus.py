@@ -146,6 +146,8 @@ class Topics:
     COLLAB_TOPIC = "collab.topic"
     COLLAB_PLAY = "collab.play"
     COLLAB_GOAL_CHANGED = "collab.goal_changed"
+    # wrap: end-of-session highlights, published after capture stops.
+    COLLAB_WRAP = "collab.wrap"
     BRAIN_ACT_STATE = "brain.act_state"
     # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
     # LLM call with tokens / latency / dollars.

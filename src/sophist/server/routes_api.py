@@ -143,6 +143,10 @@ def build_api_router(ctx: Context) -> APIRouter:
     async def get_collab_utterances(limit: int = 300) -> dict:
         return {"utterances": _pipeline().utterances(max(0, min(limit, 1000)))}
 
+    @router.get("/collab/wrap")
+    async def get_collab_wrap() -> dict:
+        return _pipeline().wrap_payload or {}  # type: ignore[no-any-return]
+
     @router.post("/brain/act", status_code=202)
     async def brain_act(body: BrainAct) -> dict:
         p = _pipeline()
