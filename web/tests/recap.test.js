@@ -37,3 +37,8 @@ test("mode words", () => {
   assert.equal(MODE_WORDS.casual, "Casual hangout");
   assert.equal(MODE_WORDS.unknown, "Listening");
 });
+
+test("pseudonyms inside a bullet's text are resolved too", () => {
+  const m = recapModel({ topic: "t", gist: ["Speaker A: agrees with Speaker B on Friday"] }, resolve);
+  assert.deepEqual(m.bullets, [{ who: "siaarzh", text: "agrees with PabloGFX on Friday" }]);
+});

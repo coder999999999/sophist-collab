@@ -20,6 +20,7 @@ import { initRecap } from "./recap.js";
 import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
 import { initDiscord } from "./discord.js";
+import { speakingName } from "./logic/presence.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
 
 async function main() {
@@ -44,6 +45,8 @@ async function main() {
   initAway(ctx);
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
+  ctx.discord = initDiscord(ctx);
+  ctx.speakingName = () => speakingName(ctx.discord?.state()?.members);
   ctx.topbar = initTopbar(ctx);
   ctx.recap = initRecap(ctx);
   ctx.tray = initTray(ctx);
@@ -51,7 +54,6 @@ async function main() {
   initKeyboard(ctx);
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
-  const discord = initDiscord(ctx);
 
   store.on("error", (d) => {
     if (d?.message) toast(d.source ? `${d.source}: ${d.message}` : d.message, { kind: "error", timeout: 12000 });
@@ -80,7 +82,7 @@ async function main() {
     },
     onEvent(topic, data) {
       try { routeDevConsoleEvent(topic, data); } catch { /* console tabs are optional */ }
-      try { discord.handle(topic, data); } catch { /* chip is cosmetic */ }
+      try { ctx.discord.handle(topic, data); } catch { /* presence is cosmetic */ }
       if (topic === "transcript.partial") {
         if (!buffer) ctx.conv.partial(data || {});
         return;
@@ -152,7 +154,7 @@ function initToolbar(ctx) {
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 // Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
-// j/k or ↑/↓ move through callouts, Enter opens one, / focuses the box,
+// j/k move through callouts, Enter opens one, / focuses the box,
 // c = Catch me up, r = Help me chime in. Never while typing.
 
 function initKeyboard(ctx) {
@@ -194,10 +196,10 @@ function initKeyboard(ctx) {
     if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
     let handled = true;
     switch (e.key) {
-      case "j": case "ArrowDown":
+      case "j":
         handled = moveCard(1);
         break;
-      case "k": case "ArrowUp":
+      case "k":
         handled = moveCard(-1);
         break;
       case "/":

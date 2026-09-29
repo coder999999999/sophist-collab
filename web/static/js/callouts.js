@@ -11,7 +11,7 @@ function sourceText(play) {
   return play.source && play.source !== "model" ? SOURCE_LABEL[play.source] || play.source : "";
 }
 
-export function buildCallout(play, look, ctx, { expanded = false, onToggle } = {}) {
+export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAnother } = {}) {
   const { store } = ctx;
   const anchor = store.uttById.get(play.anchor_utterance_id);
   const anchorName = anchor ? store.speakerName(anchor) : "";
@@ -68,8 +68,9 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle } = {
   copy.addEventListener("click", async () => toast((await copyText(text)) ? "Copied" : "Couldn't copy", { timeout: 2000 }));
   const dig = h("button", { class: "btn btn-quiet", type: "button" }, "Dig in");
   dig.addEventListener("click", () => ctx.drawer.open(play.id, { from: dig }));
+  const another = h("button", { class: "btn btn-quiet", type: "button", onClick: () => onAnother?.(play.id) }, "Another");
   const dismiss = h("button", { class: "btn btn-quiet callout-dismiss", type: "button", onClick: () => ctx.plays.dismiss(play.id) }, "Dismiss");
-  root.append(head, body, h("div", { class: "callout-actions" }, copy, dig, dismiss));
+  root.append(head, body, h("div", { class: "callout-actions" }, copy, dig, another, dismiss));
   view.setExpanded = (on) => {
     root.classList.toggle("folded", !on);
     head.setAttribute("aria-expanded", String(on));

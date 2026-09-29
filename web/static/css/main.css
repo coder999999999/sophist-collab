@@ -217,7 +217,7 @@ a:hover { color: var(--accent-hover); }
 @keyframes recap-fade { from { opacity: 0; } }
 .recap-body { display: flex; flex-direction: column; gap: 10px; }
 .recap-bullets { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 6px; font-size: 16px; line-height: 1.55; color: var(--text-2); }
-.recap-bullets li { padding-left: 4px; }
+.recap-bullets li { padding-left: 4px; overflow-wrap: anywhere; }
 .recap-who { font-weight: 600; color: var(--text); }
 .recap-open { margin: 0; padding: 12px 16px; border-radius: 10px; background: var(--sunk); font-size: 15px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
 .recap-open-label { font-weight: 600; color: var(--accent-text); }
@@ -325,7 +325,7 @@ a:hover { color: var(--accent-hover); }
 
 .sep { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }
 .sep::before, .sep::after { content: ""; flex: 1 1 24px; height: 0.5px; background: var(--line); }
-.sep-text { max-width: 70%; text-align: center; }
+.sep-text { max-width: 70%; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 
 .beat { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 20px; position: relative; }
 .beat.settled { content-visibility: auto; contain-intrinsic-size: auto 72px; }
@@ -495,6 +495,19 @@ a:hover { color: var(--accent-hover); }
 .start-btn { gap: 8px; min-width: 76px; }
 .start-btn .live-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .start-btn.is-live .live-dot { display: inline-block; animation: pulse 1.6s ease-in-out infinite; }
+
+.presence { display: flex; align-items: center; gap: 10px; }
+.avatars { display: flex; }
+.avatar {
+  width: 28px; height: 28px; margin-left: -6px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600; background: var(--sunk); color: var(--text-2);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.avatar:first-child { margin-left: 0; }
+.avatar.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.presence-more { font-size: 14px; color: var(--text-3); }
+@media (max-width: 600px) { .presence-more { display: none; } }
 
 /* ── Composer ────────────────────────────────────────────────────────────── */
 

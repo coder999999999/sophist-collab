@@ -24,10 +24,16 @@ export function initAway(ctx) {
     const missed = store.utterances.length - seenCount;
     since = null;
     if (gone < AWAY_MS || missed <= 0) return;
-    row?.remove();
+    const old = row;
+    if (old) conv.mutate(() => old.remove());
     const mins = Math.max(1, Math.round(gone / 60000));
     const btn = h("button", { class: "btn btn-primary callout-focus", type: "button" }, "Catch up");
-    btn.addEventListener("click", () => { row?.remove(); row = null; ctx.catchup.openPanel(); });
+    btn.addEventListener("click", () => {
+      const r = row;
+      row = null;
+      conv.mutate(() => r?.remove());
+      ctx.catchup.openPanel();
+    });
     row = h("div", { class: "callout callout-away", dataset: { away: "1" } },
       h("p", { class: "callout-line", text: `You missed ${mins} ${mins === 1 ? "minute" : "minutes"}.` }), btn);
     conv.appendNote(row);
