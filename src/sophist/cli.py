@@ -760,6 +760,43 @@ def bench(
         sys.exit(130)
 
 
+@main.command()
+@click.option("--config", "config_path", default="config/config.yaml", show_default=True)
+@click.option("--yes", is_flag=True, help="Don't ask for confirmation.")
+def forget(config_path: str, yes: bool) -> None:
+    """Delete every saved session transcript (recording.dir)."""
+    from .recording import forget_sessions, session_dirs
+
+    try:
+        cfg = load_config(config_path)
+    except FileNotFoundError as e:
+        console.print(f"[red]✗[/red] {e}")
+        sys.exit(1)
+    except Exception as e:
+        console.print(f"[red]✗ Invalid config:[/red] {e}")
+        sys.exit(1)
+    root = Path(cfg.recording.dir)
+    found = session_dirs(root)
+    if not found:
+        console.print(f"Nothing to delete: no sessions in {root.resolve()}.")
+        return
+    console.print(
+        f"{len(found)} session(s) in {root.resolve()} ({found[0].name} … {found[-1].name}). "
+        "Stop Sophist first if it's running."
+    )
+    if not yes and not click.confirm("Permanently delete them?", default=False):
+        console.print("Kept everything.")
+        return
+    deleted = forget_sessions(root)
+    console.print(f"[green]✓[/green] Deleted {len(deleted)} session(s).")
+    if len(deleted) < len(found):
+        console.print(
+            f"[yellow]![/yellow] {len(found) - len(deleted)} couldn't be deleted — a file is probably "
+            "still open. Stop Sophist and run `sophist forget` again."
+        )
+        sys.exit(1)
+
+
 @main.command("list-devices")
 def list_devices() -> None:
     """List available WASAPI loopback and input (microphone) devices."""

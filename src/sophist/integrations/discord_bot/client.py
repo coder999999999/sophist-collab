@@ -6,9 +6,12 @@ Three independent lifecycle layers:
   task that runs `await bot.start(token)`. py-cord handles gateway
   reconnects internally.
 * **Voice connection** (per-session): `join_voice(channel_id)` enters a
-  voice channel. Posts the consent disclosure. `leave_voice()` exits.
+  voice channel and posts a public disclosure; refuses to stay if the
+  post fails. `leave_voice()` exits.
 * **Recording** (sub-session): `start_recording_session()` flips Sophist's
-  capture source to bot and starts the sink + per-user pipelines.
+  capture source to bot and starts the sink + per-user pipelines. The
+  bot's nickname shows "[TRANSCRIBING]" while it runs; if the nickname
+  can't be set, it refuses to transcribe.
   `stop_recording_session()` halts but stays in voice.
 
 When recording is active, the local RPC integration (if any) is forced
@@ -27,7 +30,7 @@ import structlog
 from ...config import DiscordBotConfig
 from ...event_bus import EventBus, Topics
 from .audio_router import AudioRouter
-from .consent import post_disclosure
+from .consent import DisclosureError, post_disclosure, restore_nickname, set_recording_nickname
 from .poster import ResultPoster
 from .voice import (
     join_voice_channel,
@@ -78,6 +81,9 @@ class DiscordBotClient:
     _ready_event: asyncio.Event = field(default_factory=asyncio.Event)
     # Saved RPC mode before bot recording took over. Restored on stop.
     _saved_rpc_mode: Literal["auto", "on", "off"] | None = None
+    # Nickname to put back when transcription stops (None = no nickname).
+    _saved_nick: str | None = None
+    _nick_set: bool = False
 
     # ── Public API ──────────────────────────────────────────────────────────
 
@@ -219,14 +225,22 @@ class DiscordBotClient:
         self.current_voice_channel_name = getattr(channel, "name", "?")
         self._refresh_members_from_channel()
 
-        # Post the consent disclosure. ToS-required, but not fatal if it
-        # fails (e.g., channel permissions).
-        await post_disclosure(
+        # Tell the channel. Required by Discord's developer terms and by
+        # all-party-consent laws, so it fails closed: no notice, no bot.
+        posted = await post_disclosure(
             self._bot,
             self.config.disclosure_message,
             self.config.disclosure_text_channel_id,
+            voice_channel=channel,
             reply_ctx=reply_ctx,
         )
+        if not posted:
+            await self.leave_voice()
+            raise DisclosureError(
+                "Left the voice channel: couldn't post the transcription notice. "
+                "Give the bot Send Messages in the voice channel's chat, or set "
+                "discord_bot.disclosure_text_channel_id to a channel it can post in."
+            )
         await self._publish_state()
         logger.info(
             "discord_bot.joined_voice",
@@ -258,6 +272,12 @@ class DiscordBotClient:
             raise RuntimeError(
                 "BotCaptureOrchestrator not initialized. Check cli.py wire-up."
             )
+
+        # Show "[TRANSCRIBING]" in the member list before any audio is
+        # received. Raises DisclosureError (a RuntimeError) when it can't.
+        guild = getattr(self._voice_client.channel, "guild", None)
+        self._saved_nick = await set_recording_nickname(guild, self.config.recording_nickname)
+        self._nick_set = True
 
         # Suspend RPC for the duration so we don't have two integrations
         # racing to label the same speaker.
@@ -329,6 +349,10 @@ class DiscordBotClient:
             self._router = None
         self._sink = None
         self.recording = False
+        if self._nick_set and self._voice_client is not None:
+            await restore_nickname(getattr(self._voice_client.channel, "guild", None), self._saved_nick)
+        self._nick_set = False
+        self._saved_nick = None
         # Restore RPC mode if we changed it.
         if (
             self.ctx.discord_rpc is not None

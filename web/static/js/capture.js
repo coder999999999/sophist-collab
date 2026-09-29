@@ -1,10 +1,13 @@
 // Capture control, audio device prefs, recording consent, and the first-run
 // card shown before the first line arrives.
 
-import { $, h, storageGet, storageSet, toast } from "./dom.js";
+import { $, copyText, h, storageGet, storageSet, toast } from "./dom.js";
+import { headsUpMessage } from "./logic/headsup.js";
 
 const AUDIO_KEY = "sophist:audio";
-const CONSENT_KEY = "sophist:consent";
+// v2: the wording now asks that everyone is OK with it, not just aware, so
+// ticks given against the old wording don't carry over.
+const CONSENT_KEY = "sophist:consent:v2";
 
 export function cloudLanes(settings) {
   if (!settings) return [];
@@ -165,6 +168,11 @@ export function initCapture(ctx) {
   frLoop.addEventListener("change", () => setPrefs({ loopback: frLoop.value === "" ? null : Number(frLoop.value) }));
   frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? "none" : Number(frMic.value) }));
   frStart.addEventListener("click", start);
+  $("fr-headsup").addEventListener("click", async () => {
+    const msg = headsUpMessage(cloudProviders(store.settings).map((c) => c.label));
+    if (await copyText(msg)) toast("Heads-up copied. Paste it in the call chat.", { timeout: 5000 });
+    else toast(`Couldn't copy. Here it is: ${msg}`, { timeout: 30000 });
+  });
 
   store.on("devices", renderDevices);
   for (const t of ["reset", "utterance", "capture", "settings"]) store.on(t, render);

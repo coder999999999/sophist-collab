@@ -388,22 +388,26 @@ discord:
 #    display names on voice events). "Message Content Intent" is NOT needed.
 # 4. OAuth2 → URL Generator → scopes: bot + applications.commands
 #    bot permissions: View Channels, Connect, Speak, Use Voice Activity,
-#    Send Messages, Embed Links, Read Message History (integer 36818432).
+#    Send Messages, Embed Links, Read Message History, Change Nickname
+#    (integer 103927296).
 #    Or use this template (replace {CLIENT_ID}):
-#      https://discord.com/api/oauth2/authorize?client_id={CLIENT_ID}&permissions=36818432&scope=bot+applications.commands
+#      https://discord.com/api/oauth2/authorize?client_id={CLIENT_ID}&permissions=103927296&scope=bot+applications.commands
 # 5. Visit that URL in a browser → invite the bot to your server.
 # 6. Enable Developer Mode in Discord (Settings → Advanced) so you can
 #    right-click → Copy ID on your server and channels for the fields below.
 #
-# ── Legal note ──
-# Discord's developer ToS requires bots that record voice to clearly
-# disclose recording. The bot posts `disclosure_message` to a text channel
-# the first time it joins voice. Don't bypass this.
+# ── Legal note (not legal advice) ──
+# Discord's developer terms require a bot that receives voice to tell
+# people and to have a privacy policy. Each self-hoster registers their
+# own bot, so that duty is yours: start from docs/discord-bot-privacy.md
+# and link it in the Developer Portal. The bot posts `disclosure_message`
+# publicly when it joins voice and shows `recording_nickname` while it
+# transcribes; it refuses to run if it can't do either. Don't bypass this.
 #
-# Two-party-consent jurisdictions (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA,
-# most of the EU) require all participants to consent to recording. The
-# disclosure message is the minimum — you remain responsible for your
-# participants' consent.
+# All-party-consent states (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA, and
+# CT for civil claims) and much of the EU require everyone on the call to
+# agree. The notice is the minimum — getting consent is on you. See
+# docs/recording-and-consent.md.
 # ═══════════════════════════════════════════════════════════════════════════
 discord_bot:
   # Master switch. When true, Sophist creates the bot at startup and
@@ -436,14 +440,21 @@ discord_bot:
   # to /sophist join if that channel is 0) every time the bot joins voice.
   # Keep it specific — generic notices get ignored.
   disclosure_message: >-
-    Sophist is now analyzing this voice channel for the user who invited
-    me. Audio is processed locally and not stored. Type /sophist stop to
-    end analysis.
+    Heads up: the person who invited me is running Sophist Collab, a
+    note-taking tool, in this voice channel. While my name shows
+    [TRANSCRIBING], what's said here is transcribed on their PC.
+    Transcripts are saved there; audio is not. If you'd rather not be
+    transcribed, say so, or ask them to run /sophist stop.
 
-  # Where the disclosure message lands. 0 = reply in the slash-command
-  # context (visible to whoever ran /sophist join). Set to the same
-  # channel as `results_text_channel_id` for max visibility.
+  # Where the disclosure lands. 0 = the voice channel's own text chat,
+  # falling back to the channel /sophist join was run from. It is always
+  # a public post; if it can't be posted anywhere, the bot leaves.
   disclosure_text_channel_id: 0
+
+  # Shown in front of the bot's name while it transcribes (Craig-bot
+  # style). Needs the Change Nickname permission; without it the bot
+  # refuses to transcribe.
+  recording_nickname: "[TRANSCRIBING]"
 
   # Min seconds between analysis-result posts. Throttles bursty analysis
   # so the channel isn't flooded. Discord's own 5-msgs-per-5s wall sits
@@ -504,6 +515,9 @@ recording:
   dir: "sessions"
   # Reserved for the STT bench (not wired yet). Leave false.
   audio: false
+  # Delete sessions older than this many days (checked at startup and at
+  # each new session). 0 = keep forever. `sophist forget` deletes them all.
+  retention_days: 30
 
 
 performance:
