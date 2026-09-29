@@ -125,13 +125,15 @@ export function initConversation(ctx) {
     el.style.setProperty("--spk", store.speakerColor(beat.label, beat.isUser));
     const nameEl = h("span", { class: "name", text: name });
     const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp) });
-    const who = h("div", { class: "beat-who", "aria-hidden": "true" }, nameEl, time, h("span", { class: "beat-status", text: "talking" }));
+    const prizes = h("span", { class: "prizes" }); // live prize icons (prizes.js)
+    const who = h("div", { class: "beat-who", "aria-hidden": "true" },
+      h("span", { class: "name-row" }, prizes, nameEl), time, h("span", { class: "beat-status", text: "talking" }));
     const sr = h("span", { class: "sr-only", text: `${name}: ` });
     const text = h("p", { class: "beat-text", tabindex: "0", "aria-describedby": "beat-hint" });
     const plays = h("div", { class: "beat-plays" });
     const work = h("div", { class: "beat-work" });
     el.append(who, h("div", { class: "beat-body" }, sr, text, plays, work));
-    const p = { el, head: who, name: nameEl, sr, time, text, plays, work };
+    const p = { el, head: who, name: nameEl, prizes, sr, time, text, plays, work };
     parts.set(beat.id, p);
     for (const id of beat.uttIds) appendUtt(p, store.uttById.get(id));
     markBackchannel(beat, p);

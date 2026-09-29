@@ -37,6 +37,8 @@ from .wrap import WrapPicker, WrapTally
 
 logger = structlog.get_logger(__name__)
 
+PRIZE_REFRESH_EVERY = 15
+
 _LISTEN_TOPICS = [
     Topics.TRANSCRIPT_UTTERANCE,
     Topics.CAPTURE_STATE,
@@ -96,6 +98,9 @@ class CollabPipeline:
         )
         self.wrap = WrapTally()
         self.wrap_payload: dict[str, Any] | None = None
+        self.prizes_payload: dict[str, Any] = {"prizes": [], "changed": [], "utterance_id": None}
+        self._prize_holders: dict[str, str] = {}
+        self._prize_quiet = 0
         self._wrap_picker = WrapPicker(self.settings, self.ledger)
         self._wrap_task: asyncio.Task[None] | None = None
         self._listen_task: asyncio.Task[None] | None = None
@@ -117,6 +122,9 @@ class CollabPipeline:
         await self._cancel_wrap()
         self.wrap.reset()
         self.wrap_payload = None
+        self.prizes_payload = {"prizes": [], "changed": [], "utterance_id": None}
+        self._prize_holders = {}
+        self._prize_quiet = 0
         self.fast.reset()
         await self.fast.start()
         logger.info(
@@ -195,6 +203,23 @@ class CollabPipeline:
         if line is not None:
             self.fast.note_utterance(line)
             self.wrap.add_line(line, str(payload.get("display_name") or ""))
+            await self._publish_prizes(line.id)
+
+    async def _publish_prizes(self, utterance_id: str | None) -> None:
+        """Live prizes: publish `collab.prizes` when a prize is won or
+        changes hands (the UI pops confetti for `changed`), and otherwise
+        every PRIZE_REFRESH_EVERY lines so hover counts stay current."""
+        prizes = self.wrap.live(self._prize_holders)
+        holders = {p["kind"]: p["key"] for p in prizes}
+        changed = [k for k, key in holders.items() if self._prize_holders.get(k) != key]
+        self._prize_quiet += 1
+        refresh = self._prize_quiet >= PRIZE_REFRESH_EVERY and prizes != self.prizes_payload["prizes"]
+        if not changed and holders.keys() == self._prize_holders.keys() and not refresh:
+            return
+        self._prize_holders = holders
+        self._prize_quiet = 0
+        self.prizes_payload = {"prizes": prizes, "changed": changed, "utterance_id": utterance_id}
+        await self._bus.publish(Topics.COLLAB_PRIZES, self.prizes_payload)
 
     async def finish_wrap(self) -> None:
         """Capture stopped: publish the highlights card (spec
@@ -248,8 +273,10 @@ class CollabPipeline:
                         self.wrap.rename(label, name)
                     elif ev.topic == Topics.COLLAB_TOPIC:
                         self.wrap.add_topic(ev.payload)
+                        await self._publish_prizes(None)
                     elif ev.topic == Topics.COLLAB_PLAY:
                         self.wrap.add_play(ev.payload)
+                        await self._publish_prizes(None)
                 except Exception:
                     logger.exception("collab.pipeline.event_failed", topic=ev.topic)
         except asyncio.CancelledError:
