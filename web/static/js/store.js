@@ -47,6 +47,7 @@ export function createStore() {
     playOrder: [],
     children: new Map(), // parent play id → [answer play ids], oldest first
     topic: null,
+    wrap: null, // latest collab.wrap (end-of-session highlights) or null
     acts: new Map(),
     ledger: { calls: 0, cost: 0, lanes: { fast: laneBlank(), deep: laneBlank() }, recent: [] },
     settings: null,
@@ -107,6 +108,7 @@ export function createStore() {
       store.settings = snap.settings || store.settings;
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
       mergePseudonyms(snap.topic?.speakers);
+      store.wrap = !store.isListening && snap.wrap?.highlights?.length ? snap.wrap : null;
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
 
       // "Joined late" only counts for a fresh page load, not for a WS blip.
@@ -188,6 +190,10 @@ export function createStore() {
           store.capture = { ...d };
           if (d.state === "listening" && was !== "listening") {
             startNewSession(d.started_at || new Date().toISOString());
+            if (store.wrap) {
+              store.wrap = null;
+              store.emit("wrap", null);
+            }
           }
           store.emit("capture");
           break;
@@ -212,6 +218,10 @@ export function createStore() {
           store.emit("speaker", d);
           break;
         }
+        case "collab.wrap":
+          store.wrap = d?.highlights?.length ? d : null;
+          store.emit("wrap", store.wrap);
+          break;
         case "error":
           store.emit("error", d);
           break;

@@ -11,6 +11,7 @@
 
 import { ApiError } from "./api.js";
 import { snippet } from "./dom.js";
+import { isBackchannel } from "./logic/transcript.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
@@ -57,6 +58,7 @@ export async function createDemoTransport(params) {
     utterances: [], plays: [], topic: null, calls: [],
     goal: clone(fx.goal), settings: clone(fx.settings),
     capture: { state: "stopped", device_name: "" },
+    wrap: null,
   };
 
   const iso = (t) => new Date(clockBase + t * 1000).toISOString();
@@ -163,6 +165,7 @@ export async function createDemoTransport(params) {
     srv.plays = [];
     srv.topic = null;
     srv.calls = [];
+    srv.wrap = null;
     srv.capture = listening ? captureListening() : { state: "stopped", device_name: "" };
     running = listening;
     lastWall = performance.now();
@@ -217,6 +220,96 @@ export async function createDemoTransport(params) {
   }
   setInterval(tick, 100);
 
+  // ── Session wrap (collab.wrap) ────────────────────────────────────────────
+  // The real tally lives in src/sophist/collab/wrap.py and needs 10 minutes;
+  // the demo counts the script's own lines instead, so every quote and count
+  // on the card is still true to what the demo said.
+
+  function demoWrap() {
+    const lines = srv.utterances.filter((u) => u.text && !isBackchannel(u.text));
+    if (lines.length < 4) return null;
+    const who = (u) => ({ speaker_label: u.speaker_label, display_name: u.display_name, is_user: !!u.is_user });
+    const keyOf = (u) => (u.is_user ? "__user__" : u.speaker_label);
+    const words = (t) => String(t).split(/\s+/).filter(Boolean).length;
+    const per = new Map();
+    for (const u of lines) {
+      const p = per.get(keyOf(u)) || { u, words: 0, questions: 0 };
+      p.words += words(u.text);
+      if (u.text.trim().endsWith("?")) p.questions += 1;
+      per.set(keyOf(u), p);
+    }
+    const top = (field) => [...per.values()].sort((a, b) => b[field] - a[field])[0];
+
+    let best = null;
+    lines.forEach((u, i) => {
+      if (!u.text.trim().endsWith("?")) return;
+      let answer = 0;
+      for (const v of lines.slice(i + 1)) {
+        if (keyOf(v) === keyOf(u)) break;
+        answer += words(v.text);
+      }
+      if (!best || answer > best.value) best = { u, value: answer };
+    });
+
+    const secs = (a, b) => Math.round((Date.parse(b.timestamp) - Date.parse(a.timestamp)) / 1000);
+    const row = (kind, u, value, extra = {}) => ({ kind, ...who(u), value, seconds: null, quote: null, utterance_id: null, ts: null, ...extra });
+    const quote = (u, text = u.text) => ({ quote: snippet(text, 140), utterance_id: u.id, ts: u.timestamp });
+    const words1 = top("words");
+    const asker = top("questions");
+    const last = lines[lines.length - 1];
+    const picked = lines.filter((u) => keyOf(u) !== keyOf(words1.u)).sort((a, b) => words(b.text) - words(a.text))[0];
+
+    const rows = [];
+    const taken = new Set();
+    const add = (r, u) => { if (r && !taken.has(keyOf(u)) && rows.length < 5) { taken.add(keyOf(u)); rows.push(r); } };
+    if (best && best.value) add(row("best_question", best.u, best.value, quote(best.u)), best.u);
+    add(row("most_words", words1.u, words1.words), words1.u);
+    if (asker.questions > 1) add(row("most_questions", asker.u, asker.questions), asker.u);
+    add(row("last_word", last, 0, quote(last)), last);
+
+    // Longest quick back-and-forth between two people.
+    let rally = null;
+    let run = null;
+    for (let i = 1; i < lines.length; i++) {
+      const a = lines[i - 1];
+      const b = lines[i];
+      const pair = [keyOf(a), keyOf(b)].sort().join("|");
+      if (keyOf(a) !== keyOf(b) && run && run.pair === pair) run.turns += 1;
+      else run = keyOf(a) !== keyOf(b) ? { pair, a, b, turns: 2 } : null;
+      if (run && (!rally || run.turns > rally.turns)) rally = { ...run };
+    }
+    const disagreement = rally && rally.turns >= 4 ? {
+      a: who(rally.a), b: who(rally.b), turns: rally.turns, topic: srv.topic?.topic || "",
+      good_sport: null, receipts: null, peacemaker: null,
+    } : null;
+
+    const started = srv.utterances[0];
+    const ended = srv.utterances[srv.utterances.length - 1];
+    return {
+      base: {
+        session_started: started.timestamp, session_ended: ended.timestamp,
+        duration_s: Math.max(0, secs(started, ended)), topics: srv.topic ? 1 : 0,
+        highlights: rows, disagreement, complete: false,
+      },
+      picked: picked ? row("line_picked_up", picked, 3, quote(picked)) : null,
+    };
+  }
+
+  function publishWrap() {
+    const w = demoWrap();
+    if (!w) return;
+    const sess = session;
+    srv.wrap = w.picked ? w.base : { ...w.base, complete: true };
+    emit("collab.wrap", clone(srv.wrap));
+    if (!w.picked) return;
+    setTimeout(() => {
+      if (sess !== session || running) return;
+      const others = w.base.highlights.filter((h) => h.speaker_label !== w.picked.speaker_label || h.is_user !== w.picked.is_user);
+      srv.wrap = { ...w.base, highlights: [w.picked, ...others].slice(0, 5), complete: true };
+      emit("collab.wrap", clone(srv.wrap));
+    }, 1500);
+  }
+
   // ── REST: reads ───────────────────────────────────────────────────────────
 
   function ledger() {
@@ -249,6 +342,8 @@ export async function createDemoTransport(params) {
         return { utterances: clone(tail(srv.utterances, limit || 300)) };
       case "/api/collab/goal":
         return clone(srv.goal);
+      case "/api/collab/wrap":
+        return srv.wrap ? clone(srv.wrap) : {};
       case "/api/brain/settings":
         return clone(srv.settings);
       case "/api/brain/ledger":
@@ -457,6 +552,7 @@ export async function createDemoTransport(params) {
         running = false;
         srv.capture = { state: "stopped", device_name: "" };
         emit("capture.state", clone(srv.capture));
+        publishWrap();
         return { ok: true };
       default:
         throw new ApiError(404, "Not available in demo mode.");

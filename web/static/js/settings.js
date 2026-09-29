@@ -6,6 +6,7 @@ import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet }
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
 import { toggleDevConsole } from "./dev-console.js?v=9";
+import { WRAP_KEY } from "./logic/wrap.js";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
@@ -46,6 +47,12 @@ export function initSettings(ctx) {
       el.theme[v] = input;
       themeSeg.append(input, h("label", { for: `theme-${v}`, text: label }));
     }
+
+    el.wrap = h("input", { type: "checkbox", id: "set-wrap" });
+    el.wrap.addEventListener("change", () => {
+      storageSet(WRAP_KEY, el.wrap.checked);
+      ctx.wrap?.refresh();
+    });
 
     el.loop = h("select", { id: "set-loop" });
     el.mic = h("select", { id: "set-mic" });
@@ -135,7 +142,8 @@ export function initSettings(ctx) {
         seg),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
-        themeSeg),
+        themeSeg,
+        h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Show highlights when a session ends" }))),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
@@ -173,6 +181,7 @@ export function initSettings(ctx) {
     const c = store.goal?.chattiness || "normal";
     if (el.chat[c]) el.chat[c].checked = true;
     el.theme[normalizeTheme(storageGet(THEME_KEY))].checked = true;
+    el.wrap.checked = storageGet(WRAP_KEY, true) !== false;
   }
 
   function fillAudio() {
