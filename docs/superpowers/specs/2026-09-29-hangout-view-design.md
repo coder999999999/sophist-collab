@@ -279,7 +279,7 @@ Tokens (`:root`, then `[data-theme="dark"]` and
 | `--line` | `rgba(31,30,29,.15)` | `rgba(250,249,245,.10)` |
 | `--line-strong` | `rgba(31,30,29,.30)` | `rgba(250,249,245,.20)` |
 | `--accent` | `#D97757` | `#D97757` |
-| `--accent-text` | `#B85A3C` | `#E08A6D` |
+| `--accent-text` | `#A64D33` | `#E08A6D` |
 | `--inverse` / `--inverse-text` | `#141413` / `#FAF9F5` | `#F0EEE6` / `#141413` |
 
 Speaker colors, 6 slots (name text; the avatar tint is in brackets):

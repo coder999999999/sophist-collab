@@ -1,11 +1,11 @@
 // Sophist Sidekick web UI — bootstrap.
 //
-// Headline + a stream of plays, with the transcript one tap away
-// (docs/stream-plan.md), built against the contract in
+// Recap + live transcript with inline callouts
+// (docs/superpowers/specs/2026-09-29-hangout-view-design.md), built against
 // docs/sidekick-contract.md. ?demo=1 swaps the REST/WS transport for
-// js/demo.js; nothing else changes. ?transcript=1 opens on the transcript.
+// js/demo.js; nothing else changes.
 
-import { $, h, isPopoverOpen, closePopover, storageGet, storageSet, toast } from "./dom.js";
+import { $, h, isPopoverOpen, closePopover, toast } from "./dom.js";
 import { createLiveTransport } from "./api.js";
 import { createStore } from "./store.js";
 import { initConversation } from "./beats.js";
@@ -15,14 +15,11 @@ import { initCatchup } from "./catchup.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
-import { initHeadline } from "./headline.js";
+import { initRecap } from "./recap.js";
 import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
-import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
-
-const TRANSCRIPT_KEY = "sophist:transcript";
 
 async function main() {
   const params = new URLSearchParams(location.search);
@@ -38,7 +35,6 @@ async function main() {
   const store = createStore();
   const ctx = { transport, store, params, isDemo, forceInitial: false };
 
-  initView(ctx);
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
@@ -47,13 +43,12 @@ async function main() {
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
   ctx.topbar = initTopbar(ctx);
-  ctx.headline = initHeadline(ctx);
-  initTray(ctx);
+  ctx.recap = initRecap(ctx);
+  ctx.tray = initTray(ctx);
   initToolbar(ctx);
   initKeyboard(ctx);
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
-  const partials = initPartials();
   const discord = initDiscord(ctx);
 
   store.on("error", (d) => {
@@ -83,9 +78,11 @@ async function main() {
     },
     onEvent(topic, data) {
       try { routeDevConsoleEvent(topic, data); } catch { /* console tabs are optional */ }
-      try { partials.handle(topic, data); } catch { /* live lines are cosmetic */ }
       try { discord.handle(topic, data); } catch { /* chip is cosmetic */ }
-      if (topic === "transcript.partial") return;
+      if (topic === "transcript.partial") {
+        if (!buffer) ctx.conv.partial(data || {});
+        return;
+      }
       if (buffer) buffer.push([topic, data]);
       else store.apply(topic, data);
     },
@@ -119,34 +116,6 @@ async function fetchSnapshot(transport) {
   };
 }
 
-// ── View: stream (default) or transcript ────────────────────────────────────
-
-function initView(ctx) {
-  const p = ctx.params.get("transcript");
-  const on = p === "1" ? true : p === "0" ? false : storageGet(TRANSCRIPT_KEY, false) === true;
-  document.body.classList.toggle("show-transcript", on);
-
-  ctx.isTranscript = () => document.body.classList.contains("show-transcript");
-  ctx.setTranscript = (value) => {
-    document.body.classList.toggle("show-transcript", value);
-    storageSet(TRANSCRIPT_KEY, value);
-    syncTranscriptBtn();
-    ctx.store.emit("view");
-    if (value) ctx.conv?.scrollToBottom();
-    else {
-      ctx.plays?.renderStream();
-      $("scroller").scrollTop = 0;
-    }
-  };
-
-  function syncTranscriptBtn() {
-    const showing = ctx.isTranscript();
-    $("tb-transcript").setAttribute("aria-pressed", String(showing));
-    $("tb-plays").setAttribute("aria-pressed", String(!showing));
-  }
-  ctx.syncTranscriptBtn = syncTranscriptBtn;
-}
-
 function initToolbar(ctx) {
   const { store } = ctx;
   const respond = $("tb-respond");
@@ -168,31 +137,27 @@ function initToolbar(ctx) {
     const latest = store.utterances[store.utterances.length - 1];
     ctx.actions.startAct({ action: "lookup", anchorId: latest?.id || null, text });
     input.value = "";
-    if (!ctx.isTranscript()) $("scroller").scrollTop = 0;
   });
-  $("tb-transcript").addEventListener("click", () => ctx.setTranscript(true));
-  $("tb-plays").addEventListener("click", () => ctx.setTranscript(false));
   const sync = () => {
     const u = store.lastNonUserUtterance();
     respond.disabled = !u;
-    respond.title = u ? `Help me respond to ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
+    respond.title = u ? `Help me chime in on ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
   };
   store.on("utterance", sync);
   store.on("reset", sync);
-  ctx.syncTranscriptBtn();
   sync();
 }
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 // Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
-// j/k or ↑/↓ move through cards, Enter opens one, / focuses Look up,
-// c = Catch me up, r = Help me respond, t = Transcript. Never while typing.
+// j/k or ↑/↓ move through callouts, Enter opens one, / focuses the box,
+// c = Catch me up, r = Help me chime in. Never while typing.
 
 function initKeyboard(ctx) {
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");
 
   function moveCard(delta) {
-    const rows = [...document.querySelectorAll("#stream-list .play-row")];
+    const rows = [...document.querySelectorAll("#spine .play-row")];
     if (!rows.length) return false;
     const i = rows.indexOf(document.activeElement);
     const next = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + delta));
@@ -228,11 +193,9 @@ function initKeyboard(ctx) {
     let handled = true;
     switch (e.key) {
       case "j": case "ArrowDown":
-        if (ctx.isTranscript()) return;
         handled = moveCard(1);
         break;
       case "k": case "ArrowUp":
-        if (ctx.isTranscript()) return;
         handled = moveCard(-1);
         break;
       case "/":
@@ -244,9 +207,6 @@ function initKeyboard(ctx) {
       case "r":
         if ($("tb-respond").disabled) return;
         $("tb-respond").click();
-        break;
-      case "t":
-        ctx.setTranscript(!ctx.isTranscript());
         break;
       default:
         handled = false;

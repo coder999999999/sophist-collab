@@ -139,6 +139,7 @@ def fast_reply(**over: Any) -> dict[str, Any]:
         "beat_break": False,
         "catchup": [],
         "gist": [],
+        "open_question": None,
         "triggers": [],
         "play": None,
     }

@@ -106,7 +106,7 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
     (ev,) = await _drain(q)
     topic = ev.payload
     assert set(topic) == {
-        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist",
+        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist", "open_question",
         "speakers", "anchor_utterance_id", "latency_ms", "ts",
     }
     assert topic["speakers"] == {"Speaker A": "L_Alice", "Speaker B": "L_Bob"}
@@ -400,3 +400,26 @@ def test_topic_grounding_rejects_echoed_prompt_example() -> None:
     assert not topic_grounded("Whether to ship the Atlas migration this sprint", lines)
     assert topic_grounded("Luigi's opinion on a Dutch company being bought", lines)
     assert topic_grounded("What is this", lines)  # no content words: nothing to check
+
+
+async def test_open_question_published_capped_and_grounded() -> None:
+    long_q = "Speaker B: is staging traffic realistic enough to trust the rollback timing we measured last week?"
+    provider = ScriptedProvider(replies=[fast_reply(open_question=long_q)])
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    oq = ev.payload["open_question"]
+    assert oq is not None and len(oq) <= 90 and oq.startswith("Speaker B: is staging traffic")
+
+
+async def test_open_question_dropped_when_ungrounded_or_not_text() -> None:
+    for bad in ["Speaker A: do quantum pineapples dream?", 42, "", None]:
+        provider = ScriptedProvider(replies=[fast_reply(open_question=bad)])
+        p = make_pipeline(provider)
+        q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+        await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+        await p.fast.run_round()
+        (ev,) = await _drain(q)
+        assert ev.payload["open_question"] is None, bad

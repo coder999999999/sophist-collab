@@ -1,10 +1,10 @@
 // Topbar: cost·latency meter (+ ledger popover), cloud warning chip, live
 // dot, Start/Stop — plus the mode chip (+ override popover), which lives in
-// the headline strip but is wired here.
+// the recap block but is wired here.
 
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast, tsMs } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
-import { MODE_HINT, MODE_LABEL, effectiveMode } from "./modes.js";
+import { MODE_HINT, MODE_LABEL, MODE_WORDS, effectiveMode } from "./modes.js";
 
 export function initTopbar(ctx) {
   const { store, transport } = ctx;
@@ -14,8 +14,6 @@ export function initTopbar(ctx) {
   const meter = $("meter");
   const ledgerPop = $("ledger-pop");
   const cloudChip = $("cloud-chip");
-  const live = $("live");
-  const liveLabel = $("live-label");
   const startBtn = $("start-btn");
 
   // ── Mode ──────────────────────────────────────────────────────────────────
@@ -23,8 +21,7 @@ export function initTopbar(ctx) {
   function renderMode() {
     const m = effectiveMode(store);
     const label = MODE_LABEL[m.mode] || m.mode;
-    modeLabel.textContent = label;
-    modeChip.style.setProperty("--conf", String(m.manual ? 1 : 0.35 + 0.65 * Math.max(0, Math.min(1, m.conf))));
+    modeLabel.textContent = MODE_WORDS[m.mode] || label;
     modeChip.setAttribute("aria-label", `Mode: ${label}${m.manual ? " (set by you)" : ""}. Change mode`);
     modeChip.title = `${label}${m.manual ? " · set by you" : ""}`;
     if (!modePop.hidden) syncModePop();
@@ -156,33 +153,15 @@ export function initTopbar(ctx) {
   // ── Live + Start/Stop ─────────────────────────────────────────────────────
 
   function renderLive() {
-    let state = store.isListening ? "live" : "stopped";
-    if (store.connection === "closed") state = "reconnecting";
-    live.dataset.state = state;
-    live.title = state === "live" ? "Listening" : state === "reconnecting" ? "Reconnecting to Sophist…" : "Not listening";
-    renderClock();
+    const reconnecting = store.connection === "closed";
     const busy = ctx.capture?.isBusy?.() || false;
-    startBtn.textContent = store.isListening ? "Stop" : "Start";
-    startBtn.classList.toggle("btn-primary", !store.isListening);
-    startBtn.disabled = busy || store.connection === "closed";
-    startBtn.setAttribute("aria-label", store.isListening ? "Stop listening" : "Start listening");
+    $("start-label").textContent = reconnecting ? "Reconnecting…" : store.isListening ? "Stop" : "Start";
+    startBtn.classList.toggle("is-live", store.isListening && !reconnecting);
+    startBtn.disabled = busy || reconnecting;
+    startBtn.setAttribute("aria-label", reconnecting ? "Reconnecting to Sophist" : store.isListening ? "Stop listening" : "Start listening");
     document.body.classList.toggle("is-live", store.isListening);
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
-
-  // Elapsed time while live; "reconnecting" is the only state spelled out.
-  function renderClock() {
-    const state = live.dataset.state;
-    if (state === "reconnecting") { liveLabel.textContent = "reconnecting"; return; }
-    const start = tsMs(store.capture?.started_at);
-    if (state !== "live" || Number.isNaN(start)) { liveLabel.textContent = ""; return; }
-    const s = Math.max(0, Math.floor((transport.now() - start) / 1000));
-    const hh = Math.floor(s / 3600);
-    const mm = Math.floor((s % 3600) / 60);
-    const ss = String(s % 60).padStart(2, "0");
-    liveLabel.textContent = hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
-  }
-  setInterval(renderClock, 1000);
 
   // ── Wiring ────────────────────────────────────────────────────────────────
 
