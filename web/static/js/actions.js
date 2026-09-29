@@ -65,7 +65,7 @@ export function initActions(ctx) {
     const p = conv.getParts(selected);
     const hadFocus = bar.contains(document.activeElement);
     p?.el.classList.remove("selected");
-    bar.remove();
+    conv.mutate(() => bar.remove());
     selected = null;
     selText = null;
     selUttId = null;
@@ -85,6 +85,7 @@ export function initActions(ctx) {
   }
 
   spine.addEventListener("click", (e) => {
+    if (e.target.closest(".term")) return; // a term opens its gloss, not the action bar
     const textEl = e.target.closest(".beat-text");
     if (!textEl) return;
     const beatId = textEl.closest(".beat")?.dataset.beatId;
@@ -196,7 +197,7 @@ export function initActions(ctx) {
     lines.delete(key);
     clearTimeout(line.timer);
     setTimeout(() => {
-      for (const e of line.els) e.el.remove();
+      conv.mutate(() => { for (const e of line.els) e.el.remove(); });
     }, delay);
   }
 

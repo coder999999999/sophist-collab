@@ -52,16 +52,20 @@ export function initConversation(ctx) {
 
   // ── The one writer ──────────────────────────────────────────────────────
 
-  // The first line under the top edge. Probes step down past the gaps
-  // between beats, which belong to no beat.
+  // The first transcript row whose bottom is below the scroller's top edge,
+  // found by geometry (binary search over the spine's rows) so overlays such
+  // as the drawer or the catch-up card can't hide it.
   function anchorEl() {
-    const r = scroller.getBoundingClientRect();
-    for (let y = r.top + 12; y < Math.min(r.bottom, r.top + 160); y += 24) {
-      const hit = document.elementFromPoint(r.left + r.width / 2, y);
-      const el = hit && scroller.contains(hit) ? hit.closest(".beat, .sep, .callout") : null;
-      if (el) return el;
+    const top = scroller.getBoundingClientRect().top + 1;
+    const rows = spine.children;
+    let lo = 0;
+    let hi = rows.length - 1;
+    let found = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom > top) { found = rows[mid]; hi = mid - 1; } else lo = mid + 1;
     }
-    return null;
+    return found;
   }
 
   function apply(fns) {
@@ -341,7 +345,9 @@ export function initConversation(ctx) {
       p.name.textContent = name;
       p.sr.textContent = `${name}: `;
       p.el.dataset.spk = beat.speaker;
+      p.el.style.setProperty("--spk", store.speakerColor(beat.label, beat.isUser));
     }
+    for (const beatId of parts.keys()) refreshHead(beatId);
   }));
 
   store.on("capture", () => {
@@ -378,5 +384,6 @@ export function initConversation(ctx) {
       el.classList.add("flash");
     },
     partial: showPartial,
+    appendNote(el) { schedule(() => appendToSpine(el)); },
   };
 }

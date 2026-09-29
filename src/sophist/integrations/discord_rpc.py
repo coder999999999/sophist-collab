@@ -880,8 +880,10 @@ class DiscordRPCClient:
             await self._publish_state()
         elif evt == "SPEAKING_START":
             self._handle_speaking_start(data)
+            await self._publish_state()
         elif evt == "SPEAKING_STOP":
             self._handle_speaking_stop(data)
+            await self._publish_state()
 
     async def _handle_channel_select(self, data: dict[str, Any]) -> None:
         # Two source shapes hit this method:

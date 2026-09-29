@@ -5,6 +5,7 @@
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast, tsMs } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
 import { MODE_HINT, MODE_LABEL, MODE_WORDS, effectiveMode } from "./modes.js";
+import { presenceFrom } from "./logic/presence.js";
 
 export function initTopbar(ctx) {
   const { store, transport } = ctx;
@@ -162,6 +163,46 @@ export function initTopbar(ctx) {
     document.body.classList.toggle("is-live", store.isListening);
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
+
+  // ── Presence ──────────────────────────────────────────────────────────────
+
+  const presenceEl = $("presence");
+  const RECENT_MS = 10 * 60 * 1000;
+
+  function colorFor(name) {
+    for (let i = store.utterances.length - 1; i >= 0; i--) {
+      const u = store.utterances[i];
+      if (store.speakerName(u) === name) return store.speakerColor(u.speaker_label, u.is_user);
+    }
+    return null;
+  }
+
+  function renderPresence() {
+    const now = transport.now();
+    const recent = store.utterances
+      .filter((u) => !u.is_user && now - tsMs(u.timestamp) < RECENT_MS)
+      .map((u) => ({ name: store.speakerName(u) }));
+    const d = ctx.discord?.state();
+    const { people, listening } = presenceFrom({ members: d?.connected ? d.members : null, recent });
+    const avatars = people.map((p) => {
+      const fg = colorFor(p.name);
+      const el = h("span", { class: p.speaking ? "avatar speaking" : "avatar", title: p.speaking ? `${p.name} (talking)` : p.name, text: (p.name[0] || "?").toUpperCase() });
+      if (fg) {
+        el.style.color = fg;
+        el.style.background = fg.replace(/\)$/, "-tint)");
+      }
+      return el;
+    });
+    presenceEl.replaceChildren(
+      h("span", { class: "avatars", "aria-hidden": "true" }, ...avatars),
+      listening ? h("span", { class: "presence-more", text: `+${listening} listening` }) : null);
+    presenceEl.setAttribute("aria-label", `In the call: ${people.map((p) => p.name + (p.speaking ? " (talking)" : "")).join(", ")}${listening ? `, ${listening} more listening` : ""}`);
+    presenceEl.hidden = people.length === 0;
+  }
+  store.on("utterance", renderPresence);
+  store.on("reset", renderPresence);
+  store.on("speaker", renderPresence);
+  store.on("presence", renderPresence);
 
   // ── Wiring ────────────────────────────────────────────────────────────────
 
