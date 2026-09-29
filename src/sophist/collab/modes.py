@@ -31,9 +31,12 @@ PLAY_KINDS: tuple[str, ...] = get_args(PlayKind)
 # Kinds the fast lane may emit (the rest come from the deep lane).
 FAST_PLAY_KINDS: tuple[str, ...] = ("fact", "ask", "point", "counter", "steelman", "scaffold", "remind")
 
-# Plays that only make sense if the user is IN the conversation. Observer
-# gating drops these when no line in the buffer is the user's.
-PARTICIPANT_KINDS: frozenset[str] = frozenset({"ask", "point", "counter", "steelman", "scaffold"})
+# Plays built on the user's own words: point (what they already said),
+# steelman (their own claim), scaffold (a question put to them). Observer
+# gating drops these when no line in the buffer is the user's. `ask` and
+# `counter` stay: they need only what others said, and a listener uses
+# them to decide whether to jump in.
+PARTICIPANT_KINDS: frozenset[str] = frozenset({"point", "steelman", "scaffold"})
 
 Chattiness = Literal["quiet", "normal", "chatty"]
 CHATTINESS: tuple[str, ...] = get_args(Chattiness)

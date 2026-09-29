@@ -201,7 +201,9 @@ Rules carried over from `collab/llm.py` and kept as *code* checks, not
 prompt hopes: `quote` must appear in the buffer (`_quote_present`),
 `anchor_id` must be a real id, `triggers` capped at 2, `play` may be
 null and usually is. Observer gating stays: no user line in buffer ⇒
-`play` kinds `ask/point/counter/steelman/scaffold` are dropped.
+`play` kinds `point/steelman/scaffold` (built on the user's own words)
+are dropped. `ask` and `counter` stay, so a listener still gets
+something to jump in with (see `docs/stream-plan.md`, PR 6).
 
 Cadence: fire when ≥ `min_new_words` (default 25) arrived since the
 last call **or** a turn closed **or** 8 s passed with any new text.
