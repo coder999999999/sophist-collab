@@ -1,0 +1,296 @@
+"""Beat-break threshold experiment for the Jev gate (follows jev_spike.py).
+
+1. Reference: a strong judge model splits each recorded transcript into
+   topic segments once (cached in truth.json next to rounds.json).
+2. Closed loop: replay the recorded rounds keeping OUR OWN topic. Each round
+   Jev scores "did new_lines move to a different subject than the topic?";
+   when it fires (score > threshold and the rewrite cooldown has passed) the
+   text model rewrites the topic, and later rounds compare against that.
+3. Grid: wording x threshold x cooldown, scored against the reference
+   boundaries (precision / recall / rewrites per hour).
+
+  uv run python scripts/jev_spike/beat_break.py bench\\jev-spike\\<run> [<run> ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import jev_spike as js  # noqa: E402
+
+from sophist.collab.providers import build_providers  # noqa: E402
+from sophist.config import load_config  # noqa: E402
+
+JUDGE = "anthropic/claude-opus-5"
+WRITER = "openai/gpt-oss-120b"
+# A reference boundary counts as caught when a rewrite fires within this
+# many lines after it (a round usually carries 1-3 new lines).
+TOLERANCE_LINES = 6
+
+WORDINGS: dict[str, dict[str, Any]] = {
+    "v1": {
+        "instructions": "Do `new_lines` move to a clearly different subject than `current_topic`?",
+        "criteria": {
+            "true": "The new lines are about a different subject than current_topic.",
+            "false": "The new lines continue current_topic.",
+        },
+    },
+    "v2": {
+        "instructions": (
+            "Have the speakers left `current_topic` and started talking about a different subject in `new_lines`?"
+        ),
+        "criteria": {
+            "true": "The speakers are now discussing a different subject and are not coming back to current_topic.",
+            "false": (
+                "The new lines continue current_topic, add detail to it, or are a short aside: a joke, "
+                "greeting, filler, a song lyric, a mic check or a one-line interruption."
+            ),
+        },
+    },
+}
+THRESHOLDS = (0.6, 0.7, 0.8)
+COOLDOWNS = (0.0, 30.0)
+WRITER_SET = ("recent",)
+
+JUDGE_SYSTEM = """You segment a conversation transcript into topics. Start a new segment only where the conversation moves to a clearly different subject that lasts at least 3 lines. Sub-points, follow-ups and details of the same subject stay in one segment. Short asides (a joke, greeting, one-line interruption) that return to the same subject are not new segments. Reply with JSON: {"segments": [{"start": "L<n>", "label": "short topic label"}]} in order; the first segment starts at the first line."""
+
+WRITERS = {
+    "new": None,  # filled below: focus on the NEW lines
+    "recent": (
+        "You name what a live conversation is about right now. Reply with JSON {\"topic\": \"...\"}: one short "
+        "sentence naming the subject the speakers have been discussing over the recent lines as a whole (not a "
+        "single remark), built only from words in the transcript. Name the subject, not a speaker's single line; "
+        "no filler words, greetings or jokes as the subject."
+    ),
+}
+WRITER_SYSTEM = """You name what a live conversation is about right now. Reply with JSON {"topic": "..."}: one short sentence built only from words in the transcript, focused on the NEW lines (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete."""
+
+
+WRITERS["new"] = WRITER_SYSTEM
+
+
+def all_lines(rounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: dict[str, dict[str, Any]] = {}
+    for r in rounds:
+        for l in r["lines"]:
+            seen.setdefault(l["id"], l)
+    return list(seen.values())
+
+
+async def reference(run: Path, rounds: list[dict[str, Any]], provider: Any) -> list[int]:
+    """Line indexes where a new topic starts (index 0 excluded)."""
+    cache = run / "truth.json"
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))["boundaries"]
+    lines = all_lines(rounds)
+    text = "\n".join(f"L{i} {l['speaker']}: {l['text']}" for i, l in enumerate(lines))
+    res = await provider.complete_json(
+        model=JUDGE,
+        system=JUDGE_SYSTEM,
+        user=text,
+        schema={
+            "type": "object",
+            "properties": {
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"start": {"type": "string"}, "label": {"type": "string"}},
+                        "required": ["start", "label"],
+                    },
+                }
+            },
+            "required": ["segments"],
+        },
+        schema_name="segments",
+        max_tokens=4000,
+        temperature=0.0,
+    )
+    if res.data is None:
+        sys.exit(f"Judge failed: {res.usage.error or res.raw[:300]}")
+    segs = res.data["segments"]
+    bounds = sorted({int(s["start"].lstrip("L")) for s in segs} - {0})
+    cache.write_text(
+        json.dumps({"judge": JUDGE, "segments": segs, "boundaries": bounds, "cost_usd": res.usage.cost_usd}, indent=1),
+        encoding="utf-8",
+    )
+    return bounds
+
+
+@dataclass
+class Config:
+    wording: str
+    threshold: float
+    cooldown: float
+    writer: str = "new"
+
+    @property
+    def label(self) -> str:
+        return f"{self.wording} >{self.threshold:g} gap {self.cooldown:g}s writer={self.writer}"
+
+
+def _ts(line: dict[str, Any]) -> float:
+    t = line.get("ts") or ""
+    if t.startswith("+") and t.endswith("s"):
+        return float(t[1:-1])
+    try:
+        return datetime.fromisoformat(t).timestamp()
+    except ValueError:
+        return 0.0
+
+
+async def write_topic(provider: Any, r: dict[str, Any], writer: str = "new") -> tuple[str, float]:
+    new_ids = js._new_ids(r)
+    text = "\n".join(
+        f"[{l['id'][:8]}] {l['speaker']}: {l['text']}{' <NEW' if l['id'] in new_ids else ''}" for l in r["lines"][-20:]
+    )
+    res = await provider.complete_json(
+        model=WRITER,
+        system=WRITERS[writer],
+        user=text,
+        schema={"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]},
+        schema_name="topic",
+        max_tokens=400,
+        temperature=0.2,
+    )
+    return ((res.data or {}).get("topic") or "").strip(), res.usage.cost_usd
+
+
+async def closed_loop(
+    cfg: Config,
+    rounds: list[dict[str, Any]],
+    line_index: dict[str, int],
+    provider: Any,
+    client: httpx.AsyncClient,
+    key: str,
+    sem: asyncio.Semaphore,
+) -> dict[str, Any]:
+    topic: str | None = None
+    last_rewrite = -1e18
+    fires: list[dict[str, Any]] = []
+    writer_usd = 0.0
+    jev_tokens = 0
+    for r in rounds:
+        new_ids = js._new_ids(r)
+        last = max(new_ids, key=lambda i: line_index[i])
+        now = _ts(next(l for l in r["lines"] if l["id"] == last))
+        if topic is None:
+            topic, usd = await write_topic(provider, r, cfg.writer)
+            writer_usd += usd
+            last_rewrite = now
+            continue
+        body = {
+            "model": js.JEV_MODEL,
+            "state": {
+                "current_topic": topic,
+                "earlier_lines": [js._line(l) for l in r["lines"][-12:] if l["id"] not in new_ids],
+                "new_lines": [js._line(l) for l in r["lines"] if l["id"] in new_ids],
+            },
+            "questions": {"beat_break": {"type": "noul", **WORDINGS[cfg.wording]}},
+        }
+        a = await js._ask(client, key, body, sem)
+        if "answers" not in a:
+            continue
+        jev_tokens += a["usage"]["input_tokens"]
+        score = a["answers"]["beat_break"]["noul"]
+        if score > cfg.threshold and now - last_rewrite >= cfg.cooldown:
+            old = topic
+            topic, usd = await write_topic(provider, r, cfg.writer)
+            writer_usd += usd
+            last_rewrite = now
+            fires.append({"round": r["i"], "line": line_index[last], "score": round(score, 2), "from": old, "to": topic})
+    return {"config": cfg.label, "fires": fires, "writer_usd": writer_usd, "jev_tokens": jev_tokens}
+
+
+def score(fire_lines: list[int], bounds: list[int]) -> tuple[int, int, int]:
+    """(caught boundaries, false fires, missed boundaries)."""
+    used: set[int] = set()
+    caught = 0
+    for b in bounds:
+        hit = next((f for f in fire_lines if f not in used and b <= f <= b + TOLERANCE_LINES), None)
+        if hit is not None:
+            used.add(hit)
+            caught += 1
+    return caught, len(fire_lines) - len(used), len(bounds) - caught
+
+
+async def run_one(run: Path, providers: dict[str, Any], key: str) -> str:
+    doc = json.loads((run / "rounds.json").read_text(encoding="utf-8"))
+    rounds = doc["rounds"]
+    lines = all_lines(rounds)
+    line_index = {l["id"]: i for i, l in enumerate(lines)}
+    minutes = max(1e-9, (_ts(lines[-1]) - _ts(lines[0])) / 60)
+    provider = providers["openrouter"]
+    bounds = await reference(run, rounds, provider)
+    truth = json.loads((run / "truth.json").read_text(encoding="utf-8"))
+
+    configs = [Config(w, t, c, wr) for wr in WRITER_SET for w in WORDINGS for t in THRESHOLDS for c in COOLDOWNS]
+    sem = asyncio.Semaphore(16)
+    async with httpx.AsyncClient() as client:
+        results = await asyncio.gather(
+            *(closed_loop(c, rounds, line_index, provider, client, key, sem) for c in configs)
+        )
+    (run / "beat_break-recent.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+
+    # Baseline: the recorded fast lane's own beat_break flags.
+    base_fires = [
+        max(line_index[i] for i in js._new_ids(r)) for r in rounds if (r["raw"] or {}).get("beat_break")
+    ]
+    out = [
+        f"# Beat-break experiment: {doc['meta']['input']}",
+        "",
+        f"{len(lines)} lines, {minutes:.0f} min, {len(rounds)} rounds. Reference: {JUDGE} found "
+        f"{len(bounds)} topic changes. A change counts as caught when a rewrite fires within "
+        f"{TOLERANCE_LINES} lines after it.",
+        "",
+        "| config | rewrites | /hour | caught | missed | false | precision | recall |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    rows = [("baseline fast lane", base_fires)] + [(res["config"], [f["line"] for f in res["fires"]]) for res in results]
+    for label, fl in rows:
+        c, f, m = score(fl, bounds)
+        prec = c / (c + f) if c + f else 0.0
+        rec = c / len(bounds) if bounds else 0.0
+        out.append(f"| {label} | {len(fl)} | {len(fl) / minutes * 60:.0f} | {c} | {m} | {f} | {prec:.0%} | {rec:.0%} |")
+    out += ["", "## Reference segments", ""]
+    out += [f"- L{int(s['start'].lstrip('L'))}: {s['label']}" for s in truth["segments"]]
+    report = "\n".join(out) + "\n"
+    (run / "beat_break-recent.md").write_text(report, encoding="utf-8")
+    return report
+
+
+async def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("runs", nargs="+")
+    ap.add_argument("--config", default="config/config.yaml")
+    ap.add_argument("--yes-send-transcript", action="store_true")
+    args = ap.parse_args()
+    cfg = load_config(args.config)
+    if not (cfg.brain.cloud_transcript_consent or args.yes_send_transcript):
+        sys.exit("Refusing to send transcript text to cloud models without --yes-send-transcript.")
+    key = os.environ.get("TYPESAFE_API_KEY")
+    if not key:
+        sys.exit("TYPESAFE_API_KEY is not set.")
+    async with httpx.AsyncClient(timeout=120) as client:
+        providers = build_providers(cfg.brain, client=client)
+        try:
+            for run in args.runs:
+                print(await run_one(Path(run), providers, key))
+        finally:
+            for p in providers.values():
+                await p.aclose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

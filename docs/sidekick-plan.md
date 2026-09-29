@@ -603,6 +603,67 @@ for the bench.
 
 - Do: try NeMo-Speech.cpp on Windows + CUDA with `diar_streaming_sortformer_4spk-v2`; if it runs, wrap as `diarization/sortformer_stream.py` behind `Diarizer` with `latency_mode: ultra_low|low|high`. If it does not run natively, write up why and stop. No WSL.
 
+### WP11 — Jev decision gate in front of the fast lane (medium, opt-in feature switch)
+
+Why: every fast round today is a ~4 s text call that re-decides mode,
+topic change, lookups and plays from scratch, and it over-fires (spike
+on the Atlas fixture: 10 topic changes for 2 real ones; lookups asked in
+44/45 rounds, 55 of 66 anchored on old lines; `debate` called for ~90
+rounds of a casual hangout). TypeSafe's Jev (`jev-1.13.0`, `POST
+https://api.typesafe.ai/v1/systemone`) answers typed questions (noul
+yes/no, choice, score) with calibrated probabilities in ~175 ms p50 for
+$0.042 / 1M input tokens (output free). Spike code and reports:
+`scripts/jev_spike/`, `bench/jev-spike/*/report-v3.md`,
+`beat_break*.md` (2026-09-29).
+
+Shape: **the gate decides, the text model writes.** Each round Jev gets
+one request; the fast-lane text call only runs when there is something
+to write, and only for that thing.
+
+| Decision | Question (tuned in the spike) | Rule in code |
+|---|---|---|
+| mode | choice over the 7 modes | replaces the text model's self-rated `mode_confidence`; user override still wins; same hysteresis |
+| topic change | noul "do `new_lines` move to a clearly different subject than `current_topic`?" | fire at > 0.6 and ≥ 30 s since the last rewrite; the topic is written from the whole buffer (writing it from the newest line alone makes the next round "leave" it again) |
+| lookup | code extracts candidate terms (capitalised names, acronyms, ticket ids), drops ones already said / speakers / already fired; Jev noul per term "public thing with its own web/Wikipedia page?" + per line "checkable claim about the world?" | fire at > 0.5; the text model only writes query/quote for the picked line |
+| play | code gates: not while the user is the latest speaker, not on lines < 6 words, `fact` left to lookups; Jev noul per allowed kind per line (literal conditions, e.g. `ask` = "a sweeping claim nobody has questioned") with kinds from the *gate's* mode | fire at > 0.6; the text model may only write that kind |
+
+Spike numbers (fixture meeting / 33-min real hangout): text model needed
+in ~33% of rounds; topic changes 2/2 caught with 0 false (fast lane: 8
+false) and 7–8/8 caught vs 4/8; plays 5 on real sweeping claims / 1 on
+the hangout; Jev ≈ $0.05–0.08 per hour of talk vs $0.26 for the
+`gpt-oss-120b` fast lane.
+
+- Touches: new `collab/jev.py` (HTTP client: auth, retries on 429/529,
+  timeout, usage → `CallUsage`), new `collab/gate.py` (request builder,
+  candidate terms, `GateDecision`); `collab/fastlane.py` (consult the
+  gate, skip or narrow the text call); `collab/providers/__init__.py`
+  (`BrainSettings`: `jev` in snapshot + `update`); `collab/ledger.py`
+  (`gate` lane); `config.py` (`brain.jev`); `cli.py` (doctor line);
+  web `settings.js` (switch), `topbar.js` (ledger row), `capture.js`
+  (cloud disclosure), `demo.js`; `docs/sidekick-contract.md`.
+- Feature switch: `brain.jev.enabled` (default **false**) seeds it; the
+  settings panel toggles it at runtime via `PUT /api/brain/settings
+  {"jev": {"enabled": bool}}`. It is cloud: needs
+  `cloud_transcript_consent` and `TYPESAFE_API_KEY` (read like the
+  other keys, `setx` works without restart); unticking consent turns it
+  off. Off = today's behaviour exactly.
+- Fail open: a Jev error or timeout (default 3 s) runs the normal
+  full round, logged, never a silent skip.
+- Refresh: with the gate on, still run one full text round at least
+  every `brain.jev.refresh_seconds` (60) so gist/catchup don't go stale.
+- Acceptance: `tests/test_jev_gate.py` with a scripted Jev fake proves:
+  switch off = no Jev calls; nothing to write ⇒ no text call; topic kept
+  unless beat break + gap; only the gated play kind reaches the prompt;
+  triggers only from gated lines; Jev failure ⇒ full round; settings
+  toggle needs consent + key and publishes `brain.settings_changed`;
+  gate calls land in the ledger as lane `gate`. Live: toggle in the
+  settings panel on a real call; ledger shows `gate` rows at ~0.2 s.
+- Open (not in this WP): a salience question so places ("Miami",
+  "Mars") in casual chat don't fire; a `notes`-source question for
+  internal names (ticket ids should match the user's notes); Jev does
+  not know very new names (it rejected "Jev" itself).
+- Depends on: WP1, WP2.
+
 ---
 
 ## 8. Sequencing

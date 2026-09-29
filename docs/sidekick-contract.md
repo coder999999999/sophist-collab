@@ -76,6 +76,9 @@ One per LLM call (ledger row).
 {"id":"c41","lane":"fast","action":"round|lookup|fact_check|respond|explain|catch_up|followup","provider":"ollama","model":"…",
  "input_tokens":1480,"output_tokens":142,"ttft_ms":null,"total_ms":1310,"cost_usd":0.0,"ok":true,"error":null,"ts":"…"}
 ```
+`lane` is `fast`, `deep`, or `gate` (WP11: the Jev decision gate, `action:"gate"`,
+`provider:"typesafe"`, output tokens free). A gated round that finds nothing
+to write has a `gate` row and no `fast` row.
 
 ### `collab.goal_changed`
 ```json
@@ -104,7 +107,7 @@ Same payload as `GET /api/brain/settings`.
 | `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null, "play_id":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"`. `followup` needs `play_id` (the card) and `text` (the question) and yields an `answer` play with `parent_id` |
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
-| `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
+| `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
 | `GET /api/brain/ledger` | | see below |
 | `GET /api/devices`, `POST /api/capture/start`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
 
@@ -117,15 +120,19 @@ Same payload as `GET /api/brain/settings`.
    {"id":"ollama","label":"Local (Ollama)","cloud":false,"available":true,"reason":null,"models":["qwen2.5:14b-instruct-q4_K_M","qwen2.5:3b-instruct","llama3.1:8b-instruct-q4_K_M"]},
    {"id":"openai","label":"OpenAI","cloud":true,"available":false,"reason":"Set the OPENAI_API_KEY environment variable and restart.","models":["gpt-5.4-mini","gpt-5.6-luna"]},
    {"id":"openrouter","label":"OpenRouter","cloud":true,"available":false,"reason":"Set the OPENROUTER_API_KEY environment variable and restart.","models":["anthropic/claude-haiku-4.5","google/gemini-3.5-flash-lite","deepseek/deepseek-v4-flash"]}
- ]}
+ ],
+ "jev":{"enabled":false,"available":true,"reason":null,"model":"jev-1.13.0","label":"TypeSafe Jev","cloud":true}}
 ```
+`jev` is the WP11 feature switch. Turning it on needs consent and
+`TYPESAFE_API_KEY` (400 otherwise); withdrawing consent turns it off.
 `models` for cloud providers are suggestions; any model string is accepted. A cloud provider with a key but without consent is `available:true` and choosing it without consent returns 400 `"Tick 'send transcript text to cloud models' first."`.
 
 `GET /api/brain/ledger`:
 ```json
 {"totals":{"calls":44,"cost_usd":0.04},
  "lanes":{"fast":{"provider":"ollama","model":"…","calls":41,"p50_ms":1300,"p95_ms":2100,"cost_usd":0.0},
-          "deep":{"provider":"ollama","model":"…","calls":3,"p50_ms":4800,"p95_ms":6200,"cost_usd":0.0}},
+          "deep":{"provider":"ollama","model":"…","calls":3,"p50_ms":4800,"p95_ms":6200,"cost_usd":0.0},
+          "gate":{"provider":"typesafe","model":"jev-1.13.0","calls":40,"p50_ms":180,"p95_ms":230,"cost_usd":0.001}},
  "recent":[brain.call…]}
 ```
 

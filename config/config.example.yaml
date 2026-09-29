@@ -238,6 +238,23 @@ brain:
   # never a Discord name or a renamed label, for local and cloud alike.
   cloud_transcript_consent: false
 
+  # Jev decision gate (docs/sidekick-plan.md WP11), off by default. TypeSafe's
+  # Jev answers yes/no questions in ~0.2 s: did the subject change, is a new
+  # name worth looking up, would one suggestion clearly help. The fast lane
+  # then only writes when something needs writing (about a third of rounds
+  # in testing). Cloud: needs cloud_transcript_consent above and
+  #   setx TYPESAFE_API_KEY "<key>"       (https://typesafe.ai)
+  # Also switchable live in Settings → Models.
+  jev:
+    enabled: false
+    model: "jev-1.13.0"              # pinned: thresholds were tuned on it
+    beat_break_threshold: 0.6
+    min_topic_gap_seconds: 30        # at most one topic rewrite per 30 s
+    lookup_threshold: 0.5
+    play_threshold: 0.6
+    refresh_seconds: 60              # a full round at least this often
+    timeout_seconds: 3               # slower than this: run the round ungated
+
   providers:
     ollama:
       # 127.0.0.1, not localhost (localhost can resolve to IPv6 first on

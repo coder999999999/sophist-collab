@@ -86,8 +86,11 @@ def start(config_path: str) -> None:
 
     # Brain provider check BEFORE loading any models: a cloud lane without
     # consent or without a key is a config error, not a runtime surprise.
+    from .collab.jev import JevClient
     from .collab.providers import BrainSettings, build_providers
-    brain_errors = BrainSettings(cfg.brain, build_providers(cfg.brain)).startup_errors()
+    brain_errors = BrainSettings(
+        cfg.brain, build_providers(cfg.brain), jev=JevClient(cfg.brain.jev)
+    ).startup_errors()
     if brain_errors:
         for err in brain_errors:
             console.print(f"[red]✗[/red] {err}")
@@ -654,7 +657,17 @@ async def _doctor_brain(cfg: Config) -> bool:
     else:
         console.print("[green]✓[/green] brain.cloud_transcript_consent: false (transcript text stays local)")
 
-    for err in BrainSettings(brain, build_providers(brain)).startup_errors():
+    if getenv_fresh(brain.jev.api_key_env):
+        state = "on" if brain.jev.enabled else "off (switch it on in Settings)"
+        console.print(f"[green]✓[/green] Jev gate: {brain.jev.api_key_env} is set (cloud, opt-in); {state}")
+    else:
+        console.print(
+            f"[dim]·[/dim] Jev gate: {brain.jev.api_key_env} not set (optional; https://typesafe.ai)"
+        )
+
+    from .collab.jev import JevClient
+
+    for err in BrainSettings(brain, build_providers(brain), jev=JevClient(brain.jev)).startup_errors():
         console.print(f"[red]✗[/red] {err}")
         ok = False
     return ok

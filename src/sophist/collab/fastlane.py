@@ -24,13 +24,15 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from ..config import FastLaneConfig
+from ..config import FastLaneConfig, JevGateConfig
+from . import gate as gate_mod
 from .modes import (
     KIND_HELP,
     MODE_FRAGMENTS,
     PlayCooldown,
     allowed_play_kinds,
 )
+from .gate import GateDecision
 from .plays import SAY_MAX, BufferedLine, FastRound, Play, clip, fast_round_schema, parse_fast_round
 from .providers import SettingsError
 from .state import ANON_USER_LABEL
@@ -84,6 +86,7 @@ def build_fast_user_prompt(
     allowed_kinds: Sequence[str],
     triggers_allowed: bool,
     recent_play_titles: Sequence[str],
+    gate_notes: Sequence[str] = (),
 ) -> str:
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
@@ -115,6 +118,7 @@ def build_fast_user_prompt(
             "CARDS ALREADY SHOWN (our notes to the user, not something anyone said; never quote or repeat them): "
             + " | ".join(titles)
         )
+    parts.extend(gate_notes)
     transcript = []
     for l in lines:
         mark = " [user]" if l.is_user else ""
@@ -136,8 +140,10 @@ class FastLane:
         deep: DeepLane | None,
         sources: Sequence[str],
         clock: Callable[[], float] = time.monotonic,
+        gate_config: JevGateConfig | None = None,
     ) -> None:
         self._cfg = config
+        self._gate_cfg = gate_config or JevGateConfig()
         self._settings = settings
         self._ledger = ledger
         self._state = state
@@ -151,8 +157,11 @@ class FastLane:
         self._mode = "unknown"
         self._topic: str | None = None
         self._reset_cadence()
+        self._reset_gate()
         self.rounds_run = 0
         self.rounds_skipped_busy = 0
+        # Rounds where the Jev gate found nothing to write (no text call).
+        self.rounds_gated = 0
 
     # ── Lifecycle ──────────────────────────────────────────────────────────
 
@@ -164,8 +173,14 @@ class FastLane:
         self._last_speaker: str | None = None
         self._new_from_id: str | None = None
 
+    def _reset_gate(self) -> None:
+        self._fired_terms: set[str] = set()
+        self._last_topic_at: float | None = None
+        self._last_text_at: float | None = None
+
     def reset(self) -> None:
         self._reset_cadence()
+        self._reset_gate()
         self._mode = "unknown"
         self._topic = None
         self._cooldown.reset()
@@ -278,6 +293,59 @@ class FastLane:
         triggers_ok = bool(self._sources) and self._deep is not None
         sources = self._sources if triggers_ok else []
         recent_titles = self._state.recent_play_titles()
+        now = self._last_round_at
+
+        decision: GateDecision | None = None
+        need_topic = True
+        gate_notes: list[str] = []
+        if self._settings.gate_active():
+            decision = await self._run_gate(
+                lines,
+                new_from_id,
+                mode=mode,
+                mode_source=mode_source,
+                observer=observer,
+                plays_ok=plays_ok,
+                sources=sources,
+            )
+        if decision is not None:
+            if mode_source == "auto" and decision.mode is not None:
+                self._switch_mode(decision.mode, decision.mode_confidence)
+                mode = self._mode
+            gcfg = self._gate_cfg
+            need_topic = self._topic is None or (
+                decision.beat_break_score > gcfg.beat_break_threshold
+                and (self._last_topic_at is None or now - self._last_topic_at >= gcfg.min_topic_gap_seconds)
+            )
+            lookup = triggers_ok and bool(decision.lookups)
+            refresh = self._last_text_at is None or now - self._last_text_at >= gcfg.refresh_seconds
+            if not (need_topic or lookup or decision.play_kind or refresh):
+                self.rounds_gated += 1
+                await self._republish_mode(mode, decision.mode_confidence, mode_source)
+                return FastRound(
+                    topic="",
+                    mode=mode,
+                    mode_confidence=decision.mode_confidence,
+                    beat_break=False,
+                    catchup=[],
+                    triggers=[],
+                    play=None,
+                )
+            kinds = (decision.play_kind,) if decision.play_kind else ()
+            triggers_ok = lookup
+            if lookup:
+                sources = [decision.source] if decision.source else sources
+                picks = ", ".join(
+                    f"{g.line_id} ({'; '.join(g.terms) or 'factual claim'})" for g in decision.lookups
+                )
+                gate_notes.append(f"LOOK UP ONLY from these lines: {picks}.")
+                self._fired_terms.update(t.lower() for g in decision.lookups for t in g.terms)
+            else:
+                sources = []
+            if decision.play_kind:
+                gate_notes.append(f"PLAY: one {decision.play_kind} play responding to line {decision.play_line_id}.")
+            if not need_topic:
+                gate_notes.append("TOPIC: unchanged; repeat CURRENT TOPIC and set beat_break false.")
 
         user = build_fast_user_prompt(
             lines=lines,
@@ -291,6 +359,7 @@ class FastLane:
             allowed_kinds=kinds,
             triggers_allowed=triggers_ok,
             recent_play_titles=recent_titles,
+            gate_notes=gate_notes,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -311,6 +380,7 @@ class FastLane:
         self.rounds_run += 1
         if result.data is None:
             return None
+        self._last_text_at = now
 
         parsed = parse_fast_round(
             result.data,
@@ -325,11 +395,22 @@ class FastLane:
         # Mode: the user's override wins; otherwise switch with hysteresis.
         if mode_source == "user":
             parsed.mode, parsed.mode_confidence = mode, 1.0
-        elif parsed.mode != self._mode:
-            if self._mode == "unknown" or parsed.mode_confidence >= _MODE_SWITCH_CONFIDENCE:
-                self._mode = parsed.mode
-            else:
-                parsed.mode = self._mode
+        elif decision is not None:
+            # The gate owns the mode (already switched above).
+            parsed.mode = mode
+            if decision.mode is not None:
+                parsed.mode_confidence = decision.mode_confidence
+        else:
+            self._switch_mode(parsed.mode, parsed.mode_confidence)
+            parsed.mode = self._mode
+        if decision is not None:
+            # The gate owns topic changes and lookups; the text model only
+            # writes what the gate asked for.
+            if not need_topic:
+                parsed.topic = self._topic or ""
+            parsed.beat_break = need_topic
+            picked = {g.line_id for g in decision.lookups}
+            parsed.triggers = [t for t in parsed.triggers if t.anchor_id in picked]
         if self._topic is None:
             parsed.beat_break = False
 
@@ -344,6 +425,8 @@ class FastLane:
         if parsed.open_question and not topic_grounded(parsed.open_question.split(": ", 1)[-1], lines):
             parsed.open_question = None
         if parsed.topic:
+            if parsed.topic != self._topic:
+                self._last_topic_at = now
             self._topic = parsed.topic
             await self._state.publish_topic(
                 {
@@ -386,6 +469,67 @@ class FastLane:
             for trigger in parsed.triggers:
                 self._deep.submit_trigger(trigger)
         return parsed
+
+    # ── Gate (WP11) ────────────────────────────────────────────────────────
+
+    def _switch_mode(self, mode: str, confidence: float) -> None:
+        """Hysteresis: leave an established mode only when confident."""
+        if mode != self._mode and (self._mode == "unknown" or confidence >= _MODE_SWITCH_CONFIDENCE):
+            self._mode = mode
+
+    async def _run_gate(
+        self,
+        lines: Sequence[BufferedLine],
+        new_from_id: str | None,
+        *,
+        mode: str,
+        mode_source: str,
+        observer: bool,
+        plays_ok: bool,
+        sources: Sequence[str],
+    ) -> GateDecision | None:
+        """One Jev request. None (= run the round ungated) on any failure."""
+        jev = self._settings.jev
+        if jev is None:
+            return None
+        req = gate_mod.build_request(
+            lines=lines,
+            new_from_id=new_from_id,
+            current_topic=self._topic,
+            ask_mode=mode_source != "user",
+            lookup_sources=sources,
+            fired_terms=self._fired_terms,
+            play_kinds=gate_mod.askable_play_kinds(observer=observer) if plays_ok else (),
+        )
+        result = await jev.ask(req.state, req.questions)
+        await self._ledger.record(lane="gate", action="gate", result=result.as_completion())
+        if result.answers is None:
+            logger.info("brain.gate.fallback_full_round", error=result.usage.error)
+            return None
+        # Allowed play kinds follow the mode the gate itself lands on.
+        gate_mode = mode
+        answer = result.answers.get("mode") or {}
+        if mode_source != "user" and answer.get("choice") in MODE_FRAGMENTS:
+            confidence = float(answer.get("confidence") or 0.0)
+            if self._mode == "unknown" or confidence >= _MODE_SWITCH_CONFIDENCE:
+                gate_mode = str(answer["choice"])
+        allowed = allowed_play_kinds(gate_mode, observer=observer) if plays_ok else ()
+        return gate_mod.decide(req, result.answers, self._gate_cfg, lookup_sources=sources, allowed_kinds=allowed)
+
+    async def _republish_mode(self, mode: str, confidence: float, mode_source: str) -> None:
+        """A gated round writes no text, but a new mode must reach the UI."""
+        last = self._state.topic
+        if not last or last.get("mode") == mode:
+            return
+        payload = {k: v for k, v in last.items() if k != "speakers"}
+        payload.update(
+            mode=mode,
+            mode_confidence=confidence,
+            mode_source=mode_source,
+            beat_break=False,
+            ts=datetime.now(UTC).isoformat(),
+        )
+        await self._state.publish_topic(payload)
 
 
 _TOPIC_STOPWORDS = frozenset(

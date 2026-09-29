@@ -7,6 +7,7 @@ import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
 import { toggleDevConsole } from "./dev-console.js?v=9";
 import { WRAP_KEY } from "./logic/wrap.js";
+import { jevPatch, jevSwitch } from "./logic/jev.js";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
@@ -116,7 +117,14 @@ export function initSettings(ctx) {
     });
     el.reasons = h("ul", { class: "set-reasons" });
     el.consent = h("input", { type: "checkbox", id: "set-consent" });
-    el.consent.addEventListener("change", markDirty);
+    el.consent.addEventListener("change", () => { markDirty(); fillJev(); });
+    el.jev = h("input", { type: "checkbox", id: "set-jev" });
+    el.jev.addEventListener("change", markDirty);
+    el.jevNote = h("span", { class: "set-status" });
+    el.jevRow = h("div", { class: "jev-row" },
+      h("label", { class: "check", for: "set-jev" }, el.jev, h("span", { text: "Jev gate (TypeSafe, cloud)" })),
+      h("p", { class: "set-hint", text: "A fast decision model checks each moment first; the fast lane only writes when something changed, is worth looking up, or is worth suggesting. Quieter and cheaper." }),
+      el.jevNote);
     el.error = h("p", { class: "set-error", role: "alert", hidden: true });
     el.apply = h("button", { class: "btn btn-primary", type: "button", disabled: true }, "Apply");
     el.apply.addEventListener("click", applyModels);
@@ -125,6 +133,7 @@ export function initSettings(ctx) {
       el.presets, ...laneRows, el.reasons,
       h("label", { class: "check", for: "set-consent" }, el.consent, h("span", { text: "Send transcript text to cloud models" })),
       h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." }),
+      el.jevRow,
       el.error,
       h("div", { class: "set-actions" }, el.apply, el.modelStatus));
     el.modelsMissing = h("p", { class: "set-hint", hidden: true, text: "Model settings need a newer Sophist backend (GET /api/brain/settings is missing). Edit config.yaml for now." });
@@ -217,7 +226,19 @@ export function initSettings(ctx) {
     el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason)));
     el.reasons.hidden = unavailable.length === 0;
     el.consent.checked = !!s.cloud_transcript_consent;
+    fillJev(true);
     el.apply.disabled = true;
+  }
+
+  // `reset`: take the checkbox from the server state, not the form.
+  function fillJev(reset = false) {
+    const sw = jevSwitch(store.settings, el.consent.checked);
+    const wasDisabled = el.jev.disabled;
+    el.jevRow.hidden = !sw.shown;
+    el.jev.disabled = sw.disabled;
+    // Re-enabling (consent ticked again) restores the saved state.
+    if (reset || sw.disabled || wasDisabled) el.jev.checked = sw.checked;
+    el.jevNote.textContent = sw.note;
   }
 
   function fillAll() {
@@ -266,6 +287,8 @@ export function initSettings(ctx) {
       if (next.provider !== s[lane]?.provider || next.model !== s[lane]?.model) body[lane] = next;
     }
     if (el.consent.checked !== !!s.cloud_transcript_consent) body.cloud_transcript_consent = el.consent.checked;
+    const jev = jevPatch(s, el.jev.checked, el.consent.checked);
+    if (jev) body.jev = jev;
     if (!Object.keys(body).length) {
       dirty = false;
       fillModelsSection();

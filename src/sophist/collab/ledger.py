@@ -15,10 +15,14 @@ from __future__ import annotations
 import itertools
 from collections import deque
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..event_bus import EventBus, Topics
-from .providers import BrainSettings, CompletionResult, Lane
+from .providers import BrainSettings, CompletionResult
+
+# `gate` = the Jev decision gate in front of the fast lane (WP11).
+LedgerLane = Literal["fast", "deep", "gate"]
+LEDGER_LANES: tuple[LedgerLane, ...] = ("fast", "deep", "gate")
 
 if TYPE_CHECKING:
     from ..server.llm_log import LLMCallLog
@@ -37,18 +41,15 @@ class BrainLedger:
         self._ids = itertools.count(1)
         self._calls = 0
         self._cost = 0.0
-        self._lane_calls: dict[str, int] = {"fast": 0, "deep": 0}
-        self._lane_cost: dict[str, float] = {"fast": 0.0, "deep": 0.0}
-        self._lane_ms: dict[str, deque[float]] = {
-            "fast": deque(maxlen=latency_window),
-            "deep": deque(maxlen=latency_window),
-        }
+        self._lane_calls: dict[str, int] = {lane: 0 for lane in LEDGER_LANES}
+        self._lane_cost: dict[str, float] = {lane: 0.0 for lane in LEDGER_LANES}
+        self._lane_ms: dict[str, deque[float]] = {lane: deque(maxlen=latency_window) for lane in LEDGER_LANES}
         self.llm_log = llm_log
 
     async def record(
         self,
         *,
-        lane: Lane,
+        lane: LedgerLane,
         action: str,
         result: CompletionResult,
         system: str = "",
@@ -87,12 +88,22 @@ class BrainLedger:
 
     def snapshot(self, settings: BrainSettings | None = None, recent: int = 50) -> dict[str, Any]:
         lanes: dict[str, Any] = {}
-        for lane in ("fast", "deep"):
+        for lane in LEDGER_LANES:
             samples = sorted(self._lane_ms.get(lane, ()))
-            sel = settings.selections[lane] if settings is not None else None
+            provider: str | None = None
+            model: str | None = None
+            if lane == "gate":
+                if settings is None or settings.jev is None or (
+                    not settings.jev_enabled and not self._lane_calls.get(lane)
+                ):
+                    continue
+                provider, model = "typesafe", settings.jev.model
+            elif settings is not None:
+                sel = settings.selections[lane]
+                provider, model = sel.provider, sel.model
             lanes[lane] = {
-                "provider": sel.provider if sel else None,
-                "model": sel.model if sel else None,
+                "provider": provider,
+                "model": model,
                 "calls": self._lane_calls.get(lane, 0),
                 "p50_ms": _percentile(samples, 0.50),
                 "p95_ms": _percentile(samples, 0.95),
