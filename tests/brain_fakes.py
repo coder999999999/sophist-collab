@@ -106,12 +106,14 @@ def make_pipeline(
     bus: EventBus | None = None,
     extra_providers: dict[str, Any] | None = None,
     clock: FakeClock | None = None,
+    jev: Any = None,
 ) -> CollabPipeline:
     pipeline = CollabPipeline(
         config or make_config(),
         bus or EventBus(),
         providers={"ollama": provider, **(extra_providers or {})},
         sources=sources if sources is not None else {},
+        jev=jev,
     )
     if clock is not None:
         pipeline.fast._clock = clock

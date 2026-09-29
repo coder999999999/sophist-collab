@@ -296,7 +296,8 @@ async def test_settings_rejects_missing_key_and_uninstalled_ollama_model() -> No
 
 async def test_settings_snapshot_shape() -> None:
     snap = await _settings({"OPENAI_API_KEY": "sk"}).snapshot()
-    assert set(snap) == {"fast", "deep", "cloud_transcript_consent", "providers"}
+    assert set(snap) == {"fast", "deep", "cloud_transcript_consent", "providers", "jev"}
+    assert snap["jev"]["enabled"] is False
     by_id = {p["id"]: p for p in snap["providers"]}
     assert by_id["ollama"]["available"] is True and by_id["ollama"]["cloud"] is False
     assert "qwen2.5:3b-instruct" in by_id["ollama"]["models"]

@@ -317,6 +317,33 @@ def _default_prices() -> dict[str, ModelPrice]:
     }
 
 
+class JevGateConfig(BaseModel):
+    """Jev decision gate in front of the fast lane (WP11). TypeSafe's Jev
+    answers typed yes/no / choice questions in ~0.2 s; the gate uses it to
+    decide mode, topic change, lookups and plays, and only runs the
+    fast-lane text call when something needs writing. Cloud: needs
+    cloud_transcript_consent and the key in `api_key_env`. Toggle at
+    runtime from the settings panel; this only seeds it."""
+
+    enabled: bool = False
+    endpoint: str = "https://api.typesafe.ai/v1/systemone"
+    # Pinned: the thresholds below were tuned against this version.
+    model: str = "jev-1.13.0"
+    api_key_env: str = "TYPESAFE_API_KEY"
+    # USD per 1M input tokens; output is free.
+    price_per_mtok: float = Field(default=0.042, ge=0.0)
+    # A slow gate is worse than none: past this the round runs ungated.
+    timeout_seconds: float = Field(default=3.0, ge=0.5, le=30.0)
+    beat_break_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    # Minimum time between topic rewrites (the spike's biggest lever).
+    min_topic_gap_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
+    lookup_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    play_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    # Still run a full text round at least this often so gist/catchup
+    # stay fresh while the gate says "nothing to write".
+    refresh_seconds: float = Field(default=60.0, ge=10.0, le=600.0)
+
+
 class BrainConfig(BaseModel):
     """Two-lane brain + LLM providers (sidekick v3, WP1/WP2).
 
@@ -331,6 +358,7 @@ class BrainConfig(BaseModel):
     # vendor. Audio never leaves the machine.
     cloud_transcript_consent: bool = False
     providers: ProvidersConfig = ProvidersConfig()
+    jev: JevGateConfig = JevGateConfig()
     prices: dict[str, ModelPrice] = Field(default_factory=_default_prices)
     # Per-call HTTP timeout.
     timeout_seconds: float = Field(default=60.0, ge=5.0, le=600.0)

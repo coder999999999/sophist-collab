@@ -388,6 +388,12 @@ export async function createDemoTransport(params) {
   function putSettings(body = {}) {
     const next = clone(srv.settings);
     if ("cloud_transcript_consent" in body) next.cloud_transcript_consent = !!body.cloud_transcript_consent;
+    if (body.jev && next.jev) {
+      if (body.jev.enabled && !next.cloud_transcript_consent) throw new ApiError(400, "Tick 'send transcript text to cloud models' first.");
+      if (body.jev.enabled && !next.jev.available) throw new ApiError(400, next.jev.reason || "TypeSafe Jev is not available.");
+      next.jev = { ...next.jev, enabled: !!body.jev.enabled };
+    }
+    if (next.jev && !next.cloud_transcript_consent) next.jev = { ...next.jev, enabled: false };
     for (const lane of ["fast", "deep"]) {
       if (!body[lane]) continue;
       const { provider, model } = body[lane];

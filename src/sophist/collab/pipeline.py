@@ -28,6 +28,7 @@ from ..event_bus import Event, EventBus, Topics
 from .deeplane import ACTIONS, DeepLane
 from .fastlane import FastLane
 from .goal import Goal, GoalStore
+from .jev import JevClient
 from .ledger import BrainLedger
 from .providers import BrainSettings, LLMProvider, build_providers
 from .retrieval import LookupSource, build_sources
@@ -55,6 +56,7 @@ class CollabPipeline:
         providers: dict[str, LLMProvider] | None = None,
         sources: dict[str, LookupSource] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        jev: JevClient | None = None,
     ) -> None:
         # `clock` drives the fast-lane cadence, play cooldowns and the lookup
         # budget/dedup windows. Live it is time.monotonic; `sophist bench`
@@ -67,6 +69,7 @@ class CollabPipeline:
             brain,
             providers if providers is not None else build_providers(brain, client=self._http),
             bus,
+            jev=jev if jev is not None else JevClient(brain.jev, client=self._http),
         )
         self.ledger = BrainLedger(bus)
         self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
@@ -93,6 +96,7 @@ class CollabPipeline:
             deep=self.deep,
             sources=list(self._sources.keys()),
             clock=clock,
+            gate_config=brain.jev,
         )
         self.wrap = WrapTally()
         self.wrap_payload: dict[str, Any] | None = None

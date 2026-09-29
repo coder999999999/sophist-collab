@@ -106,10 +106,13 @@ export function initTopbar(ctx) {
     rows.push(h("div", { class: "pop-head" },
       h("h2", { class: "pop-title", text: "This session" }),
       h("span", { class: "ledger-total", text: `${L.calls} ${L.calls === 1 ? "call" : "calls"} · ${fmtUsdPrecise(L.cost)}` })));
-    for (const name of ["fast", "deep"]) {
+    const names = ["fast", "deep"];
+    if (s?.jev?.enabled || L.lanes.gate) names.push("gate");
+    for (const name of names) {
       const lane = L.lanes[name] || {};
-      const provider = lane.provider || s?.[name]?.provider || "—";
-      const model = lane.model || s?.[name]?.model || "";
+      const own = name === "gate" ? { provider: "typesafe", model: s?.jev?.model } : s?.[name];
+      const provider = lane.provider || own?.provider || "—";
+      const model = lane.model || own?.model || "";
       rows.push(h("div", { class: "ledger-lane" },
         h("span", { class: "ledger-lane-name", text: name }),
         h("span", { class: "ledger-model", text: `${provider}${model ? ` · ${shortModel(model)}` : ""}`, title: model }),

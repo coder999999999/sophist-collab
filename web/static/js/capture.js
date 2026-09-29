@@ -3,6 +3,7 @@
 
 import { $, copyText, h, storageGet, storageSet, toast } from "./dom.js";
 import { headsUpMessage } from "./logic/headsup.js";
+import { jevCloudLane } from "./logic/jev.js";
 
 const AUDIO_KEY = "sophist:audio";
 // v2: the wording now asks that everyone is OK with it, not just aware, so
@@ -18,6 +19,8 @@ export function cloudLanes(settings) {
     const prov = (settings.providers || []).find((p) => p.id === id);
     if (prov ? prov.cloud : id !== "ollama") out.push({ lane, provider: id, label: prov?.label || id });
   }
+  const gate = jevCloudLane(settings);
+  if (gate) out.push(gate);
   return out;
 }
 

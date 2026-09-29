@@ -94,7 +94,15 @@
      "deepseek/deepseek-v4-flash"
     ]
    }
-  ]
+  ],
+  "jev": {
+   "enabled": false,
+   "available": true,
+   "reason": null,
+   "model": "jev-1.13.0",
+   "label": "TypeSafe Jev",
+   "cloud": true
+  }
  },
  "prelude": [
   {
