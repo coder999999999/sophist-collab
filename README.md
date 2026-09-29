@@ -9,7 +9,10 @@ Think Cluely / Final Round, but for collaborating with humans
 instead of being interrogated by them. The AI is a co-pilot, not a
 coach.
 
-Runs entirely on your machine. No API keys, no cloud LLM.
+Your audio never leaves your PC. Where the thinking happens is up to
+you: keep it **100% local** — no API keys, nothing sent anywhere — or
+hand it to **cloud models** that only ever see the transcript text.
+More in [Local or cloud](#local-or-cloud).
 
 > ⚠️ **Read this first:** Recording voice conversations is regulated.
 > In two-party-consent jurisdictions (CA, FL, IL, MD, MA, MT, NV, NH,
@@ -39,6 +42,63 @@ Sophist (logical-fallacy detector for debates) is a separate project
 that lives in a separate repo. The two share infrastructure but have
 completely different brains. Don't mix them up.
 
+## Local or cloud
+
+Listening, transcribing and figuring out who's speaking always happen
+on your own GPU. The one thing you get to choose is where the LLM — the
+"brain" that writes the summary, looks things up and suggests what to
+say — runs.
+
+| | 100% local | Cloud models |
+|---|---|---|
+| Runs on | Ollama, on your GPU | OpenRouter or OpenAI |
+| What leaves your PC | Nothing (with online lookups off) | Recent transcript text — never audio |
+| API key | Not needed | `OPENROUTER_API_KEY` or `OPENAI_API_KEY` |
+| Cost | Free | Pay per call; the UI shows a running total |
+| GPU | Shared between speech and the LLM | Free for speech, so busy calls stay smooth |
+
+### 100% local (the default)
+
+Out of the box, both brain lanes run on Ollama and nothing is sent to
+an LLM provider. The one exception is lookups: by default the brain can
+search Wikipedia. To go fully offline, limit lookups to your own notes:
+
+```yaml
+collab:
+  sources: ["notes"]
+```
+
+You'll still need an internet connection once, during setup, to
+download the models.
+
+### Cloud models (opt-in)
+
+If your GPU is busy or you want a sharper brain, you can run either
+lane — or both — on a cloud model. Nothing is sent until you've done
+both of these:
+
+1. Turned on **Send transcript text to cloud models** in the gear menu
+   (or set `brain.cloud_transcript_consent: true`), and
+2. Set the provider's API key as an environment variable. Keys are never
+   read from `config.yaml`.
+
+Once it's on, here's what the cloud sees and doesn't:
+
+- **Text only.** The recent transcript goes out; audio stays on your PC.
+- **No names.** Speakers show up as `You`, `Speaker A`, `Speaker B` —
+  never Discord names or names you've typed in. Anything said out loud,
+  names included, is still part of the text.
+- **No retention.** OpenRouter calls are only routed to hosts that don't
+  log or keep your data.
+
+You can switch each lane live from the gear menu, so mixing works too —
+say, a quick local model for the running summary and a cloud model for
+deeper lookups.
+
+Setup steps, presets and costs are in
+[docs/cloud-costs.md](docs/cloud-costs.md). To compare setups on your
+own recordings, see [`sophist bench`](#benchmarking-model-setups-sophist-bench).
+
 ## Requirements
 
 This is a **Windows + NVIDIA** app. There's no Mac or Linux build.
@@ -46,20 +106,26 @@ This is a **Windows + NVIDIA** app. There's no Mac or Linux build.
 - Windows 10 or 11
 - NVIDIA GPU with CUDA support, 8GB+ VRAM (RTX 4090 is the reference)
 - Python 3.11+
-- [Ollama](https://ollama.com/download) installed and running
+- [Ollama](https://ollama.com/download), installed and running — not
+  needed if both lanes run in the cloud
+- For cloud models: an [OpenRouter](https://openrouter.ai/keys) or
+  OpenAI API key
 - A [Hugging Face token](https://huggingface.co/settings/tokens) (free)
   — required to download pyannote diarization + embedding models
 
 ## Setup
 
-Inherited from v1 — same install script, same dependencies. Once the
-collab brain is built out, the CLI entrypoint will be:
-
 ```powershell
-uv run sophist collab start
+.\scripts\install.ps1                      # checks your GPU, installs everything, pulls the fast-lane model
+ollama pull qwen2.5:14b-instruct-q4_K_M    # the deep-lane model (skip if you're going cloud)
+uv run sophist doctor                      # makes sure everything's in place
+uv run sophist start                       # opens the app at localhost:8765
 ```
 
-For now, see CLAUDE.md for the build order.
+Before your first start, add your Hugging Face token as
+`diarization.hf_token` in `config\config.yaml`. You'll start on the
+100% local brain; to try cloud models, see
+[Local or cloud](#local-or-cloud).
 
 ## Benchmarking model setups (`sophist bench`)
 

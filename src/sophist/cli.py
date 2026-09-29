@@ -638,6 +638,17 @@ async def _doctor_brain(cfg: Config) -> bool:
         else:
             console.print(f"[dim]·[/dim] {pid}: {preset.api_key_env} not set (cloud provider unavailable; optional)")
 
+    from ._winenv import getenv_fresh
+    from .collab.retrieval.web import BRAVE_KEY_ENV
+
+    if getenv_fresh(BRAVE_KEY_ENV):
+        console.print(f"[green]✓[/green] web lookups: Brave Search ({BRAVE_KEY_ENV} is set)")
+    else:
+        console.print(
+            f"[dim]·[/dim] web lookups: {BRAVE_KEY_ENV} not set; falling back to DuckDuckGo scrape "
+            "(often bot-blocked). Free key: https://brave.com/search/api/"
+        )
+
     if brain.cloud_transcript_consent:
         console.print("[yellow]![/yellow] brain.cloud_transcript_consent: true — transcript text may be sent to cloud lanes")
     else:
