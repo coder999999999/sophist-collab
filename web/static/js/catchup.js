@@ -1,83 +1,53 @@
-// "Catch me up": a pill at the top of the conversation, shown only when the
-// user is scrolled up with unseen beats or opened the page mid-session.
+// "Catch me up": the tool bar button opens a small card over the top of the
+// view with the latest recap quotes. A separate pill floats at the bottom
+// when the transcript is scrolled up and new lines arrived; one tap goes
+// back to live. Joining mid-call puts a dot on the Catch me up button.
 
-import { $, h, fmtAgo, tsMs } from "./dom.js";
+import { $, h } from "./dom.js";
 
 export function initCatchup(ctx) {
-  const { store, conv, transport } = ctx;
-  const wrap = $("catchup");
-  const pill = $("catchup-pill");
-  const meta = $("catchup-meta");
-  const panel = $("catchup-panel");
-  const topicEl = $("catchup-topic");
+  const { store, conv } = ctx;
+  const panel = $("catchup");
   const list = $("catchup-bullets");
   const empty = $("catchup-empty");
+  const btn = $("tb-catchup");
+  const dot = $("tb-catchup-dot");
+  const jump = $("jump-live");
+  const jumpText = $("jump-live-text");
   let unseen = 0;
-  let firstUnseenTs = null;
-  let joinedLate = false;
   let open = false;
-  let joinedTimer = null;
+  let dotTimer = null;
 
-  function sessionStartMs() {
-    const s = tsMs(store.capture?.started_at);
-    if (!Number.isNaN(s)) return s;
-    return tsMs(store.utterances[0]?.timestamp);
-  }
-
-  function update() {
-    const scrolledUpWithNew = unseen > 0 && !conv.shouldStick();
-    wrap.hidden = !(open || scrolledUpWithNew || joinedLate);
-    pill.hidden = !(scrolledUpWithNew || joinedLate || open);
-    const now = transport.now();
-    if (scrolledUpWithNew) {
-      const age = firstUnseenTs ? now - firstUnseenTs : 0;
-      meta.textContent = age >= 60000 ? `${fmtAgo(age)} unread` : `${unseen} new`;
-    } else if (joinedLate) {
-      const start = sessionStartMs();
-      meta.textContent = Number.isNaN(start) ? "joined mid-call" : `joined ${fmtAgo(now - start)} in`;
-    } else {
-      meta.textContent = "";
-    }
-    pill.setAttribute("aria-expanded", String(open));
-  }
+  // ── Recap card ────────────────────────────────────────────────────────────
 
   function renderPanel() {
-    const t = store.topic;
-    topicEl.textContent = t?.topic || "";
-    topicEl.hidden = !t?.topic;
-    const bullets = t?.catchup || [];
-    list.replaceChildren(...bullets.map((b) => h("li", { text: b })));
-    list.hidden = bullets.length === 0;
-    empty.hidden = !!t?.topic;
+    const quotes = store.catchupQuotes();
+    list.replaceChildren(...quotes.map(({ who, quote }) => h("li", {},
+      who ? h("span", { class: "cu-who", text: who }) : null,
+      h("q", { text: quote }))));
+    list.hidden = quotes.length === 0;
+    empty.hidden = quotes.length > 0;
     $("catchup-full").disabled = store.utterances.length === 0;
   }
 
   function openPanel() {
     open = true;
-    joinedLate = false;
+    dot.hidden = true;
     renderPanel();
     panel.hidden = false;
-    update();
-    $("catchup-full").focus({ preventScroll: true });
+    btn.setAttribute("aria-expanded", "true");
+    $("catchup-close").focus({ preventScroll: true });
   }
 
   function close({ restoreFocus = false } = {}) {
     if (!open) return;
     open = false;
     panel.hidden = true;
-    update();
-    if (restoreFocus && !pill.hidden) pill.focus({ preventScroll: true });
+    btn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) btn.focus({ preventScroll: true });
   }
 
-  pill.addEventListener("click", () => (open ? close() : openPanel()));
-
-  $("catchup-live").addEventListener("click", () => {
-    close();
-    unseen = 0;
-    firstUnseenTs = null;
-    conv.jumpToLive();
-    update();
-  });
+  $("catchup-close").addEventListener("click", () => close({ restoreFocus: true }));
 
   $("catchup-full").addEventListener("click", () => {
     const latest = store.utterances[store.utterances.length - 1];
@@ -87,40 +57,51 @@ export function initCatchup(ctx) {
     ctx.actions.startAct({ action: "catch_up", anchorId: latest.id });
   });
 
-  conv.onBottomChange((atBottom) => {
-    if (atBottom) {
-      unseen = 0;
-      firstUnseenTs = null;
-    }
-    update();
+  // ── Jump to live ──────────────────────────────────────────────────────────
+
+  function renderJump() {
+    const show = !conv.isAtBottom();
+    jump.hidden = !show;
+    jumpText.textContent = unseen ? `${unseen} new` : "Live";
+    jump.setAttribute("aria-label", unseen ? `${unseen} new lines. Jump to live` : "Jump to live");
+  }
+
+  jump.addEventListener("click", () => {
+    unseen = 0;
+    conv.jumpToLive();
+    renderJump();
   });
 
-  store.on("utterance", ({ utt, isNewBeat }) => {
+  conv.onBottomChange((atBottom) => {
+    if (atBottom) unseen = 0;
+    renderJump();
+  });
+
+  store.on("utterance", ({ isNewBeat }) => {
     if (!isNewBeat || conv.shouldStick()) return;
     unseen += 1;
-    if (!firstUnseenTs) firstUnseenTs = tsMs(utt.timestamp) || transport.now();
-    update();
+    renderJump();
   });
 
   store.on("topic", () => {
     if (open) renderPanel();
   });
 
-  store.on("reset", () => {
-    unseen = 0;
-    firstUnseenTs = null;
-    joinedLate = store.loadedMidSession;
-    store.loadedMidSession = false;
-    clearTimeout(joinedTimer);
-    // The "you joined late" nudge retires on its own after a few minutes.
-    if (joinedLate) joinedTimer = setTimeout(() => { joinedLate = false; update(); }, 3 * 60 * 1000);
+  store.on("speaker", () => {
     if (open) renderPanel();
-    update();
   });
 
-  store.on("capture", update);
-  store.on("selection", update);
-  setInterval(update, 15000);
+  store.on("reset", () => {
+    unseen = 0;
+    clearTimeout(dotTimer);
+    if (store.loadedMidSession) {
+      dot.hidden = false;
+      dotTimer = setTimeout(() => { dot.hidden = true; }, 3 * 60 * 1000);
+    }
+    store.loadedMidSession = false;
+    if (open) renderPanel();
+    renderJump();
+  });
 
   return { openPanel, close, isOpen: () => open };
 }

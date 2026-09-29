@@ -2,8 +2,10 @@
 // source, and per-lane provider/model with the cloud consent checkbox.
 // Everything that used to need YAML for day-to-day use lives here.
 
-import { $, h, icon, openPopover, togglePopover, toast } from "./dom.js";
+import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
+import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
+import { toggleDevConsole } from "./dev-console.js?v=9";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
@@ -31,6 +33,18 @@ export function initSettings(ctx) {
       input.addEventListener("change", () => saveChattiness(v));
       el.chat[v] = input;
       seg.append(input, h("label", { for: `chat-${v}`, text: v }));
+    }
+
+    const themeSeg = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "set-theme-label" });
+    el.theme = {};
+    for (const [v, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
+      const input = h("input", { type: "radio", name: "theme", value: v, id: `theme-${v}` });
+      input.addEventListener("change", () => {
+        storageSet(THEME_KEY, v);
+        applyTheme(v);
+      });
+      el.theme[v] = input;
+      themeSeg.append(input, h("label", { for: `theme-${v}`, text: label }));
     }
 
     el.loop = h("select", { id: "set-loop" });
@@ -120,6 +134,9 @@ export function initSettings(ctx) {
         h("span", { class: "set-label", id: "set-chat-label", text: "Chattiness" }),
         seg),
       h("section", { class: "set-sec" },
+        h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
+        themeSeg),
+      h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
         h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone" })), el.mic,
@@ -127,10 +144,10 @@ export function initSettings(ctx) {
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Models" }),
         el.modelsBody, el.modelsMissing),
-      h("p", { class: "pop-foot" },
-        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box"),
-        " · ",
-        h("span", { text: "Dev console: Ctrl+`" })));
+      h("div", { class: "pop-foot set-foot" },
+        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); ctx.tray.open(); } }, "Pinned"),
+        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); toggleDevConsole(); } }, "Dev console"),
+        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box")));
     built = true;
   }
 
@@ -155,6 +172,7 @@ export function initSettings(ctx) {
     if (document.activeElement !== el.goal) el.goal.value = store.goal?.text || "";
     const c = store.goal?.chattiness || "normal";
     if (el.chat[c]) el.chat[c].checked = true;
+    el.theme[normalizeTheme(storageGet(THEME_KEY))].checked = true;
   }
 
   function fillAudio() {
