@@ -64,6 +64,7 @@ mode: the register. casual = banter or stories with no claim being argued. debat
 mode_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
 gist: 2-3 points summing up the conversation so far, newest last, each under 14 words, starting with the speaker label exactly as written in the transcript: "Speaker A: thinks you must parent yourself". Say what they claim, ask or decide; no filler, nothing not in the transcript.
+open_question: a question someone asked in the transcript that nobody has answered yet, under 14 words, starting with the speaker label exactly as written ("Speaker B: is the lighting real or generated?"); null if none.
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
 triggers: 0-2 items from the NEW lines worth looking up: a specific named tool, product, company, person, project, acronym or ticket, or a checkable factual claim. Never generic phrases; [] if none. query = 1-6 search words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
 play: usually null. Only when one concrete thing would clearly help the user right now. text starts with "You could", under 180 characters; suggest, never script what to say. quote = the exact words it responds to. anchor_id = that line's id.
@@ -340,6 +341,8 @@ class FastLane:
             parsed.topic = ""
         # A point must say something that was said (its label aside).
         parsed.gist = [g for g in parsed.gist if topic_grounded(g.split(": ", 1)[-1], lines)]
+        if parsed.open_question and not topic_grounded(parsed.open_question.split(": ", 1)[-1], lines):
+            parsed.open_question = None
         if parsed.topic:
             self._topic = parsed.topic
             await self._state.publish_topic(
@@ -351,6 +354,7 @@ class FastLane:
                     "beat_break": parsed.beat_break,
                     "catchup": parsed.catchup,
                     "gist": parsed.gist,
+                    "open_question": parsed.open_question,
                     "anchor_utterance_id": (new_from_id or latest.id) if parsed.beat_break else latest.id,
                     "latency_ms": round(result.usage.total_ms),
                     "ts": datetime.now(UTC).isoformat(),
