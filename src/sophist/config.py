@@ -215,6 +215,10 @@ class FastLaneConfig(LaneConfig):
     max_interval_seconds: float = Field(default=8.0, ge=1.0, le=120.0)
     # Transcript lines sent per round.
     buffer_lines: int = Field(default=40, ge=5, le=200)
+    # The topic line moves only on a beat break and at most once per this
+    # many seconds (measured: without it the line is reworded every round
+    # and 8 of 10 "topic changes" on the Atlas fixture were false).
+    min_topic_gap_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
 
 
 class DeepLaneConfig(LaneConfig):
@@ -335,8 +339,6 @@ class JevGateConfig(BaseModel):
     # A slow gate is worse than none: past this the round runs ungated.
     timeout_seconds: float = Field(default=3.0, ge=0.5, le=30.0)
     beat_break_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
-    # Minimum time between topic rewrites (the spike's biggest lever).
-    min_topic_gap_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
     lookup_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     play_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
     # Still run a full text round at least this often so gist/catchup

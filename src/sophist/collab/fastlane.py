@@ -33,7 +33,7 @@ from .modes import (
     allowed_play_kinds,
 )
 from .gate import GateDecision
-from .plays import SAY_MAX, BufferedLine, FastRound, Play, clip, fast_round_schema, parse_fast_round
+from .plays import SAY_MAX, BufferedLine, FastRound, Play, Trigger, clip, fast_round_schema, parse_fast_round
 from .providers import SettingsError
 from .state import ANON_USER_LABEL
 
@@ -315,7 +315,7 @@ class FastLane:
             gcfg = self._gate_cfg
             need_topic = self._topic is None or (
                 decision.beat_break_score > gcfg.beat_break_threshold
-                and (self._last_topic_at is None or now - self._last_topic_at >= gcfg.min_topic_gap_seconds)
+                and (self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds)
             )
             lookup = triggers_ok and bool(decision.lookups)
             refresh = self._last_text_at is None or now - self._last_text_at >= gcfg.refresh_seconds
@@ -339,7 +339,6 @@ class FastLane:
                     f"{g.line_id} ({'; '.join(g.terms) or 'factual claim'})" for g in decision.lookups
                 )
                 gate_notes.append(f"LOOK UP ONLY from these lines: {picks}.")
-                self._fired_terms.update(t.lower() for g in decision.lookups for t in g.terms)
             else:
                 sources = []
             if decision.play_kind:
@@ -411,8 +410,19 @@ class FastLane:
             parsed.beat_break = need_topic
             picked = {g.line_id for g in decision.lookups}
             parsed.triggers = [t for t in parsed.triggers if t.anchor_id in picked]
-        if self._topic is None:
+        elif self._topic is not None and parsed.topic and parsed.topic != self._topic:
+            # The topic line moves only on a beat break, and at most once per
+            # min_topic_gap_seconds; otherwise every round rewords it.
+            gap_ok = self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds
+            if not (parsed.beat_break and gap_ok):
+                parsed.topic = self._topic
+        if self._topic is None or (parsed.topic or self._topic) == self._topic:
             parsed.beat_break = False
+        parsed.triggers = self._screen_triggers(parsed, lines, new_from_id)
+        if decision is not None:
+            # Asked and answered: don't put these names to Jev again, even
+            # if the text model wrote no trigger for them.
+            self._fired_terms.update(t.lower() for g in decision.lookups for t in g.terms)
 
         latest = lines[-1]
         if parsed.topic and not topic_grounded(parsed.topic, lines):
@@ -471,6 +481,30 @@ class FastLane:
         return parsed
 
     # ── Gate (WP11) ────────────────────────────────────────────────────────
+
+    def _screen_triggers(
+        self, parsed: FastRound, lines: Sequence[BufferedLine], new_from_id: str | None
+    ) -> list[Trigger]:
+        """Code checks the prompt only asks for. A trigger must quote a NEW
+        line (measured: the model anchored 55 of 66 on old lines, re-asking
+        the same thing every round), and must name something not already
+        said earlier in the buffer or looked up this session."""
+        ids = [l.id for l in lines]
+        start = ids.index(new_from_id) if new_from_id in ids else len(ids) - 1
+        new_ids = set(ids[start:])
+        said_before = " ".join(l.text for l in lines[:start]).lower()
+        kept: list[Trigger] = []
+        for t in parsed.triggers:
+            if t.anchor_id not in new_ids:
+                parsed.rejected.append(f"trigger:old_line:{t.anchor_id}")
+                continue
+            terms = [x.lower() for x in gate_mod.candidate_terms(f"{t.quote} {t.query}")]
+            if terms and all(x in self._fired_terms or x in said_before for x in terms):
+                parsed.rejected.append(f"trigger:seen:{t.query[:40]}")
+                continue
+            self._fired_terms.update(terms)
+            kept.append(t)
+        return kept
 
     def _switch_mode(self, mode: str, confidence: float) -> None:
         """Hysteresis: leave an established mode only when confident."""

@@ -219,6 +219,9 @@ brain:
     min_new_words: 25
     max_interval_seconds: 8
     buffer_lines: 40
+    # The topic line changes only on a real subject change, at most once
+    # per this many seconds (stops it being reworded every round).
+    min_topic_gap_seconds: 30
   deep:
     provider: ollama
     model: "qwen2.5:14b-instruct-q4_K_M"
@@ -249,7 +252,6 @@ brain:
     enabled: false
     model: "jev-1.13.0"              # pinned: thresholds were tuned on it
     beat_break_threshold: 0.6
-    min_topic_gap_seconds: 30        # at most one topic rewrite per 30 s
     lookup_threshold: 0.5
     play_threshold: 0.6
     refresh_seconds: 60              # a full round at least this often
