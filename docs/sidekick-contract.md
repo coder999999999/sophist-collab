@@ -126,3 +126,34 @@ Same payload as `GET /api/brain/settings`.
           "deep":{"provider":"ollama","model":"…","calls":3,"p50_ms":4800,"p95_ms":6200,"cost_usd":0.0}},
  "recent":[brain.call…]}
 ```
+
+## Session wrap (added with `feat/wrap-awards`)
+
+Spec: `docs/superpowers/specs/2026-09-29-session-wrap-highlights-design.md`.
+
+### `collab.wrap`
+Published when capture goes from `listening` to `stopped`, only if the
+session lasted ≥ 10 min and ≥ 2 people spoke. A second event for the same
+session may follow (`complete: true`) once the model has picked "the line
+everyone picked up"; the UI replaces the card in place.
+```json
+{"session_started":"…","session_ended":"…","duration_s":6720,"topics":4,
+ "highlights":[
+   {"kind":"most_words","speaker_label":"L_sam","display_name":"Sam","is_user":false,
+    "value":4812,"seconds":null,"quote":null,"utterance_id":null,"ts":null},
+   {"kind":"best_question","speaker_label":"L_jo","display_name":"Jo","is_user":false,
+    "value":480,"seconds":470,"quote":"Wait, why does the bus even matter?","utterance_id":"u212","ts":"…"}
+ ],
+ "disagreement":{"a":{"speaker_label","display_name","is_user"},"b":{…},"turns":14,"topic":"Pineapple on pizza",
+   "good_sport":{"speaker_label","display_name","is_user","phrase":"fair point","count":3} | null,
+   "receipts":{"speaker_label","display_name","is_user","source":"wikipedia"} | null,
+   "peacemaker":{"speaker_label","display_name","is_user"} | null} | null,
+ "complete":false}
+```
+- `kind`: `line_picked_up | best_question | most_words | longest_turn | topic_starter | most_questions | sparked_lookups | icebreaker | numbers | actually | last_word`, in display order, at most 5, one per person.
+- `value`: echoes (`line_picked_up`), answer words (`best_question`), words (`most_words`, `longest_turn`), count (the rest), gap seconds (`icebreaker`), 0 (`last_word`).
+- `seconds`: turn length (`longest_turn`), time until the last answer (`best_question`), the gap (`icebreaker`); otherwise null.
+- `quote`: verbatim text of a real utterance (cut at a word boundary with "…" past 140 chars) or null.
+
+### `GET /api/collab/wrap`
+Latest `collab.wrap` payload, or `{}` (none yet, or a new session started).
