@@ -7,7 +7,7 @@
   <title>Sophist Sidekick</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b26f' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 2.5 21.5 12 12 21.5 2.5 12z'/%3E%3Cpath d='M12 8 16 12 12 16 8 12z'/%3E%3C/svg%3E" />
   <script>try{var t=JSON.parse(localStorage.getItem("sophist:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-  <link rel="stylesheet" href="css/main.css?v=hang8" />
+  <link rel="stylesheet" href="css/main.css?v=hang11" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -44,17 +44,16 @@
     <button id="start-btn" class="btn start-btn" type="button"><span class="live-dot" aria-hidden="true"></span><span id="start-label">Start</span></button>
   </header>
 
-  <section id="headline" class="headline placeholder" data-mode="unknown" aria-label="What's being discussed">
-    <div class="headline-inner">
-      <div class="hl-row">
-        <button id="mode-chip" class="hl-emoji" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop">
-          <span id="hl-emoji" aria-hidden="true">👂</span>
-          <span id="mode-label" class="sr-only">detecting</span>
-        </button>
-        <h2 id="hl-topic" class="hl-topic">Press Start to listen in</h2>
+  <section id="recap" class="recap" aria-label="What's going on">
+    <div class="recap-inner">
+      <div class="recap-head">
+        <p class="recap-meta"><button id="mode-chip" class="recap-mode" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-pop"><span id="mode-label">Listening</span></button><span id="recap-meta"></span></p>
+        <button id="recap-toggle" class="btn btn-quiet recap-toggle" type="button" aria-expanded="true" aria-controls="recap-body">Hide recap</button>
       </div>
-      <div id="ticker" class="ticker" aria-label="Recent quotes" hidden>
-        <div id="ticker-track" class="ticker-track"></div>
+      <h2 id="recap-topic" class="recap-topic">Press Start to listen in</h2>
+      <div id="recap-body" class="recap-body">
+        <ul id="recap-bullets" class="recap-bullets"></ul>
+        <p id="recap-open" class="recap-open" hidden></p>
       </div>
     </div>
   </section>
@@ -179,6 +178,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=hang8"></script>
+  <script type="module" src="js/app.js?v=hang11"></script>
 </body>
 </html>
