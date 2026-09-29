@@ -57,6 +57,9 @@ Things worth knowing that the code does not say:
   diarization post-processing, the speaker registry, turn aggregation,
   the Discord bot, and WS routes.
 - `web/static/stack.html` still describes the v1 fallacy layer.
+- UI is the hangout view (transcript first); see
+  `docs/superpowers/specs/2026-09-29-hangout-view-design.md`. UI logic
+  lives in `web/static/js/logic/` with `node --test "web/tests/*.test.js"`.
 
 ## CRITICAL: this is a Windows-only project
 
