@@ -145,7 +145,9 @@ class BrainState:
         return f"r{next(self._request_ids)}"
 
     async def publish_play(self, play: Play) -> dict[str, Any]:
-        payload = play.to_payload()
+        # Titles and bodies can name "Speaker A"; ship the map with the card
+        # so the UI can resolve it even before the next topic update.
+        payload = {**play.to_payload(), "speakers": self.speaker_map()}
         self.plays.append(payload)
         await self._bus.publish(Topics.COLLAB_PLAY, payload)
         return payload

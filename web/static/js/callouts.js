@@ -15,13 +15,14 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAn
   const { store } = ctx;
   const anchor = store.uttById.get(play.anchor_utterance_id);
   const anchorName = anchor ? store.speakerName(anchor) : "";
+  const title = store.resolveText(play.title);
   const root = h("div", { class: `callout callout-${look}`, dataset: { callout: look, playId: play.id } });
   const view = { root, look, setExpanded() {} };
 
   if (look === "term") {
     const src = sourceText(play);
     root.append(
-      h("p", { class: "callout-gloss" }, h("b", { text: play.quote }), `: ${play.title}`),
+      h("p", { class: "callout-gloss" }, h("b", { text: play.quote }), `: ${title}`),
       src ? h("span", { class: "callout-src", text: src }) : null,
       h("button", { class: "btn btn-quiet callout-focus callout-more", type: "button", onClick: () => ctx.drawer.open(play.id) }, "More"));
     return view;
@@ -30,7 +31,7 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAn
   if (look === "earlier") {
     const q = (play.quote || "").toLowerCase();
     const hit = q ? store.utterances.find((u) => u.text.toLowerCase().includes(q)) : null;
-    const line = h("p", { class: "callout-line" }, play.title);
+    const line = h("p", { class: "callout-line" }, title);
     if (hit && hit.id !== play.anchor_utterance_id) {
       const at = h("button", { class: "callout-link callout-focus", type: "button" }, `at ${fmtClock(hit.timestamp)}`);
       at.addEventListener("click", () => ctx.conv.flash(document.querySelector(`.utt[data-uid="${CSS.escape(hit.id)}"]`)));
@@ -42,13 +43,13 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAn
 
   if (look === "away") {
     const open = h("button", { class: "btn btn-primary callout-focus", type: "button", onClick: () => ctx.drawer.open(play.id) }, "Read");
-    root.append(h("p", { class: "callout-line", text: play.title }), open);
+    root.append(h("p", { class: "callout-line", text: title }), open);
     return view;
   }
 
   if (look === "quiet") {
     const row = h("button", { class: "callout-row callout-focus", type: "button", "aria-haspopup": "dialog" },
-      h("span", { class: "callout-row-text", text: play.title }),
+      h("span", { class: "callout-row-text", text: title }),
       sourceText(play) ? h("span", { class: "callout-src", text: sourceText(play) }) : null);
     row.addEventListener("click", () => ctx.drawer.open(play.id, { from: row }));
     root.append(row);
@@ -57,7 +58,7 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAn
 
   // suggest / angle: a card with a one-line folded state
   const label = suggestLabel(play, anchorName);
-  const text = look === "suggest" ? stripYouCould(play.title) : play.title;
+  const text = look === "suggest" ? stripYouCould(title) : title;
   const why = play.quote ? `on “${snippet(play.quote, 40)}”` : anchorName ? `on ${anchorName}'s point at ${fmtClock(anchor?.timestamp)}` : "";
   const head = h("button", { class: "callout-head callout-focus", type: "button", "aria-expanded": String(expanded) },
     h("span", { class: "callout-label", text: label }),

@@ -53,6 +53,17 @@ logger = structlog.get_logger(__name__)
 # long without one; a lost STOP must not pin every later chunk on one person.
 MAX_OPEN_SPEAKING_SECONDS = 45.0
 
+# Backoff between automatic reconnect attempts after the RPC pipe drops
+# (Discord restarted, updated, or hiccuped). Capped so a long outage still
+# retries about once a minute.
+RECONNECT_BACKOFF_SECONDS = (2.0, 5.0, 10.0, 30.0, 60.0)
+
+
+def discord_speaker_label(user_id: str) -> str:
+    """Stable speaker label for a Discord user, shared by the RPC and bot
+    paths so a name learned late can be applied to earlier lines."""
+    return f"Discord_{user_id}"
+
 # ── Windows pipe peek via ctypes ────────────────────────────────────────────
 # We need a way to ask "is there data available on this pipe right now?"
 # without blocking, so the single I/O thread can interleave reads with writes
@@ -167,6 +178,11 @@ _STREAMKIT_TOKEN_URL = "https://streamkit.discord.com/overlay/token"
 
 class _ConnectionClosed(Exception):
     """Raised when the IPC peer hangs up mid-conversation."""
+
+
+class _NeedsAuthorization(Exception):
+    """An automatic reconnect found no usable cached token; only a click on
+    Connect may pop Discord's Authorize dialog."""
 
 
 @dataclass
@@ -443,6 +459,21 @@ class DiscordRPCClient:
     _last_member_refresh: float = 0.0
     connecting: bool = False
     _start_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # user_id → last display name seen. Unlike `members`, never cleared by a
+    # disconnect or channel refresh, so a name once learned is not lost.
+    _known_names: dict[str, str] = field(default_factory=dict)
+    # user_ids handed out with a placeholder name ("Discord user …1234")
+    # because their voice state hadn't arrived yet.
+    _placeholder_ids: set[str] = field(default_factory=set)
+    # (user_id, display) renames waiting to go out as speaker.renamed.
+    _pending_renames: list[tuple[str, str]] = field(default_factory=list)
+    _reconnect_task: asyncio.Task[None] | None = None
+    _needs_authorization: bool = False
+    reconnecting: bool = False
+    # Serializes channel (re)selection: the VOICE_CHANNEL_SELECT event and
+    # the member refresh both rewrite channel + member state.
+    _channel_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _background: set[asyncio.Task[None]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         # Honor configured default. Caller can later flip with set_mode().
@@ -450,22 +481,25 @@ class DiscordRPCClient:
 
     # ── Public API ──────────────────────────────────────────────────────────
 
-    async def start(self) -> None:
+    async def start(self, interactive: bool = True) -> None:
         """Connect to Discord IPC + authorize + subscribe. Idempotent and
         safe to call again after a failure (e.g. the user dismissed the
-        Authorize dialog): the UI's Connect button and capture start retry."""
+        Authorize dialog): the UI's Connect button and capture start retry.
+
+        `interactive=False` (automatic reconnects) only uses the cached
+        token and never pops Discord's Authorize dialog on its own."""
         if self.connected or self._start_lock.locked():
             return
         async with self._start_lock:
             self.connecting = True
             await self._publish_state()
             try:
-                await self._start_locked()
+                await self._start_locked(interactive)
             finally:
                 self.connecting = False
                 await self._publish_state()
 
-    async def _start_locked(self) -> None:
+    async def _start_locked(self, interactive: bool = True) -> None:
         if self.connected:
             return
         if not self.config.enabled:
@@ -508,7 +542,7 @@ class DiscordRPCClient:
             # actually subscribe, so racing it here is safe.
             self._event_task = asyncio.create_task(self._event_loop())
             try:
-                await self._authorize_and_authenticate()
+                await self._authorize_and_authenticate(interactive)
                 await self._subscribe_global()
                 # Try to pick up the currently-selected voice channel right
                 # away rather than waiting for the next VOICE_CHANNEL_SELECT.
@@ -532,12 +566,20 @@ class DiscordRPCClient:
                 members=len(self.members),
             )
         except Exception as e:
-            logger.warning("discord.start_failed", error=str(e))
+            logger.warning("discord.start_failed", error=str(e) or type(e).__name__)
             self.last_error = _friendly_rpc_error(e)
+            self._needs_authorization = isinstance(e, _NeedsAuthorization)
             await self._cleanup_connection()
 
     async def stop(self) -> None:
         self._stop_event.set()
+        if self._reconnect_task:
+            self._reconnect_task.cancel()
+            try:
+                await self._reconnect_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._reconnect_task = None
         if self._event_task:
             self._event_task.cancel()
             try:
@@ -654,9 +696,17 @@ class DiscordRPCClient:
             # Discord says this user is talking but we never saw their voice
             # state (joined while events were missed). Still attribute to
             # them, and refresh the member list to learn their name.
+            # Prefer a name learned earlier (before a reconnect or refresh
+            # emptied `members`); otherwise a placeholder that gets renamed
+            # as soon as the voice state arrives.
             self._note_miss("unknown_member")
             self._schedule_member_refresh()
-            member = DiscordVoiceMember(user_id=winner_uid, username=f"Discord user …{winner_uid[-4:]}")
+            known = self._known_names.get(winner_uid)
+            if known is None:
+                self._placeholder_ids.add(winner_uid)
+            member = DiscordVoiceMember(
+                user_id=winner_uid, username=known or f"Discord user …{winner_uid[-4:]}"
+            )
         self.attribution_hits += 1
         return member
 
@@ -696,6 +746,7 @@ class DiscordRPCClient:
                 "misses": dict(self.attribution_misses),
                 "speaking_events": self.speaking_events,
             },
+            "reconnecting": self.reconnecting,
             "mode": self.mode,
             "is_active": self.is_active(),
             "channel_id": self.current_channel_id,
@@ -725,7 +776,7 @@ class DiscordRPCClient:
             raise RuntimeError(f"Unexpected handshake response: {opcode} {payload!r}")
         logger.debug("discord.handshake_ready", user=payload.get("data", {}).get("user"))
 
-    async def _authorize_and_authenticate(self) -> None:
+    async def _authorize_and_authenticate(self, interactive: bool = True) -> None:
         # Step 1: AUTHORIZE — Discord pops the consent dialog (only on first
         # ever connect for this app+user pair; silent thereafter).
         #
@@ -749,6 +800,8 @@ class DiscordRPCClient:
             except Exception as e:
                 logger.info("discord.cached_token_rejected", error=str(e))
                 _clear_cached_token()
+        if not interactive:
+            raise _NeedsAuthorization()
         scopes = self.config.scopes or _DEFAULT_SCOPES
         logger.info(
             "discord.authorize_request",
@@ -816,7 +869,7 @@ class DiscordRPCClient:
         try:
             resp = await self._request("GET_SELECTED_VOICE_CHANNEL")
         except Exception as e:
-            logger.debug("discord.get_selected_channel_failed", error=str(e))
+            logger.warning("discord.get_selected_channel_failed", error=str(e))
             return
         data = resp.get("data") or {}
         if not data:
@@ -843,11 +896,47 @@ class DiscordRPCClient:
         except Exception as e:
             logger.warning("discord.event_loop_crashed", error=str(e))
         finally:
+            # Only a connection that finished booting gets auto-reconnected;
+            # a failure mid-start() is reported by start() itself.
+            was_connected = self.connected
             self.connected = False
             self.current_channel_id = None
             self.current_channel_name = None
             self.members.clear()
             self._close_open_speaking()
+            if was_connected and not self._stop_event.is_set():
+                self._schedule_reconnect()
+            await self._publish_state()
+
+    def _schedule_reconnect(self) -> None:
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            return
+        self._reconnect_task = asyncio.get_running_loop().create_task(self._reconnect_loop())
+
+    async def _reconnect_loop(self) -> None:
+        """Bring a dropped RPC connection back without the user noticing.
+        Without this, one Discord restart silently degraded every later line
+        to embedding diarization ("Speaker 0", "Speaker 1") for the rest of
+        the session."""
+        self.reconnecting = True
+        attempt = 0
+        try:
+            while not self.connected and not self._stop_event.is_set():
+                delay = RECONNECT_BACKOFF_SECONDS[min(attempt, len(RECONNECT_BACKOFF_SECONDS) - 1)]
+                attempt += 1
+                logger.info("discord.reconnect_scheduled", attempt=attempt, delay_s=delay)
+                await asyncio.sleep(delay)
+                if self.connected or self._stop_event.is_set():
+                    break
+                await self._cleanup_connection()
+                await self.start(interactive=False)
+                if self._needs_authorization:
+                    logger.warning("discord.reconnect_needs_authorization")
+                    break
+            if self.connected:
+                logger.info("discord.reconnected", attempts=attempt)
+        finally:
+            self.reconnecting = False
             await self._publish_state()
 
     async def _dispatch_frame(self, payload: dict[str, Any]) -> None:
@@ -871,9 +960,10 @@ class DiscordRPCClient:
             return
         data = payload.get("data") or {}
         if evt == "VOICE_CHANNEL_SELECT":
-            await self._handle_channel_select(data)
+            self._spawn_channel_select(data)
         elif evt == "VOICE_STATE_CREATE" or evt == "VOICE_STATE_UPDATE":
             self._handle_voice_state(data)
+            await self._flush_renames()
             await self._publish_state()
         elif evt == "VOICE_STATE_DELETE":
             self._handle_voice_state_delete(data)
@@ -885,40 +975,68 @@ class DiscordRPCClient:
             self._handle_speaking_stop(data)
             await self._publish_state()
 
-    async def _handle_channel_select(self, data: dict[str, Any]) -> None:
+    def _spawn_channel_select(self, data: dict[str, Any]) -> None:
+        """Handle VOICE_CHANNEL_SELECT off the event loop.
+
+        The handler issues RPC requests (SUBSCRIBE, GET_CHANNEL) whose
+        replies are read by `_event_loop`. Awaiting it inside
+        `_dispatch_frame` blocked that loop on itself: every request timed
+        out (~16 x 30 s), SPEAKING events stopped flowing, the member list
+        stayed empty, and every later line lost its Discord name. Discord
+        sends this event mid-call on voice reconnects and server moves."""
+        task = asyncio.get_running_loop().create_task(
+            self._handle_channel_select(data, resubscribe=True)
+        )
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _handle_channel_select(
+        self, data: dict[str, Any], resubscribe: bool = False
+    ) -> None:
         # Two source shapes hit this method:
         #   * VOICE_CHANNEL_SELECT event payload — `{channel_id, guild_id}`
         #   * GET_SELECTED_VOICE_CHANNEL response — a full Channel object
         #     keyed by `id`, with `name` and inline `voice_states`.
         # Accept both. If voice_states came inline we use them and skip the
         # extra GET_CHANNEL round-trip.
-        new_channel_id = data.get("channel_id") or data.get("id")
-        # Unsubscribe from old channel's per-channel events if we had one.
-        if self.current_channel_id and self.current_channel_id != new_channel_id:
-            await self._unsubscribe_channel(self.current_channel_id)
-        self.current_channel_id = new_channel_id
-        self.current_channel_name = data.get("name")
-        self.members.clear()
-        self._close_open_speaking()
-        if new_channel_id:
-            await self._subscribe_channel(new_channel_id)
-            # If GET_SELECTED_VOICE_CHANNEL handed us voice_states inline,
-            # populate from them — otherwise issue GET_CHANNEL.
-            inline_states = data.get("voice_states") or []
-            if inline_states:
-                for vs in inline_states:
-                    self._handle_voice_state(vs)
+        #
+        # Must never be awaited from `_event_loop` (see _spawn_channel_select).
+        async with self._channel_lock:
+            new_channel_id = data.get("channel_id") or data.get("id")
+            same_channel = bool(new_channel_id) and new_channel_id == self.current_channel_id
+            if not same_channel:
+                # Unsubscribe from old channel's per-channel events if we had one.
+                if self.current_channel_id:
+                    await self._unsubscribe_channel(self.current_channel_id)
+                self.current_channel_id = new_channel_id
+                self.current_channel_name = data.get("name")
+                self.members.clear()
+                self._close_open_speaking()
+            elif data.get("name"):
+                self.current_channel_name = data.get("name")
+            if new_channel_id:
+                # Same channel: a member refresh, or Discord re-announcing
+                # after a voice reconnect. Keep who's talking and the member
+                # list; only re-subscribe when Discord itself re-announced.
+                if not same_channel or resubscribe:
+                    await self._subscribe_channel(new_channel_id)
+                # If GET_SELECTED_VOICE_CHANNEL handed us voice_states inline,
+                # populate from them — otherwise issue GET_CHANNEL.
+                inline_states = data.get("voice_states") or []
+                if inline_states:
+                    self._replace_members(inline_states)
+                else:
+                    await self._fetch_channel_members(new_channel_id)
+                logger.info(
+                    "discord.joined_channel" if not same_channel else "discord.channel_refreshed",
+                    channel_id=new_channel_id,
+                    channel_name=self.current_channel_name,
+                    members=len(self.members),
+                )
             else:
-                await self._fetch_channel_members(new_channel_id)
-            logger.info(
-                "discord.joined_channel",
-                channel_id=new_channel_id,
-                channel_name=self.current_channel_name,
-                members=len(self.members),
-            )
-        else:
-            logger.info("discord.left_channel")
-        await self._publish_state()
+                logger.info("discord.left_channel")
+            await self._flush_renames()
+            await self._publish_state()
 
     async def _subscribe_channel(self, channel_id: str) -> None:
         """Subscribe to all per-channel events. Retries each event up to
@@ -1003,8 +1121,20 @@ class DiscordRPCClient:
             logger.warning("discord.get_channel_failed", error=str(e))
             return
         data = resp.get("data") or {}
-        for voice_state in data.get("voice_states", []) or []:
-            self._handle_voice_state(voice_state)
+        if data.get("name"):
+            self.current_channel_name = data.get("name")
+        self._replace_members(data.get("voice_states", []) or [])
+
+    def _replace_members(self, voice_states: list[dict[str, Any]]) -> None:
+        """Rebuild `members` from an authoritative list, keeping the objects
+        of people still present so nothing flickers mid-attribution."""
+        previous = self.members
+        self.members = {}
+        for vs in voice_states:
+            uid = (vs.get("user") or {}).get("id")
+            if uid and uid in previous:
+                self.members[uid] = previous[uid]
+            self._handle_voice_state(vs)
 
     def _handle_voice_state(self, data: dict[str, Any]) -> None:
         user = data.get("user") or {}
@@ -1023,6 +1153,28 @@ class DiscordRPCClient:
         member.mute = bool(voice.get("mute") or voice.get("self_mute"))
         member.deaf = bool(voice.get("deaf") or voice.get("self_deaf"))
         self.members[user_id] = member
+        self._remember_name(user_id, member.display)
+
+    def _remember_name(self, user_id: str, display: str) -> None:
+        """Cache the name, and queue a speaker.renamed when earlier lines
+        went out under a placeholder or an older name."""
+        previous = self._known_names.get(user_id)
+        self._known_names[user_id] = display
+        if user_id in self._placeholder_ids or (previous is not None and previous != display):
+            self._placeholder_ids.discard(user_id)
+            self._pending_renames.append((user_id, display))
+
+    async def _flush_renames(self) -> None:
+        renames, self._pending_renames = self._pending_renames, []
+        for user_id, display in renames:
+            logger.info("discord.speaker_renamed", user_id=user_id, display=display)
+            try:
+                await self.bus.publish(
+                    Topics.SPEAKER_RENAMED,
+                    {"speaker_label": discord_speaker_label(user_id), "display_name": display},
+                )
+            except Exception as e:  # pragma: no cover
+                logger.warning("discord.rename_publish_failed", error=str(e))
 
     def _handle_voice_state_delete(self, data: dict[str, Any]) -> None:
         user = data.get("user") or {}
@@ -1141,6 +1293,8 @@ class DiscordRPCClient:
 
 
 def _friendly_rpc_error(e: Exception) -> str:
+    if isinstance(e, _NeedsAuthorization):
+        return "Lost the Discord connection and it needs approval again. Click Connect, then approve 'Streamkit' in Discord."
     msg = str(e)
     low = msg.lower()
     if "cancelled authorization" in low or "canceled authorization" in low:

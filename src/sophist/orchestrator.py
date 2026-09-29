@@ -14,6 +14,7 @@ from .diarization.base import SpeakerSegment
 from .diarization.factory import uses_stable_labels
 from .diarization.speaker_registry import USER_LABEL
 from .event_bus import Topics
+from .integrations.discord_rpc import discord_speaker_label
 from .transcription.partials import PartialGate, PartialStreamer
 
 if TYPE_CHECKING:
@@ -434,7 +435,7 @@ class CaptureOrchestrator:
                     window_duration_seconds=seg_duration,
                 )
                 if discord_member is not None:
-                    stable_label = f"Discord_{discord_member.user_id}"
+                    stable_label = discord_speaker_label(discord_member.user_id)
                     display_override = discord_member.display
                 elif ctx.discord_rpc.mode == "on":
                     stable_label = "Discord_unknown"
@@ -548,7 +549,7 @@ class CaptureOrchestrator:
                 window_duration_seconds=duration_s,
             )
             if discord_member is not None:
-                stable_label = f"Discord_{discord_member.user_id}"
+                stable_label = discord_speaker_label(discord_member.user_id)
                 display_override = discord_member.display
             elif ctx.discord_rpc.mode == "on":
                 stable_label = "Discord_unknown"

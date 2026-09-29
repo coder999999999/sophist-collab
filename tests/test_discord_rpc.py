@@ -9,12 +9,14 @@ window, mode transitions, and the display-name fallback chain.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 
 from sophist.config import DiscordConfig
 from sophist.event_bus import EventBus, Topics
+from sophist.integrations import discord_rpc
 from sophist.integrations.discord_rpc import (
     DiscordRPCClient,
     DiscordVoiceMember,
@@ -461,3 +463,179 @@ async def test_speaking_changes_publish_state(client: DiscordRPCClient, bus: Eve
     while not q.empty():
         events.append(q.get_nowait())
     assert [next(m["speaking"] for m in e.payload["members"] if m["user_id"] == "u1") for e in events] == [True, False]
+
+
+# ── Channel re-select, name cache, reconnect ────────────────────────────────
+
+
+class FakeDiscord:
+    """Answers RPC requests only when the test dispatches the reply frame,
+    the same way the real event loop does. A handler that awaits a request
+    from inside _dispatch_frame therefore deadlocks, as it did in prod."""
+
+    def __init__(self, client: DiscordRPCClient, voice_states: list[dict[str, Any]]) -> None:
+        self.client = client
+        self.voice_states = voice_states
+        self.sent: list[tuple[str, str | None]] = []
+        self._n = 0
+        client._request = self.request  # type: ignore[method-assign]
+
+    async def request(
+        self, cmd: str, args: dict[str, Any] | None = None, evt: str | None = None, timeout: float = 30.0
+    ) -> dict[str, Any]:
+        self._n += 1
+        nonce = f"n{self._n}"
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self.client._pending[nonce] = fut
+        self.sent.append((cmd, evt))
+        return await asyncio.wait_for(fut, timeout=2.0)
+
+    async def answer_all(self) -> None:
+        """Play the event loop: reply to every pending request until idle."""
+        for _ in range(200):
+            await asyncio.sleep(0)
+            for nonce in list(self.client._pending):
+                await self.client._dispatch_frame(
+                    {"cmd": "X", "nonce": nonce, "data": {"voice_states": self.voice_states}}
+                )
+            if not self.client._pending and not self.client._background:
+                return
+
+
+def _vs(uid: str, name: str) -> dict[str, Any]:
+    return {"user": {"id": uid, "username": uid, "global_name": name}, "voice_state": {}}
+
+
+async def test_channel_select_event_does_not_block_the_event_loop(client: DiscordRPCClient) -> None:
+    """Regression: VOICE_CHANNEL_SELECT mid-call froze the event loop for
+    ~8 minutes (every request timed out) and left `members` empty."""
+    fake = FakeDiscord(client, [_vs("u1", "Alice"), _vs("u2", "Bob")])
+    await asyncio.wait_for(
+        client._dispatch_frame(
+            {"cmd": "DISPATCH", "evt": "VOICE_CHANNEL_SELECT", "data": {"channel_id": "c1"}}
+        ),
+        timeout=0.5,
+    )
+    await fake.answer_all()
+    assert client.current_channel_id == "c1"
+    assert {m.display for m in client.members.values()} == {"Alice", "Bob"}
+    assert ("SUBSCRIBE", "SPEAKING_START") in fake.sent
+
+
+async def test_same_channel_refresh_keeps_members_and_open_speaking(client: DiscordRPCClient) -> None:
+    fake = FakeDiscord(client, [_vs("u1", "Alice")])
+    client.current_channel_id = "c1"
+    _member(client, "u1")
+    client._handle_speaking_start({"user_id": "u1"})
+    task = asyncio.create_task(client._handle_channel_select({"channel_id": "c1"}))
+    await fake.answer_all()
+    await task
+    assert "u1" in client.members
+    assert "u1" in client._speaking_starts
+    assert not [s for s in fake.sent if s[0] == "SUBSCRIBE"]  # a refresh only
+
+
+async def test_member_refresh_drops_people_who_left(client: DiscordRPCClient) -> None:
+    fake = FakeDiscord(client, [_vs("u1", "Alice")])
+    client.current_channel_id = "c1"
+    _member(client, "u1")
+    _member(client, "gone")
+    task = asyncio.create_task(client._handle_channel_select({"channel_id": "c1"}))
+    await fake.answer_all()
+    await task
+    assert set(client.members) == {"u1"}
+
+
+def test_known_name_survives_members_being_cleared(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state(_vs("u1", "Alice"))
+    client.members.clear()  # disconnect / channel re-select
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "u1"})
+    clock.t = 1003.0
+    client._handle_speaking_stop({"user_id": "u1"})
+    member = client.speaker_during(window_end_monotonic=1003.5, window_duration_seconds=4.0)
+    assert member is not None and member.display == "Alice"
+
+
+async def test_placeholder_is_renamed_once_the_name_arrives(client: DiscordRPCClient, bus: EventBus) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "123456789"})
+    clock.t = 1003.0
+    client._handle_speaking_stop({"user_id": "123456789"})
+    member = client.speaker_during(window_end_monotonic=1003.5, window_duration_seconds=4.0)
+    assert member is not None and member.display.startswith("Discord user")
+
+    q = await bus.open_queue([Topics.SPEAKER_RENAMED])
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "VOICE_STATE_CREATE", "data": _vs("123456789", "Carol")})
+    assert q.get_nowait().payload == {"speaker_label": "Discord_123456789", "display_name": "Carol"}
+    assert q.empty()
+
+
+async def test_nickname_change_renames_earlier_lines(client: DiscordRPCClient, bus: EventBus) -> None:
+    q = await bus.open_queue([Topics.SPEAKER_RENAMED])
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "VOICE_STATE_CREATE", "data": _vs("u1", "Alice")})
+    assert q.empty()  # first sighting is not a rename
+    await client._dispatch_frame(
+        {"cmd": "DISPATCH", "evt": "VOICE_STATE_UPDATE", "data": {**_vs("u1", "Alice"), "nick": "Al"}}
+    )
+    assert q.get_nowait().payload == {"speaker_label": "Discord_u1", "display_name": "Al"}
+
+
+async def test_dropped_connection_reconnects(client: DiscordRPCClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(discord_rpc, "RECONNECT_BACKOFF_SECONDS", (0.0,))
+    calls: list[bool] = []
+
+    async def fake_start(interactive: bool = True) -> None:
+        calls.append(interactive)
+        if len(calls) >= 2:
+            client.connected = True
+
+    client.start = fake_start  # type: ignore[method-assign]
+    client._schedule_reconnect()
+    assert client._reconnect_task is not None
+    await asyncio.wait_for(client._reconnect_task, timeout=1.0)
+    assert client.connected
+    assert calls == [False, False]  # never pops the Authorize dialog itself
+    assert not client.reconnecting
+
+
+async def test_reconnect_stops_when_discord_needs_authorization(
+    client: DiscordRPCClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(discord_rpc, "RECONNECT_BACKOFF_SECONDS", (0.0,))
+    calls = 0
+
+    async def fake_start(interactive: bool = True) -> None:
+        nonlocal calls
+        calls += 1
+        client._needs_authorization = True
+
+    client.start = fake_start  # type: ignore[method-assign]
+    client._schedule_reconnect()
+    assert client._reconnect_task is not None
+    await asyncio.wait_for(client._reconnect_task, timeout=1.0)
+    assert calls == 1
+    assert not client.connected
+
+
+async def test_event_loop_end_after_boot_schedules_reconnect(client: DiscordRPCClient) -> None:
+    class ClosedConn:
+        async def recv(self) -> tuple[int, dict[str, Any]]:
+            raise discord_rpc._ConnectionClosed()
+
+    scheduled: list[bool] = []
+    client._schedule_reconnect = lambda: scheduled.append(True)  # type: ignore[method-assign]
+    client._conn = ClosedConn()  # type: ignore[assignment]
+    client.connected = True
+    await client._event_loop()
+    assert scheduled == [True]
+    assert not client.connected
+
+    # A connection that dies mid-start() is reported by start(), not retried.
+    scheduled.clear()
+    await client._event_loop()
+    assert scheduled == []
