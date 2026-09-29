@@ -1,8 +1,11 @@
 """Wikipedia LookupSource.
 
-Direct REST API. Two endpoints:
+Direct REST API. Three endpoints:
 - `/w/api.php?action=opensearch` for fuzzy autocomplete on the query
   string (handles "stripe" → "Stripe (company)"-style disambiguation)
+- `/w/api.php?action=query&list=search` full-text search, the fallback
+  when opensearch finds no title (it only matches title prefixes, so a
+  phrase like "kubernetes operator pattern" gets nothing from it)
 - `/api/rest_v1/page/summary/{title}` for the cleaned extract
 
 Free, no key. Fails soft — any HTTP error returns an empty list.
@@ -37,6 +40,8 @@ class WikipediaSource(LookupSource):
             return []
         titles = await self._opensearch(text, limit=max(k, 3))
         if not titles:
+            titles = await self._fulltext(text, limit=max(k, 3))
+        if not titles:
             return []
         out: list[Passage] = []
         for title in titles[:k]:
@@ -67,6 +72,26 @@ class WikipediaSource(LookupSource):
             return []
         titles = data[1]
         return [str(t) for t in titles if t]
+
+    async def _fulltext(self, q: str, limit: int) -> list[str]:
+        try:
+            r = await self._client.get(
+                _OPENSEARCH,
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": q,
+                    "srlimit": str(limit),
+                    "srnamespace": "0",
+                    "format": "json",
+                },
+            )
+            r.raise_for_status()
+        except httpx.HTTPError:
+            logger.warning("collab.wikipedia.search_failed", query=q)
+            return []
+        hits = (r.json().get("query") or {}).get("search") or []
+        return [str(h["title"]) for h in hits if h.get("title")]
 
     async def _summary(self, title: str) -> Passage | None:
         try:

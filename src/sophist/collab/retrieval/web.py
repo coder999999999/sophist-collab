@@ -75,6 +75,11 @@ class WebSource(LookupSource):
         except httpx.HTTPError:
             logger.warning("collab.web.serp_failed", query=q)
             return []
+        if r.status_code == 202 or "anomaly" in r.text[:5000].lower():
+            # DDG answers bot-looking traffic with a 202 challenge page and
+            # no results; say so instead of looking like "nothing found".
+            logger.warning("collab.web.serp_blocked", query=q, status=r.status_code)
+            return []
         soup = BeautifulSoup(r.text, "html.parser")
         results: list[tuple[str, str]] = []
         for row in soup.select("div.result"):
