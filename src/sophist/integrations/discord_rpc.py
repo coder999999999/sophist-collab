@@ -48,6 +48,11 @@ from ..event_bus import EventBus, Topics
 
 logger = structlog.get_logger(__name__)
 
+# A speaking entry with no SPEAKING_STOP counts as ongoing for at most this
+# long. Discord sends STOP on every pause, so a real turn rarely runs this
+# long without one; a lost STOP must not pin every later chunk on one person.
+MAX_OPEN_SPEAKING_SECONDS = 45.0
+
 # ── Windows pipe peek via ctypes ────────────────────────────────────────────
 # We need a way to ask "is there data available on this pipe right now?"
 # without blocking, so the single I/O thread can interleave reads with writes
@@ -577,7 +582,7 @@ class DiscordRPCClient:
         window_start = window_end_monotonic - window_duration_seconds
         overlap: dict[str, float] = {}
         for start, end, uid in self._speaking_history:
-            actual_end = end if end is not None else window_end_monotonic
+            actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
             o = min(actual_end, window_end_monotonic) - max(start, window_start)
             if o > 0:
                 overlap[uid] = overlap.get(uid, 0.0) + o
@@ -621,11 +626,13 @@ class DiscordRPCClient:
         window_start = window_end_monotonic - duration
 
         # Tally overlap per user across the history. Still-open entries
-        # (end_ts is None) are treated as ending "now" (= window_end).
+        # (end_ts is None) are treated as ending "now" (= window_end), but
+        # never longer than MAX_OPEN_SPEAKING_SECONDS: an entry whose STOP
+        # was lost would otherwise win every chunk from then on.
         overlap_per_user: dict[str, float] = {}
         for entry in self._speaking_history:
             start, end, uid = entry
-            actual_end = end if end is not None else window_end_monotonic
+            actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
             # Intersection with [window_start, window_end].
             o_start = max(start, window_start)
             o_end = min(actual_end, window_end_monotonic)
@@ -840,7 +847,7 @@ class DiscordRPCClient:
             self.current_channel_id = None
             self.current_channel_name = None
             self.members.clear()
-            self._speaking_starts.clear()
+            self._close_open_speaking()
             await self._publish_state()
 
     async def _dispatch_frame(self, payload: dict[str, Any]) -> None:
@@ -873,8 +880,10 @@ class DiscordRPCClient:
             await self._publish_state()
         elif evt == "SPEAKING_START":
             self._handle_speaking_start(data)
+            await self._publish_state()
         elif evt == "SPEAKING_STOP":
             self._handle_speaking_stop(data)
+            await self._publish_state()
 
     async def _handle_channel_select(self, data: dict[str, Any]) -> None:
         # Two source shapes hit this method:
@@ -890,7 +899,7 @@ class DiscordRPCClient:
         self.current_channel_id = new_channel_id
         self.current_channel_name = data.get("name")
         self.members.clear()
-        self._speaking_starts.clear()
+        self._close_open_speaking()
         if new_channel_id:
             await self._subscribe_channel(new_channel_id)
             # If GET_SELECTED_VOICE_CHANNEL handed us voice_states inline,
@@ -1020,7 +1029,7 @@ class DiscordRPCClient:
         uid = user.get("id")
         if uid:
             self.members.pop(uid, None)
-            self._speaking_starts.pop(uid, None)
+            self._close_open_speaking(uid)
 
     def _handle_speaking_start(self, data: dict[str, Any]) -> None:
         uid = data.get("user_id")
@@ -1030,6 +1039,10 @@ class DiscordRPCClient:
         # entry so they stay consistent.
         now = self._now()
         self.speaking_events += 1
+        if uid in self._speaking_starts:
+            # Duplicate START (Discord resends on resubscribe): the open
+            # entry already covers it. A second one would never be closed.
+            return
         self._speaking_starts[uid] = now
         # Append a still-open entry: end_ts will be set on SPEAKING_STOP, or
         # treated as "now" by attribution math while still open.
@@ -1043,9 +1056,12 @@ class DiscordRPCClient:
         if not uid:
             return
         start_ts = self._speaking_starts.pop(uid, None)
-        if start_ts is None:
-            return
         now = self._now()
+        if start_ts is None:
+            # START state was cleared (leave, channel switch) but the entry
+            # may still be open; close it rather than leave it running.
+            self._close_open_speaking(uid, now)
+            return
         # Find the still-open history entry for this user and close it.
         # Scan from the tail since the matching START is almost always the
         # most recent event we recorded.
@@ -1060,6 +1076,18 @@ class DiscordRPCClient:
                 if (now - start_ts) < self.config.blip_filter_seconds:
                     self._speaking_history.remove(entry)
                 break
+
+    def _close_open_speaking(self, uid: str | None = None, now: float | None = None) -> None:
+        """Forget START state and close still-open history entries, for one
+        user or everyone."""
+        end = self._now() if now is None else now
+        if uid is None:
+            self._speaking_starts.clear()
+        else:
+            self._speaking_starts.pop(uid, None)
+        for entry in self._speaking_history:
+            if entry[1] is None and (uid is None or entry[2] == uid):
+                entry[1] = end
 
     # ── Helpers ─────────────────────────────────────────────────────────────
 

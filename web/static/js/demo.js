@@ -7,6 +7,7 @@
 //             &join=1            open mid-call (older plays, catch-me-up pill)
 //             &speed=4           replay speed (default from fixture, 4x)
 //             &stress=2000       seed N extra utterances before joining (perf check)
+//             &discord=1         pretend Discord RPC is connected (presence, speaking names)
 
 import { ApiError } from "./api.js";
 import { snippet } from "./dom.js";
@@ -34,6 +35,12 @@ export async function createDemoTransport(params) {
 
   const speed = Number(params.get("speed")) || fx.meta.speed || 4;
   const stressN = Math.min(Number(params.get("stress")) || 0, 20000);
+  const fakeDiscord = params.get("discord") === "1";
+  const names = [...new Set(fx.timeline.filter((e) => e.topic === "transcript.utterance" && !e.data.is_user).map((e) => e.data.display_name))];
+  const discordState = {
+    enabled: true, connected: true, connecting: false, last_error: null, channel_name: "demo-voice",
+    members: [...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, speaking: false, mute: false, deaf: false })),
+  };
 
   let handlers = {};
   let session = 0;
@@ -117,10 +124,21 @@ export async function createDemoTransport(params) {
     }
   }
 
+  function setSpeaking(name) {
+    if (!fakeDiscord) return;
+    for (const m of discordState.members) m.speaking = m.display === name;
+    emit("discord.state", clone(discordState));
+  }
+
   function fire(ev, t, silent = false) {
     const d = materialize(ev, t);
     record(ev.topic, d);
+    if (!silent && ev.topic === "transcript.partial" && !d.is_user) {
+      const next = fx.timeline.slice(idx).find((e) => e.topic === "transcript.utterance" && !e.data.is_user);
+      if (next) setSpeaking(next.data.display_name);
+    }
     if (!silent) emit(ev.topic, d);
+    if (!silent && ev.topic === "transcript.utterance" && !d.is_user) setSpeaking(null);
   }
 
   function captureListening() {
@@ -237,6 +255,8 @@ export async function createDemoTransport(params) {
         return ledger();
       case "/api/devices":
         return { devices: clone(fx.devices) };
+      case "/api/discord/state":
+        return fakeDiscord ? clone(discordState) : { enabled: false };
       default:
         return null;
     }

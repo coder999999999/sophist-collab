@@ -403,3 +403,61 @@ def test_snapshot_exposes_required_fields(client: DiscordRPCClient) -> None:
     assert member["display"] == "Alice"
     assert member["speaking"] is True
     assert member["mute"] is True
+
+
+def _member(client: DiscordRPCClient, uid: str) -> None:
+    client._handle_voice_state({"user": {"id": uid, "username": uid}, "voice_state": {}})
+
+
+def test_duplicate_start_does_not_leave_an_open_entry(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "sy"})
+    clock.t = 1000.5
+    client._handle_speaking_start({"user_id": "sy"})
+    clock.t = 1002.0
+    client._handle_speaking_stop({"user_id": "sy"})
+    assert [e for e in client._speaking_history if e[1] is None] == []
+
+
+def test_stop_after_leave_closes_the_entry(client: DiscordRPCClient) -> None:
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    _member(client, "sy")
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "sy"})
+    clock.t = 1003.0
+    client._handle_voice_state_delete({"user": {"id": "sy"}})
+    assert [e for e in client._speaking_history if e[1] is None] == []
+    clock.t = 1004.0
+    client._handle_speaking_stop({"user_id": "sy"})  # late STOP is harmless
+    assert client._speaking_history[-1] == [1000.0, 1003.0, "sy"]
+
+
+def test_stuck_speaker_does_not_win_later_chunks(client: DiscordRPCClient) -> None:
+    """A START whose STOP never arrives must not attribute every chunk for
+    the rest of the call to that person."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    _member(client, "sy")
+    _member(client, "bob")
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "sy"})  # never stops
+    clock.t = 1200.0
+    client._handle_speaking_start({"user_id": "bob"})
+    clock.t = 1204.0
+    client._handle_speaking_stop({"user_id": "bob"})
+    member = client.speaker_during(window_end_monotonic=1205.0, window_duration_seconds=6.0)
+    assert member is not None and member.user_id == "bob"
+
+
+async def test_speaking_changes_publish_state(client: DiscordRPCClient, bus: EventBus) -> None:
+    _member(client, "u1")
+    q = await bus.open_queue([Topics.DISCORD_STATE])
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "SPEAKING_START", "data": {"user_id": "u1"}})
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "SPEAKING_STOP", "data": {"user_id": "u1"}})
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert [next(m["speaking"] for m in e.payload["members"] if m["user_id"] == "u1") for e in events] == [True, False]
