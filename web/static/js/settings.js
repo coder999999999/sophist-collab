@@ -2,7 +2,8 @@
 // source, and per-lane provider/model with the cloud consent checkbox.
 // Everything that used to need YAML for day-to-day use lives here.
 
-import { $, h, icon, openPopover, togglePopover, toast } from "./dom.js";
+import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
+import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
 
 const LANES = [
@@ -31,6 +32,18 @@ export function initSettings(ctx) {
       input.addEventListener("change", () => saveChattiness(v));
       el.chat[v] = input;
       seg.append(input, h("label", { for: `chat-${v}`, text: v }));
+    }
+
+    const themeSeg = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "set-theme-label" });
+    el.theme = {};
+    for (const [v, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
+      const input = h("input", { type: "radio", name: "theme", value: v, id: `theme-${v}` });
+      input.addEventListener("change", () => {
+        storageSet(THEME_KEY, v);
+        applyTheme(v);
+      });
+      el.theme[v] = input;
+      themeSeg.append(input, h("label", { for: `theme-${v}`, text: label }));
     }
 
     el.loop = h("select", { id: "set-loop" });
@@ -120,6 +133,9 @@ export function initSettings(ctx) {
         h("span", { class: "set-label", id: "set-chat-label", text: "Chattiness" }),
         seg),
       h("section", { class: "set-sec" },
+        h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
+        themeSeg),
+      h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
         h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone" })), el.mic,
@@ -155,6 +171,7 @@ export function initSettings(ctx) {
     if (document.activeElement !== el.goal) el.goal.value = store.goal?.text || "";
     const c = store.goal?.chattiness || "normal";
     if (el.chat[c]) el.chat[c].checked = true;
+    el.theme[normalizeTheme(storageGet(THEME_KEY))].checked = true;
   }
 
   function fillAudio() {
