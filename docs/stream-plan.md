@@ -20,7 +20,10 @@ Diagnosis (fastlane.py / modes.py / deeplane.py, current branch):
 2. `casual` is the catch-all (240 s cooldown, `fact`/`remind` only). A
    29-person AGI argument classified as casual.
 3. Observer gating drops `ask/point/counter/steelman/scaffold` when the
-   user hasn't spoken. Correct, but combined with 1–2 it leaves nothing.
+   user hasn't spoken. Too broad: replaying the AGI call showed debate
+   was detected in 120 of 184 rounds, but the user spoke 2 of 231 lines,
+   so debate allowed only `fact` for the whole call (4 plays in 29 min).
+   Fixed in PR 6.
 4. Triggers (auto lookup / fact-check) are mode-gated, though a named
    thing or a checkable claim is worth looking up in any register.
 5. `explain` retrieved nothing and summarized the buffer instead of
@@ -144,6 +147,16 @@ the recorded session replayed into the UI.
 - Empty and error states written, not placeholders. Fonts and spacing
   audited at phone width.
 - Update `docs/manual-testing.md` for the new flow.
+
+### PR 6 — Listener-friendly plays
+
+- `modes.py`: observer gating drops only `point`, `steelman` and
+  `scaffold`, the kinds built on the user's own words. `ask` and
+  `counter` need only what others said, and they are what a listener
+  wants before deciding to jump in.
+- Fast-lane prompt says the user may jump in, instead of "only listening".
+- Tests: observer debate allows `fact/counter/ask`; a `point` is still
+  rejected with no user line in the buffer.
 
 ## Order
 

@@ -137,6 +137,59 @@ machine where someone is on a call.
 6. A 5-person call: when the 4th label appears, one `error` event warns about
    the 4-speaker cap and suggests `backend: pyannote`.
 
+## Hangout view (recap, transcript, callouts, presence)
+
+Most of this runs without hardware: open
+`http://localhost:8765/?demo=1&join=1` (scripted call, loops; add
+`&discord=1` for scripted Discord presence) or serve `web/static` with
+`uv run python -m http.server 8771 --directory web/static`. Logic tests:
+`node --test "web/tests/*.test.js"`. Then repeat 7-10 on a real call,
+**never while the user is on a call they care about** (GPU load).
+
+1. **Recap.** "Mode · N min · updated …", a serif topic, up to three
+   bullets with real names (never "Speaker A"), and "Still open · …" only
+   when the topic carries an open question. Hide recap survives a reload;
+   under 700 px tall it starts collapsed. The mode name opens the mode
+   popover.
+2. **Transcript.** Names in a right-aligned column in each speaker's
+   color with HH:MM under them; a continuing turn hides the name; filler
+   lines ("mm-hmm", "yeah") are small and gray. Opening mid-call shows one
+   "You joined at HH:MM" separator after the last line you missed; "Join
+   mid-call" twice still shows exactly one.
+3. **Live words.** Gray text with a clay caret at the end of the
+   speaker's paragraph (name shows "talking"); the final line replaces it
+   in place with no jump. A different speaker's words get their own
+   pending turn. Stop clears any gray text. The newest line sits well
+   above the composer.
+4. **Reading back.** Scroll up while the call runs: the line under your
+   eyes does not move for 30 s; "N new · Live" appears and returns you to
+   the end. After two minutes off the end (or with the tab hidden), a
+   "You missed N minutes" row offers Catch up.
+5. **Callouts.** Short facts are dotted terms: tap for the gloss, tap
+   again to hide. Longer facts are gray one-line rows that open the
+   drawer. "You could ask …" / "Another angle" cards: only the newest is
+   open, older ones fold to one line (tap to reopen); Copy, Dig in and
+   Dismiss (with Undo) work. Reminders read as a sentence with an
+   "at HH:MM" link that flashes the earlier line. A catch-up shows as a
+   sunk row with Read.
+6. **Drawer, keyboard, phone.** Dig in opens the drawer (quote, sources,
+   follow-up box; Esc closes). With nothing focused, `j`/`k` move through
+   callouts and terms, `/` focuses the box, `c` and `r` press Catch me up
+   and Help me chime in. At 375 px: no horizontal scroll, the composer
+   wraps its buttons under the input. Settings → Appearance switches
+   System / Light / Dark instantly and survives a reload.
+7. **Presence (Discord call).** Avatars for the channel, the speaker
+   gets the clay ring and moves first, "+N listening" for the rest; a new
+   speaker's pending turn shows their name, not "…". The Discord chip
+   only shows when it needs attention.
+8. **Live brain.** Within ~15 s of real talk the recap fills; a question
+   nobody answered shows under "Still open".
+9. **Snappiness.** In a visible window, DevTools Performance for 20 s of
+   live talk: no transcript frame over 16 ms, no layout shift on existing
+   lines when a final replaces live words.
+10. **Reconnect.** Kill and restart `sophist start` mid-call with the tab
+    open: transcript, recap and pins come back; no stray live text.
+
 ## Discord bot (server-side) integration
 
 Requires a real Discord bot — set up per the comment block in

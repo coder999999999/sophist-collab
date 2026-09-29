@@ -6,7 +6,7 @@ import { $, h, icon, snippet, shortModel, toast } from "./dom.js";
 const ACTIONS = [
   { id: "lookup", label: "Look up" },
   { id: "fact_check", label: "Fact-check" },
-  { id: "respond", label: "Help me respond" },
+  { id: "respond", label: "Respond" },
   { id: "explain", label: "Explain" },
   { id: "pin", label: "Pin" },
 ];
@@ -14,7 +14,6 @@ const ACTIONS = [
 export function initActions(ctx) {
   const { store, conv, transport } = ctx;
   const spine = $("spine");
-  const streamActs = $("stream-acts");
   let selected = null; // beat id
   let selText = null;
   let selUttId = null;
@@ -44,11 +43,7 @@ export function initActions(ctx) {
   });
 
   function updateNote() {
-    if (selText) note.textContent = `on “${snippet(selText, 44)}”`;
-    else {
-      const m = store.settings?.deep?.model;
-      note.textContent = m ? `deep lane · ${shortModel(m)}` : "deep lane";
-    }
+    note.textContent = selText ? `“${snippet(selText, 44)}”` : "";
   }
 
   function select(beatId, { uttId = null, keepText = false } = {}) {
@@ -70,7 +65,7 @@ export function initActions(ctx) {
     const p = conv.getParts(selected);
     const hadFocus = bar.contains(document.activeElement);
     p?.el.classList.remove("selected");
-    bar.remove();
+    conv.mutate(() => bar.remove());
     selected = null;
     selText = null;
     selUttId = null;
@@ -90,6 +85,7 @@ export function initActions(ctx) {
   }
 
   spine.addEventListener("click", (e) => {
+    if (e.target.closest(".term")) return; // a term opens its gloss, not the action bar
     const textEl = e.target.closest(".beat-text");
     if (!textEl) return;
     const beatId = textEl.closest(".beat")?.dataset.beatId;
@@ -170,15 +166,14 @@ export function initActions(ctx) {
       close.addEventListener("click", () => removeLine(line.key));
       return { el, msg, close };
     };
+    const beat = beatId && store.beatById.get(beatId);
+    if (beat) store.sealBeatOf(beat.uttIds[beat.uttIds.length - 1]);
     const home = lineHome(beatId);
     if (home) {
       const a = mk();
       conv.keepBottom(() => home.append(a.el));
       els.push(a);
     }
-    const b = mk();
-    streamActs.append(b.el);
-    els.push(b);
     lines.set(key, line);
     return line;
   }
@@ -189,7 +184,7 @@ export function initActions(ctx) {
       e.el.classList.toggle("error", state === "error");
       e.el.classList.toggle("done", state === "done");
       e.el.setAttribute("role", state === "error" ? "alert" : "status");
-      e.msg.textContent = state === "error" ? message : `deep lane · ${message}`;
+      e.msg.textContent = message;
       e.close.hidden = state !== "error";
     }
     if (state === "done") line.timer = setTimeout(() => removeLine(line.key), 500);
@@ -202,40 +197,56 @@ export function initActions(ctx) {
     lines.delete(key);
     clearTimeout(line.timer);
     setTimeout(() => {
-      for (const e of line.els) e.el.remove();
+      conv.mutate(() => { for (const e of line.els) e.el.remove(); });
     }, delay);
   }
 
-  async function startAct({ action, anchorId = null, text = null, beatId = null }) {
+  // Returns the request id, or null when the backend refused. `quiet` skips
+  // the progress lines (the drawer shows its own for follow-ups).
+  async function startAct({ action, anchorId = null, text = null, beatId = null, playId = null, quiet = false }) {
+    const body = { action, anchor_utterance_id: anchorId, text: text || null };
+    if (playId) body.play_id = playId;
+    if (quiet) {
+      try {
+        const r = await transport.send("POST", "/api/brain/act", body);
+        return r?.request_id || null;
+      } catch (err) {
+        toast(`Couldn't start: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+        return null;
+      }
+    }
     const home = beatId || (anchorId && store.beatOfUtterance(anchorId)?.id) || store.beats[store.beats.length - 1]?.id || null;
     localSeq += 1;
     const localKey = `local-${localSeq}`;
     const line = makeLine(localKey, home);
     setLine(line, "running", `${actionVerb(action)}…`);
     try {
-      const r = await transport.send("POST", "/api/brain/act", { action, anchor_utterance_id: anchorId, text: text || null });
+      const r = await transport.send("POST", "/api/brain/act", body);
       const rid = r?.request_id;
       lines.delete(localKey);
       // No id, or brain.act_state beat the HTTP response and already drew a line.
       if (!rid || lines.has(rid)) {
         clearTimeout(line.timer);
         for (const e of line.els) e.el.remove();
-        return;
+        return rid || null;
       }
       line.key = rid;
       homes.set(rid, home);
       lines.set(rid, line);
       const known = store.acts.get(rid);
       if (known) renderAct(known);
+      return rid;
     } catch (err) {
       const msg = err.status === 404 || err.status === 405
         ? "Tap actions need a newer Sophist backend (POST /api/brain/act is missing)."
         : `Couldn't start: ${err.detail || err.message}`;
       setLine(line, "error", msg);
+      return null;
     }
   }
 
   function renderAct(a) {
+    if (a.action === "followup") return; // the drawer owns follow-up progress
     let line = lines.get(a.request_id);
     if (!line) {
       const home = homes.get(a.request_id) || store.beatOfUtterance(a.anchor_utterance_id)?.id || store.beats[store.beats.length - 1]?.id;
@@ -255,7 +266,6 @@ export function initActions(ctx) {
     for (const line of lines.values()) clearTimeout(line.timer);
     lines.clear();
     homes.clear();
-    streamActs.replaceChildren();
   });
 
   return {
