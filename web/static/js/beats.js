@@ -1,25 +1,28 @@
-// Conversation spine: beats (one speaker turn), topic dividers, scrolling.
-// Incremental DOM only; a full render happens on reset (reconnect).
+// Conversation spine: beats (one speaker turn), live partials, separators.
+// One writer: every DOM change goes through apply(), which keeps the line
+// the reader is looking at still, batches live updates per frame, and lets
+// the column-reverse scroller hold the live end without JS pinning.
 
-import { $, h, fmtClock } from "./dom.js";
-import { isBackchannel, SETTLE_AFTER } from "./logic/transcript.js";
+import { $, h, fmtClock, tsMs } from "./dom.js";
+import { isBackchannel, partialPlacement, SETTLE_AFTER } from "./logic/transcript.js";
 
-const BOTTOM_SLOP = 80;
+const END_SLOP = 80;
+const REVERSED = true; // column-reverse scroller (docs/superpowers/plans/2026-09-29-hangout-view.md, Task 10.1)
 
 export function initConversation(ctx) {
-  const { store } = ctx;
+  const { store, transport } = ctx;
   const scroller = $("scroller");
   const spine = $("spine");
-  const parts = new Map(); // beat id → { el, head, name, sr, time, text, plays, work }
-  const dividers = new Map(); // anchor utterance id → element
+  const parts = new Map();
+  const dividers = new Map();
+  const partials = new Map(); // stream → { beatId, gap, span, textEl, pendingEl }
   const beatEls = [];
   const bottomListeners = [];
-  let atBottom = true;
-  let scrollQueued = false;
-  // Leaving the live edge requires user intent (wheel, touch, keys, scrollbar
-  // drag). Layout-driven scroll events (content-visibility settling heights,
-  // scroll anchoring, fonts) must never unpin the view.
+  let atEnd = true;
+  let queue = [];
+  let raf = 0;
   let intentUntil = 0;
+
   const intent = (ms) => () => { intentUntil = Math.max(intentUntil, performance.now() + ms); };
   scroller.addEventListener("wheel", intent(500), { passive: true });
   scroller.addEventListener("touchmove", intent(1500), { passive: true });
@@ -28,47 +31,73 @@ export function initConversation(ctx) {
   scroller.addEventListener("pointerdown", () => { intentUntil = Infinity; });
   window.addEventListener("pointerup", () => { if (intentUntil === Infinity) intentUntil = performance.now() + 500; });
 
-  function setAtBottom(value) {
-    if (value === atBottom) return;
-    atBottom = value;
-    for (const fn of bottomListeners) fn(atBottom);
+  const distanceFromEnd = () => (REVERSED
+    ? Math.abs(scroller.scrollTop)
+    : scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+  const pinEnd = () => { scroller.scrollTop = REVERSED ? 0 : scroller.scrollHeight; };
+
+  function setAtEnd(value) {
+    if (value === atEnd) return;
+    atEnd = value;
+    for (const fn of bottomListeners) fn(atEnd);
   }
 
-  scroller.addEventListener("scroll", () => {
-    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    if (gap < BOTTOM_SLOP) setAtBottom(true);
-    // Big jumps (find-in-page, assistive tech) count as leaving too.
-    else if (performance.now() < intentUntil || gap > scroller.clientHeight) setAtBottom(false);
-  }, { passive: true });
+  function syncAtEnd() {
+    const gap = distanceFromEnd();
+    if (gap < END_SLOP) setAtEnd(true);
+    else if (performance.now() < intentUntil || gap > scroller.clientHeight) setAtEnd(false);
+  }
 
-  function scrollToBottom({ smooth = false } = {}) {
-    if (smooth) {
-      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-      setTimeout(() => scrollToBottom(), 450);
-      return;
+  scroller.addEventListener("scroll", syncAtEnd, { passive: true });
+
+  // ── The one writer ──────────────────────────────────────────────────────
+
+  // The first line under the top edge. Probes step down past the gaps
+  // between beats, which belong to no beat.
+  function anchorEl() {
+    const r = scroller.getBoundingClientRect();
+    for (let y = r.top + 12; y < Math.min(r.bottom, r.top + 160); y += 24) {
+      const hit = document.elementFromPoint(r.left + r.width / 2, y);
+      const el = hit && scroller.contains(hit) ? hit.closest(".beat, .sep, .callout") : null;
+      if (el) return el;
     }
-    if (scrollQueued) return;
-    scrollQueued = true;
-    let lastHeight = -1;
-    let frames = 0;
-    // Re-pin until heights stop changing (content-visibility settles lazily).
-    const step = () => {
-      if (!atBottom) { // the user moved away before/while settling: stop pinning
-        scrollQueued = false;
-        return;
-      }
-      scroller.scrollTop = scroller.scrollHeight;
-      frames += 1;
-      if (frames < 10 && scroller.scrollHeight !== lastHeight) {
-        lastHeight = scroller.scrollHeight;
-        requestAnimationFrame(step);
-        return;
-      }
-      scrollQueued = false;
-      setAtBottom(true);
-    };
-    requestAnimationFrame(step);
+    return null;
   }
+
+  function apply(fns) {
+    // A write can run before the scroll event for the reader's last move
+    // (or with none at all in a hidden tab); read the position directly.
+    syncAtEnd();
+    const hold = atEnd ? null : anchorEl();
+    const before = hold ? hold.getBoundingClientRect().top : 0;
+    for (const fn of fns) {
+      try { fn(); } catch (e) { console.error("[beats] update failed", e); }
+    }
+    if (hold && hold.isConnected) {
+      const delta = hold.getBoundingClientRect().top - before;
+      if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+    } else if (atEnd) {
+      pinEnd();
+    }
+  }
+
+  function flush() {
+    raf = 0;
+    const fns = queue;
+    queue = [];
+    apply(fns);
+  }
+
+  function schedule(fn) {
+    queue.push(fn);
+    if (!raf) raf = requestAnimationFrame(flush);
+  }
+
+  function mutate(fn) {
+    apply([fn]);
+  }
+
+  // ── Builders ────────────────────────────────────────────────────────────
 
   function uttSpan(u) {
     return h("span", { class: "utt", dataset: { uid: u.id }, title: fmtClock(u.timestamp, true), text: u.text });
@@ -122,17 +151,96 @@ export function initConversation(ctx) {
     return buildSep(`You joined at ${fmtClock(j.ts)}`, { dataset: { joined: "1" } });
   }
 
+  // New finished content goes above any pending live turns.
+  function appendToSpine(node) {
+    const pending = spine.querySelector(":scope > .pending");
+    spine.insertBefore(node, pending);
+  }
+
   function refreshHead(beatId) {
     const p = parts.get(beatId);
     const beat = store.beatById.get(beatId);
     if (!p || !beat) return;
     const prev = p.el.previousElementSibling;
-    p.el.classList.toggle("cont", !!prev && prev.classList.contains("beat") && prev.dataset.spk === beat.speaker);
+    p.el.classList.toggle("cont", !!prev && prev.classList.contains("beat") && !prev.classList.contains("pending") && prev.dataset.spk === beat.speaker);
   }
 
+  // ── Partials ────────────────────────────────────────────────────────────
+
+  function dropPartial(rec) {
+    if (!rec) return;
+    if (rec.pendingEl) {
+      rec.pendingEl.remove();
+      return;
+    }
+    rec.gap?.remove();
+    rec.span.remove();
+    parts.get(rec.beatId)?.el.classList.remove("talking");
+  }
+
+  function takePartial(stream) {
+    const rec = partials.get(stream) || null;
+    partials.delete(stream);
+    return rec;
+  }
+
+  function showPartial(d) {
+    const stream = d.stream || "loopback";
+    const text = String(d.text || "").trim();
+    schedule(() => {
+      const rec = partials.get(stream);
+      if (!text) {
+        dropPartial(takePartial(stream));
+        return;
+      }
+      if (rec) {
+        rec.textEl.textContent = text;
+        return;
+      }
+      const lastBeat = store.beats[store.beats.length - 1] || null;
+      const lastUtt = lastBeat ? store.uttById.get(lastBeat.uttIds[lastBeat.uttIds.length - 1]) : null;
+      const speaking = ctx.speakingName?.() || null;
+      const where = partialPlacement({
+        stream,
+        isUser: !!d.is_user,
+        speaking: d.is_user ? null : speaking,
+        now: transport.now(),
+        last: lastBeat && parts.has(lastBeat.id) ? {
+          source: lastBeat.source,
+          isUser: lastBeat.isUser,
+          closed: lastBeat.sealed || store.joinedAfter?.uttId === lastUtt?.id,
+          lastTs: tsMs(lastUtt?.timestamp),
+          name: store.speakerName(lastUtt),
+        } : null,
+      });
+      const textEl = h("span", { class: "partial-text", text });
+      const span = h("span", { class: "partial", "aria-hidden": "true" }, textEl, h("span", { class: "caret" }));
+      if (where === "append") {
+        const p = parts.get(lastBeat.id);
+        const gap = document.createTextNode(" ");
+        p.text.append(gap, span);
+        p.el.classList.add("talking");
+        partials.set(stream, { beatId: lastBeat.id, gap, span, textEl, pendingEl: null });
+        return;
+      }
+      const name = d.is_user ? "You" : speaking || "…";
+      const el = h("article", { class: d.is_user ? "beat pending talking user" : "beat pending talking", "aria-hidden": "true" },
+        h("div", { class: "beat-who" }, h("span", { class: "name", text: name }), h("span", { class: "beat-status", text: "talking" })),
+        h("div", { class: "beat-body" }, h("p", { class: "beat-text" }, span)));
+      spine.append(el);
+      partials.set(stream, { beatId: null, gap: null, span, textEl, pendingEl: el });
+    });
+  }
+
+  // ── Full render (reset / reconnect) ─────────────────────────────────────
+
   function renderAll() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    queue = [];
     parts.clear();
     dividers.clear();
+    partials.clear();
     beatEls.length = 0;
     const frag = document.createDocumentFragment();
     let prevKey = null;
@@ -157,50 +265,42 @@ export function initConversation(ctx) {
     }
     for (const el of beatEls.slice(0, -SETTLE_AFTER)) el.classList.add("settled");
     spine.replaceChildren(frag);
-    setAtBottom(true);
-    scrollToBottom();
-  }
-
-  function placeDivider(anchorId) {
-    if (dividers.has(anchorId)) return;
-    const t = store.breaks.get(anchorId);
-    const beat = store.beatOfUtterance(anchorId);
-    const p = beat && parts.get(beat.id);
-    if (!t || !p) return;
-    const d = buildDivider(t);
-    spine.insertBefore(d, p.el);
-    dividers.set(anchorId, d);
-    refreshHead(beat.id);
+    setAtEnd(true);
+    pinEnd();
   }
 
   store.on("reset", renderAll);
 
-  // Follow the live edge only when already at the bottom, and not while the
-  // user is working on a selected line (the action bar would scroll away).
-  function shouldStick() {
-    return atBottom && !ctx.actions?.hasSelection();
-  }
+  // ── Live events ─────────────────────────────────────────────────────────
 
-  store.on("utterance", ({ utt, beat, isNewBeat }) => {
-    const stick = shouldStick();
+  store.on("utterance", ({ utt, beat, isNewBeat }) => schedule(() => {
+    const rec = takePartial(utt.source || "loopback");
     if (isNewBeat) {
+      dropPartial(rec);
       const p = buildBeat(beat);
       if (store.breaks.has(utt.id)) {
         const d = buildDivider(store.breaks.get(utt.id));
         dividers.set(utt.id, d);
-        spine.append(d);
+        appendToSpine(d);
       }
-      spine.append(p.el);
+      appendToSpine(p.el);
       trackBeat(p.el);
       refreshHead(beat.id);
-    } else {
-      appendUtt(parts.get(beat.id), utt);
-      markBackchannel(beat, parts.get(beat.id));
+      return;
     }
-    if (stick) scrollToBottom();
-  });
+    const p = parts.get(beat.id);
+    if (!p) return;
+    if (rec && rec.beatId === beat.id) {
+      rec.span.replaceWith(uttSpan(utt));
+      p.el.classList.remove("talking");
+    } else {
+      dropPartial(rec);
+      appendUtt(p, utt);
+    }
+    markBackchannel(beat, p);
+  }));
 
-  store.on("split", ({ from, to }) => {
+  store.on("split", ({ from, to }) => schedule(() => {
     const src = parts.get(from.id);
     if (!src) return;
     const moved = new Set(to.uttIds);
@@ -215,17 +315,25 @@ export function initConversation(ctx) {
     trackBeat(p.el);
     markBackchannel(from, src);
     refreshHead(to.id);
-  });
+  }));
 
   store.on("topic", (t) => {
-    if (t.beat_break && t.anchor_utterance_id) {
-      const stick = shouldStick();
-      placeDivider(t.anchor_utterance_id);
-      if (stick) scrollToBottom();
-    }
+    if (!t.beat_break || !t.anchor_utterance_id) return;
+    schedule(() => {
+      const anchorId = t.anchor_utterance_id;
+      if (dividers.has(anchorId)) return;
+      const brk = store.breaks.get(anchorId);
+      const beat = store.beatOfUtterance(anchorId);
+      const p = beat && parts.get(beat.id);
+      if (!brk || !p) return;
+      const d = buildDivider(brk);
+      spine.insertBefore(d, p.el);
+      dividers.set(anchorId, d);
+      refreshHead(beat.id);
+    });
   });
 
-  store.on("speaker", () => {
+  store.on("speaker", () => schedule(() => {
     for (const [beatId, p] of parts) {
       const beat = store.beatById.get(beatId);
       if (!beat) continue;
@@ -234,30 +342,41 @@ export function initConversation(ctx) {
       p.sr.textContent = `${name}: `;
       p.el.dataset.spk = beat.speaker;
     }
+  }));
+
+  store.on("capture", () => {
+    if (store.isListening) return;
+    schedule(() => {
+      for (const rec of partials.values()) dropPartial(rec);
+      partials.clear();
+    });
   });
 
   return {
     getParts: (beatId) => parts.get(beatId),
-    isAtBottom: () => atBottom,
-    shouldStick,
+    isAtBottom: () => atEnd,
+    shouldStick: () => atEnd && !ctx.actions?.hasSelection(),
     onBottomChange: (fn) => bottomListeners.push(fn),
-    scrollToBottom,
-    // Keep the view pinned to the bottom across a layout change we cause.
-    keepBottom(fn) {
-      const stick = atBottom;
-      fn();
-      if (stick) scrollToBottom();
-    },
+    schedule,
+    mutate,
+    keepBottom: mutate,
+    scrollToBottom() { if (atEnd) pinEnd(); },
     jumpToLive() {
-      scrollToBottom({ smooth: true });
+      scroller.scrollTo({ top: REVERSED ? 0 : scroller.scrollHeight, behavior: "smooth" });
+      // Smooth scrolling needs frames; finish the job if it didn't land.
+      setTimeout(() => {
+        if (distanceFromEnd() >= END_SLOP) pinEnd();
+        syncAtEnd();
+      }, 600);
     },
     flash(el) {
       if (!el) return;
-      intentUntil = performance.now() + 1500; // a deliberate jump away from live
+      intentUntil = performance.now() + 1500;
       el.scrollIntoView({ block: "center", behavior: "smooth" });
       el.classList.remove("flash");
       void el.offsetWidth;
       el.classList.add("flash");
     },
+    partial: showPartial,
   };
 }

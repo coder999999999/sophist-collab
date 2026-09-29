@@ -18,7 +18,6 @@ import { initTopbar } from "./topbar.js";
 import { initHeadline } from "./headline.js";
 import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
-import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
 
@@ -50,7 +49,6 @@ async function main() {
   initKeyboard(ctx);
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
-  const partials = initPartials();
   const discord = initDiscord(ctx);
 
   store.on("error", (d) => {
@@ -80,9 +78,11 @@ async function main() {
     },
     onEvent(topic, data) {
       try { routeDevConsoleEvent(topic, data); } catch { /* console tabs are optional */ }
-      try { partials.handle(topic, data); } catch { /* live lines are cosmetic */ }
       try { discord.handle(topic, data); } catch { /* chip is cosmetic */ }
-      if (topic === "transcript.partial") return;
+      if (topic === "transcript.partial") {
+        if (!buffer) ctx.conv.partial(data || {});
+        return;
+      }
       if (buffer) buffer.push([topic, data]);
       else store.apply(topic, data);
     },
