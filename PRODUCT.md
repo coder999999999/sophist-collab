@@ -316,10 +316,23 @@ answers:
 
 ## Legal / ethical notes
 
-Recording voice conversations is regulated. Two-party-consent
-jurisdictions in the US (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA)
-and most of the EU require all participants to consent. Sophist
-Collab captures silently — there is no bot to announce itself.
-**The user is fully responsible for disclosing the recording to
-other participants.** The first-run UI shows a consent reminder
-before listening can be started.
+Recording voice conversations is regulated. All-party-consent
+states in the US (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA; CT for
+civil claims) and much of the EU require everyone to consent. With
+loopback capture there is no bot in the call to announce itself, so
+**the user is responsible for telling the other participants.** The
+product is built for calls where everyone knows, never as a covert
+recorder; don't describe it as "silent" or "undetectable" anywhere.
+
+What ships to support that (details in `docs/recording-and-consent.md`
+and `PRIVACY.md`):
+- First-run acknowledgment that everyone knows and is OK with it,
+  plus a one-click heads-up message to paste in the call chat.
+- The Discord bot posts a public notice on join and wears a
+  `[TRANSCRIBING]` nickname; it refuses to run if it can't do either.
+- Transcripts auto-delete after `recording.retention_days` (30);
+  `sophist forget` deletes them all. Audio is never written.
+- Voice embeddings stay in memory for the session only (Illinois
+  BIPA treats voiceprints as biometric data). Persisting them would
+  need opt-in, a notice and a delete control.
+- "AI-generated, can be wrong" notes on recap and lookup surfaces.

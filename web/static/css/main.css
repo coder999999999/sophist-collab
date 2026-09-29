@@ -488,6 +488,15 @@ a:hover { color: var(--accent-hover); }
 .fr-title { margin: 0; font-size: 20px; font-weight: 600; }
 .fr-consent { padding: 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg); min-height: 44px; }
 .fr-fields { display: flex; flex-direction: column; gap: 4px; }
+.fr-note { margin: -4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.fr-note a, .btn-link { color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
+.btn-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.btn-link:hover, .fr-note a:hover { color: var(--text); }
+.ai-note { margin: 0; font-size: 12px; color: var(--text-3); }
+.catchup-card { flex-wrap: wrap; }
+.catchup-card .ai-note { order: 9; flex-basis: 100%; }
+.catchup-empty:not([hidden]) ~ .ai-note { display: none; }
+.drawer-foot .ai-note { margin-top: 6px; }
 .firstrun .btn-lg { align-self: flex-start; }
 
 #cloud-text { display: none; }

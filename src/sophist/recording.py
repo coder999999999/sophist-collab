@@ -16,13 +16,20 @@ session — no race with the orchestrator.
 
 Transcript text only. Audio is never written (`recording.audio` is
 reserved for the STT bench and not wired yet).
+
+Retention: sessions older than `recording.retention_days` are deleted when
+the recorder opens and whenever a new session starts. `sophist forget`
+deletes all of them. Only directories named like a session timestamp are
+ever touched, so pointing `recording.dir` somewhere odd can't wipe it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+import re
+import shutil
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
@@ -34,6 +41,57 @@ from .event_bus import Event, EventBus, Topics
 logger = structlog.get_logger(__name__)
 
 _EVENT_PREFIXES = ("collab.", "brain.")
+_STAMP_FORMAT = "%Y-%m-%dT%H-%M-%S"
+# `<stamp>` or `<stamp>-<n>` for same-second collisions (see start_session).
+_SESSION_DIR = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:-\d+)?$")
+
+
+def session_dirs(root: Path) -> list[Path]:
+    """Session directories under `root`, oldest first. Nothing else."""
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and _SESSION_DIR.match(p.name))
+
+
+def _started(path: Path) -> datetime:
+    m = _SESSION_DIR.match(path.name)
+    assert m is not None
+    return datetime.strptime(m.group(1), _STAMP_FORMAT)
+
+
+def prune_sessions(root: Path, retention_days: int, *, now: datetime | None = None) -> list[Path]:
+    """Delete sessions that started more than `retention_days` ago.
+
+    0 keeps everything. Returns the deleted directories.
+    """
+    if retention_days <= 0:
+        return []
+    cutoff = (now or datetime.now()) - timedelta(days=retention_days)
+    return _delete([p for p in session_dirs(root) if _started(p) < cutoff])
+
+
+def forget_sessions(root: Path, *, keep: Path | None = None) -> list[Path]:
+    """Delete every session under `root` except `keep`. Returns what went."""
+    return _delete([p for p in session_dirs(root) if keep is None or p.resolve() != keep.resolve()])
+
+
+def _delete(paths: list[Path]) -> list[Path]:
+    deleted = []
+    for path in paths:
+        try:
+            shutil.rmtree(path)
+        except OSError as e:
+            logger.warning(
+                "recording.delete_failed",
+                path=str(path),
+                error=str(e),
+                hint="Close anything that has a file from this session open, then run `sophist forget` again.",
+            )
+            continue
+        deleted.append(path)
+    if deleted:
+        logger.info("recording.sessions_deleted", count=len(deleted))
+    return deleted
 
 
 class SessionRecorder:
@@ -51,7 +109,9 @@ class SessionRecorder:
     # ── Lifecycle ───────────────────────────────────────────────────────────
 
     async def open(self) -> None:
-        """Subscribe to the bus. Idempotent. No-op when recording is off."""
+        """Subscribe to the bus. Idempotent. No-op when recording is off,
+        apart from deleting sessions past `retention_days`."""
+        self._prune()
         if not self._rec_cfg.enabled:
             logger.info("recording.disabled")
             return
@@ -81,8 +141,9 @@ class SessionRecorder:
     def start_session(self, capture: dict[str, Any] | None = None) -> Path:
         """Open a fresh session directory. Closes any open session first."""
         self.stop_session()
+        self._prune()
         root = Path(self._rec_cfg.dir)
-        stamp = datetime.now().astimezone().strftime("%Y-%m-%dT%H-%M-%S")
+        stamp = datetime.now().astimezone().strftime(_STAMP_FORMAT)
         path = root / stamp
         suffix = 1
         while path.exists():
@@ -183,6 +244,12 @@ class SessionRecorder:
                 self.record_event(topic, payload)
         except Exception:
             logger.exception("recording.write_failed", topic=topic)
+
+    def _prune(self) -> None:
+        try:
+            prune_sessions(Path(self._rec_cfg.dir), self._rec_cfg.retention_days)
+        except OSError:
+            logger.exception("recording.prune_failed", dir=self._rec_cfg.dir)
 
     def _write_meta(self) -> None:
         if self._dir is None:

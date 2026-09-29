@@ -112,6 +112,41 @@ class _FakeStageChannel:
     guild: Any = None
 
 
+class _FakeMe:
+    """The bot's own guild member. `edit(nick=...)` can be made to fail."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.nick: str | None = None
+        self.display_name = "Sophist"
+        self.name = "Sophist"
+        self._fail = fail
+
+    async def edit(self, *, nick: str | None) -> None:
+        if self._fail:
+            raise PermissionError("403 Forbidden (Missing Permissions)")
+        self.nick = nick
+
+
+class _FakeGuild:
+    def __init__(self, nick_fails: bool = False) -> None:
+        self.me = _FakeMe(fail=nick_fails)
+        self.voice_client: Any = None
+
+
+class _FakeTextTarget:
+    """Anything with `.send` — a text channel or a voice channel's chat."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.sent: list[str] = []
+        self._fail = fail
+        self.id = 7
+
+    async def send(self, text: str) -> None:
+        if self._fail:
+            raise PermissionError("403 Forbidden (Missing Permissions)")
+        self.sent.append(text)
+
+
 @dataclass
 class _FakeMember:
     id: int
@@ -264,7 +299,8 @@ async def test_recording_suspends_and_restores_rpc(
 
     client = DiscordBotClient(ctx=ctx, bus=ctx.bus, config=bot_config)
     # Skip the real `start()` — just simulate being in voice.
-    fake_channel = _FakeVoiceChannel(id=42, name="general")
+    guild = _FakeGuild()
+    fake_channel = _FakeVoiceChannel(id=42, name="general", guild=guild)
     client._voice_client = _FakeVoiceClient(fake_channel)  # type: ignore[assignment]
     client.in_voice = True
     client.current_voice_channel_id = 42
@@ -274,9 +310,12 @@ async def test_recording_suspends_and_restores_rpc(
     assert client.recording is True
     assert fake_rpc.mode == "off"  # suspended
 
+    assert guild.me.nick == "[TRANSCRIBING] Sophist"
+
     await client.stop_recording_session()
     assert client.recording is False
     assert fake_rpc.mode == "auto"  # restored
+    assert guild.me.nick is None  # nickname put back
 
 
 async def test_member_display_chain(ctx: Context, bot_config: DiscordBotConfig) -> None:
@@ -288,3 +327,89 @@ async def test_member_display_chain(ctx: Context, bot_config: DiscordBotConfig) 
     assert _member_display(m2) == "Bob"
     m3 = _FakeMember(id=3, name="cee")
     assert _member_display(m3) == "cee"
+
+
+# ── Disclosure: public post + nickname, both fail closed ─────────────────────
+
+
+def _recording_ready_client(ctx: Context, bot_config: DiscordBotConfig, guild: _FakeGuild) -> Any:
+    from sophist.integrations.discord_bot.client import DiscordBotClient
+    from sophist.integrations.discord_bot.orchestrator import BotCaptureOrchestrator
+
+    ctx.bot_orchestrator = BotCaptureOrchestrator(ctx)
+    fake_transcriber = MagicMock()
+    fake_transcriber.transcribe = AsyncMock(return_value=[])
+    ctx.transcriber = fake_transcriber  # type: ignore[assignment]
+    client = DiscordBotClient(ctx=ctx, bus=ctx.bus, config=bot_config)
+    channel = _FakeVoiceChannel(id=42, name="general", guild=guild)
+    client._voice_client = _FakeVoiceClient(channel)  # type: ignore[assignment]
+    client.in_voice = True
+    return client
+
+
+async def test_recording_refuses_without_nickname_permission(
+    ctx: Context, bot_config: DiscordBotConfig
+) -> None:
+    from sophist.integrations.discord_bot.consent import DisclosureError
+
+    client = _recording_ready_client(ctx, bot_config, _FakeGuild(nick_fails=True))
+    with pytest.raises(DisclosureError, match="Change Nickname"):
+        await client.start_recording_session()
+    assert client.recording is False
+    assert client._voice_client._recording is False  # no audio was received
+
+
+async def test_disclosure_goes_to_voice_chat_not_the_ephemeral_reply() -> None:
+    from sophist.integrations.discord_bot.consent import post_disclosure
+
+    voice_chat = _FakeTextTarget()
+    reply_ctx = MagicMock()
+    reply_ctx.respond = AsyncMock()
+    reply_ctx.channel = _FakeTextTarget()
+    ok = await post_disclosure(_FakeBot(), "notice", 0, voice_channel=voice_chat, reply_ctx=reply_ctx)
+    assert ok is True
+    assert voice_chat.sent == ["notice"]
+    reply_ctx.respond.assert_not_awaited()  # ephemeral: only the invoker would see it
+    assert reply_ctx.channel.sent == []
+
+
+async def test_disclosure_falls_back_to_the_command_channel() -> None:
+    from sophist.integrations.discord_bot.consent import post_disclosure
+
+    reply_ctx = MagicMock()
+    reply_ctx.channel = _FakeTextTarget()
+    ok = await post_disclosure(
+        _FakeBot(), "notice", 0, voice_channel=_FakeTextTarget(fail=True), reply_ctx=reply_ctx
+    )
+    assert ok is True
+    assert reply_ctx.channel.sent == ["notice"]
+
+
+async def test_join_leaves_again_when_disclosure_cannot_be_posted(
+    ctx: Context, bot_config: DiscordBotConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sophist.integrations.discord_bot import client as client_mod
+    from sophist.integrations.discord_bot.consent import DisclosureError
+
+    channel = _FakeVoiceChannel(id=42, name="general", guild=_FakeGuild())
+    voice_client = _FakeVoiceClient(channel)
+
+    async def fake_join(bot: Any, channel_id: int) -> _FakeVoiceClient:
+        return voice_client
+
+    monkeypatch.setattr(client_mod, "join_voice_channel", fake_join)
+    monkeypatch.setattr(client_mod, "post_disclosure", AsyncMock(return_value=False))
+    client = client_mod.DiscordBotClient(ctx=ctx, bus=ctx.bus, config=bot_config)
+    client._bot = _FakeBot()
+    with pytest.raises(DisclosureError, match="Send Messages"):
+        await client.join_voice(42)
+    assert client.in_voice is False
+    assert voice_client.is_connected() is False
+
+
+def test_recording_nickname_fits_discords_limit() -> None:
+    from sophist.integrations.discord_bot.consent import recording_nickname
+
+    assert recording_nickname("[TRANSCRIBING]", "Sophist") == "[TRANSCRIBING] Sophist"
+    assert len(recording_nickname("[TRANSCRIBING]", "x" * 40)) == 32
+    assert recording_nickname("[TRANSCRIBING]", "[TRANSCRIBING] Sophist") == "[TRANSCRIBING] Sophist"

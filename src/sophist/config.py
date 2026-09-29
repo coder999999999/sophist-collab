@@ -502,18 +502,25 @@ class DiscordBotConfig(BaseModel):
     # Default for the post-results toggle. Can be flipped at runtime via
     # `/sophist post-results <on|off>` or the web UI.
     post_results_enabled: bool = False
-    # Required by Discord's developer ToS for any bot that records voice.
-    # Posted to `disclosure_text_channel_id` (or the slash-command reply
-    # channel if 0) immediately after the bot joins a voice channel.
+    # Required by Discord's developer terms for any bot that receives voice,
+    # and by all-party-consent laws. Posted publicly right after the bot
+    # joins voice; if it can't be posted anywhere the bot leaves again.
+    # Keep it true: say what's kept (transcripts) and what isn't (audio).
     disclosure_message: str = (
-        "Sophist is now analyzing this voice channel for the user who "
-        "invited me. Audio is processed locally and not stored. Type "
-        "/sophist stop to end analysis."
+        "Heads up: the person who invited me is running Sophist Collab, a "
+        "note-taking tool, in this voice channel. While my name shows "
+        "[TRANSCRIBING], what's said here is transcribed on their PC. "
+        "Transcripts are saved there; audio is not. If you'd rather not be "
+        "transcribed, say so, or ask them to run /sophist stop."
     )
-    # Snowflake ID of the text channel where the disclosure message lands.
-    # 0 = post as a reply to the `/sophist join` slash command instead.
-    # Recommended: same channel as `results_text_channel_id`.
+    # Snowflake ID of the text channel where the disclosure lands.
+    # 0 = the voice channel's own text chat, falling back to the channel
+    # `/sophist join` was run from. Never an ephemeral reply.
     disclosure_text_channel_id: int = 0
+    # Nickname marker shown for as long as the bot is transcribing (the
+    # Craig-bot convention). The bot needs the Change Nickname permission;
+    # without it, it refuses to transcribe.
+    recording_nickname: str = Field(default="[TRANSCRIBING]", min_length=1, max_length=20)
     # Min interval between analysis-result posts in seconds. Throttles
     # bursty analysis events so the channel isn't flooded. Discord's own
     # rate limit (5 msgs / 5s per channel) is the hard wall above this.
@@ -571,6 +578,10 @@ class RecordingConfig(BaseModel):
     # repo root when launched via `uv run sophist start`). Gitignored.
     dir: str = "sessions"
     audio: bool = False
+    # Sessions older than this many days are deleted at startup and when a
+    # new session starts. 0 keeps them forever. Transcripts are other
+    # people's words; don't keep them longer than you need them.
+    retention_days: int = Field(default=30, ge=0)
 
 
 class PerformanceConfig(BaseModel):

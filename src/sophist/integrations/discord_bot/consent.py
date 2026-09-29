@@ -1,6 +1,19 @@
-"""Recording-disclosure logic. Required by Discord's developer ToS for
-bots that record voice. Isolated so the operator can swap wording or
-delivery without touching the bot core.
+"""Recording disclosure for the Discord bot.
+
+Discord's developer terms require a bot that receives voice to tell people,
+and all-party-consent laws (CA, FL, IL, MD, MA, MT, NV, NH, PA, WA...)
+require everyone on the call to know. Two signals, both fail closed:
+
+* A PUBLIC message when the bot joins voice. Never an ephemeral reply:
+  `/sophist join` defers ephemerally, so replying through the command
+  context would show the notice only to the person who invoked it.
+* A nickname marker ("[TRANSCRIBING] ...") for as long as the bot is
+  transcribing, the same convention as the Craig recording bot. Anyone
+  glancing at the member list can see it.
+
+If either can't be shown, the caller refuses to join / transcribe.
+Isolated so the operator can swap wording or delivery without touching
+the bot core.
 """
 
 from __future__ import annotations
@@ -11,28 +24,35 @@ import structlog
 
 logger = structlog.get_logger(__name__)
 
+# Discord caps nicknames at 32 characters.
+_NICK_MAX = 32
+
+
+class DisclosureError(RuntimeError):
+    """The bot couldn't tell the channel it's transcribing. Fail closed."""
+
 
 async def post_disclosure(
     bot: Any,
     disclosure_text: str,
     disclosure_channel_id: int,
+    *,
+    voice_channel: Any = None,
     reply_ctx: Any | None = None,
 ) -> bool:
-    """Send the recording-disclosure message.
+    """Post the disclosure publicly. Returns True once one post succeeds.
 
     Order of preference:
-    1. If `disclosure_channel_id` is set, post there (most visible).
-    2. Else if a slash-command context was provided, reply in that
-       channel (visible to whoever ran /sophist join).
-    3. Otherwise log a warning — we couldn't post it anywhere, which is
-       a ToS risk for the operator.
-
-    Returns True if the message was sent successfully.
+    1. `disclosure_channel_id`, when set.
+    2. The voice channel's own text chat — where the people being
+       transcribed will actually see it.
+    3. The text channel `/sophist join` was run from.
     """
     if not disclosure_text.strip():
         logger.warning("discord_bot.disclosure_empty")
         return False
 
+    targets: list[tuple[str, Any]] = []
     if disclosure_channel_id > 0:
         channel = bot.get_channel(disclosure_channel_id)
         if channel is None:
@@ -44,40 +64,82 @@ async def post_disclosure(
                     channel_id=disclosure_channel_id,
                     error=str(e),
                 )
-                channel = None
         if channel is not None:
-            try:
-                await channel.send(disclosure_text)
-                logger.info(
-                    "discord_bot.disclosure_posted",
-                    channel_id=disclosure_channel_id,
-                )
-                return True
-            except Exception as e:
-                logger.warning(
-                    "discord_bot.disclosure_send_failed",
-                    channel_id=disclosure_channel_id,
-                    error=str(e),
-                )
+            targets.append(("configured", channel))
+    if voice_channel is not None:
+        targets.append(("voice_chat", voice_channel))
+    ctx_channel = getattr(reply_ctx, "channel", None) if reply_ctx is not None else None
+    if ctx_channel is not None:
+        targets.append(("command_channel", ctx_channel))
 
-    if reply_ctx is not None:
+    for where, channel in targets:
+        send = getattr(channel, "send", None)
+        if send is None:
+            continue
         try:
-            # Slash-command ApplicationContext respond/followup — try both
-            # for forward-compat with py-cord variants.
-            send = getattr(reply_ctx, "respond", None) or getattr(reply_ctx, "send", None)
-            if send is not None:
-                await send(disclosure_text)
-                logger.info("discord_bot.disclosure_posted_via_ctx")
-                return True
+            await send(disclosure_text)
         except Exception as e:
-            logger.warning("discord_bot.disclosure_ctx_failed", error=str(e))
+            logger.warning("discord_bot.disclosure_send_failed", where=where, error=str(e))
+            continue
+        logger.info(
+            "discord_bot.disclosure_posted",
+            where=where,
+            channel_id=getattr(channel, "id", None),
+        )
+        return True
 
     logger.warning(
         "discord_bot.disclosure_not_delivered",
         hint=(
-            "Set discord_bot.disclosure_text_channel_id, or invoke /sophist "
-            "join from a slash-command context. The bot just joined a voice "
-            "channel without disclosing recording — that's a ToS risk."
+            "Give the bot Send Messages in the voice channel's chat, or set "
+            "discord_bot.disclosure_text_channel_id to a channel it can post in."
         ),
     )
     return False
+
+
+def recording_nickname(marker: str, current: str) -> str:
+    """`marker` plus the bot's usual name, trimmed to Discord's 32 chars."""
+    marker = marker.strip()
+    if not current:
+        return marker[:_NICK_MAX]
+    if current.startswith(marker):  # left over from a crash; don't double it
+        return current[:_NICK_MAX]
+    return f"{marker} {current}"[:_NICK_MAX]
+
+
+async def set_recording_nickname(guild: Any, marker: str) -> str | None:
+    """Mark the bot as transcribing. Returns the nickname to restore later.
+
+    Raises DisclosureError when the nickname can't be changed (usually the
+    bot's role is missing the Change Nickname permission).
+    """
+    me = getattr(guild, "me", None)
+    if me is None:
+        raise DisclosureError(
+            "Can't find the bot's own member in this server, so it can't show "
+            "that it's transcribing."
+        )
+    previous: str | None = getattr(me, "nick", None)
+    shown = previous or getattr(me, "display_name", None) or getattr(me, "name", "") or ""
+    try:
+        await me.edit(nick=recording_nickname(marker, str(shown)))
+    except Exception as e:
+        raise DisclosureError(
+            "Couldn't set the bot's nickname to show it's transcribing "
+            f"({e}). Give the bot's role the Change Nickname permission in "
+            "Server Settings → Roles."
+        ) from e
+    logger.info("discord_bot.recording_nickname_set")
+    return previous
+
+
+async def restore_nickname(guild: Any, previous: str | None) -> None:
+    """Undo `set_recording_nickname`. Best effort — never raises."""
+    me = getattr(guild, "me", None)
+    if me is None:
+        return
+    try:
+        await me.edit(nick=previous)
+    except Exception as e:
+        logger.warning("discord_bot.recording_nickname_restore_failed", error=str(e))

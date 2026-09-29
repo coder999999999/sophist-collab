@@ -69,6 +69,7 @@
         <div class="catchup-card">
         <ul id="catchup-bullets" class="catchup-bullets"></ul>
         <p id="catchup-empty" class="catchup-empty">Nothing yet</p>
+        <p class="ai-note">AI-generated. It can miss or misread things.</p>
         <div class="catchup-actions">
           <button id="catchup-full" class="btn btn-quiet" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>
@@ -85,8 +86,9 @@
         <h2 id="fr-title" class="fr-title">Ready when you are</h2>
         <label class="check fr-consent" for="fr-consent">
           <input id="fr-consent" type="checkbox" />
-          <span>Everyone on the call knows I'm transcribing</span>
+          <span>Everyone on the call knows I'm transcribing, and is OK with it</span>
         </label>
+        <p class="fr-note">In many places, including California and most of the EU, everyone has to agree before a call is recorded. <button id="fr-headsup" class="btn-link" type="button">Copy a heads-up message</button> to paste in the chat.</p>
         <div class="fr-fields">
           <label class="set-field" for="fr-loop"><span>Call audio</span></label>
           <select id="fr-loop"></select>
@@ -95,6 +97,7 @@
         </div>
         <p id="fr-cloud" class="cloud-line" hidden></p>
         <button id="fr-start" class="btn btn-primary btn-lg" type="button" disabled>Start listening</button>
+        <p class="fr-note">Notes, lookups and suggestions are AI-generated and can be wrong. Transcripts are kept on this PC for 30 days by default; <code>sophist forget</code> deletes them. <a href="https://github.com/coder999999999/sophist-collab/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></p>
       </section>
 
       <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, help me respond, explain, pin. Shortcuts: slash focuses the box, c catches you up, r helps you chime in.</p>
@@ -148,6 +151,7 @@
           <input id="dr-input" type="text" placeholder="Ask a follow-up…" aria-label="Dig deeper: ask about this card" autocomplete="off" maxlength="200" enterkeyhint="send" />
           <button class="btn btn-primary" type="submit">Ask</button>
         </div>
+        <p class="ai-note">AI-generated. It can be wrong, so check the sources.</p>
       </form>
     </div>
   </dialog>

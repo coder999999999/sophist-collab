@@ -14,11 +14,14 @@ you: keep it **100% local** — no API keys, nothing sent anywhere — or
 hand it to **cloud models** that only ever see the transcript text.
 More in [Local or cloud](#local-or-cloud).
 
-> ⚠️ **Read this first:** Recording voice conversations is regulated.
-> In two-party-consent jurisdictions (CA, FL, IL, MD, MA, MT, NV, NH,
-> PA, WA in the US; most of the EU) every participant must consent.
-> Sophist Collab captures audio silently — there is no bot to
-> announce itself. Telling the other participants is on you. Tell them.
+> ⚠️ **Read this first:** Transcribing a call is recording it, and
+> recording is regulated. In all-party-consent states (CA, FL, IL, MD,
+> MA, MT, NV, NH, PA, WA) and much of the EU, everyone on the call must
+> agree, and on Discord you rarely know where people are. With loopback
+> capture there's no bot in the call to announce anything, so telling
+> people is on you: the first-run card has a **Copy a heads-up message**
+> button. More in [Recording and consent](docs/recording-and-consent.md)
+> (not legal advice) and [Privacy](PRIVACY.md).
 
 ## Status
 
@@ -88,8 +91,10 @@ Once it's on, here's what the cloud sees and doesn't:
 - **No names.** Speakers show up as `You`, `Speaker A`, `Speaker B` —
   never Discord names or names you've typed in. Anything said out loud,
   names included, is still part of the text.
-- **No retention.** OpenRouter calls are only routed to hosts that don't
-  log or keep your data.
+- **No storing or training, by policy.** OpenRouter calls are only
+  routed to hosts whose policy is not to store or train on prompts
+  (`data_collection: deny`). OpenAI doesn't train on API data but keeps
+  it up to 30 days for abuse monitoring. Details in [PRIVACY.md](PRIVACY.md).
 
 You can switch each lane live from the gear menu, so mixing works too —
 say, a quick local model for the running summary and a cloud model for
@@ -98,6 +103,20 @@ deeper lookups.
 Setup steps, presets and costs are in
 [docs/cloud-costs.md](docs/cloud-costs.md). To compare setups on your
 own recordings, see [`sophist bench`](#benchmarking-model-setups-sophist-bench).
+
+## Your data
+
+Audio is never saved. Transcripts are saved to `sessions/` so you can
+look back and benchmark, and are deleted after 30 days
+(`recording.retention_days`; `0` keeps them). To delete them all now,
+stop Sophist and run:
+
+```
+uv run sophist forget
+```
+
+Summaries, lookups and suggestions are AI-generated and can be wrong.
+Everything the app keeps and sends is listed in [PRIVACY.md](PRIVACY.md).
 
 ## Requirements
 
