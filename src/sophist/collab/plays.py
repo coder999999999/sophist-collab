@@ -113,6 +113,7 @@ class FastRound:
     play: PlayCandidate | None
     rejected: list[str] = field(default_factory=list)
     gist: list[str] = field(default_factory=list)
+    open_question: str | None = None
 
 
 # ── Quote matching ─────────────────────────────────────────────────────────
@@ -254,10 +255,11 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
             "beat_break": {"type": "boolean"},
             "catchup": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
             "gist": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+            "open_question": {"anyOf": [{"type": "string"}, {"type": "null"}]},
             "triggers": {"type": "array", "items": trigger, "maxItems": 2},
             "play": {"anyOf": [play, {"type": "null"}]},
         },
-        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "triggers", "play"],
+        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play"],
         "additionalProperties": False,
     }
 
@@ -303,6 +305,7 @@ def parse_fast_round(
             catchup.append(bullet)
 
     gist = parse_gist(raw.get("gist"), lines, rejected)
+    open_question = parse_open_question(raw.get("open_question"), lines, rejected)
 
     triggers: list[Trigger] = []
     items = raw.get("triggers")
@@ -334,6 +337,7 @@ def parse_fast_round(
         play=play,
         rejected=rejected,
         gist=gist,
+        open_question=open_question,
     )
 
 
@@ -360,6 +364,26 @@ def parse_gist(items: Any, lines: Sequence[BufferedLine], rejected: list[str]) -
         if point not in out:
             out.append(point)
     return out
+
+
+
+OPEN_QUESTION_MAX = 90
+
+
+def parse_open_question(item: Any, lines: Sequence[BufferedLine], rejected: list[str]) -> str | None:
+    """One question someone asked that nobody has answered yet, or None.
+    A leading speaker label must be one in the transcript (like gist)."""
+    if not isinstance(item, str):
+        return None
+    text = " ".join(item.split())
+    if not text:
+        return None
+    speakers = {l.speaker for l in lines}
+    m = _GIST_WHO.match(text)
+    if m and m.group(1).strip() not in speakers:
+        rejected.append(f"open_question:{text[:40]}")
+        return None
+    return clip(text, OPEN_QUESTION_MAX)
 
 
 _ECHO_WORDS = 5

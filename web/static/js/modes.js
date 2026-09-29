@@ -11,6 +11,16 @@ export const MODE_LABEL = {
   support: "support",
 };
 
+export const MODE_WORDS = {
+  unknown: "Listening",
+  casual: "Casual hangout",
+  debate: "Debate",
+  interview_candidate: "Interview, you answering",
+  interview_interviewer: "Interview, you asking",
+  meeting: "Meeting",
+  support: "Support call",
+};
+
 export const MODE_EMOJI = {
   unknown: "👂",
   casual: "☕",

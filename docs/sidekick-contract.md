@@ -40,10 +40,12 @@ Published by the fast lane every round that produced output.
 {"topic":"Whether to ship the Atlas migration this sprint","mode":"debate","mode_confidence":0.82,"mode_source":"auto|user",
  "beat_break":false,"catchup":["Speaker A: \"we tested rollback on staging\"","Speaker B: \"staging traffic isn't realistic\""],
  "gist":["Speaker A: rollback was tested on staging","Speaker B: says staging traffic isn't realistic"],
+ "open_question":"Speaker B: is staging traffic realistic enough?",
  "speakers":{"Speaker A":"Discord_123","Speaker B":"SPEAKER_01"},
  "anchor_utterance_id":"u7","latency_ms":1310,"ts":"…"}
 ```
 `catchup` is verbatim quotes; `gist` is 0-3 short summary points (≤ 110 chars) for the headline ticker. Both use the brain's pseudonyms ("You", "Speaker A"…); `speakers` maps each pseudonym to a `speaker_label` so the UI can show real names. Real names never reach a model.
+`open_question` is one unanswered question from the buffer (≤ 90 chars, same pseudonyms as `gist`) or null; the UI hides the row when it is null or absent.
 `beat_break: true` means a topic shift happened at `anchor_utterance_id`; the UI draws a topic divider before that utterance.
 
 ### `collab.play`

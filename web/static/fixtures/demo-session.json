@@ -2314,7 +2314,8 @@
     "speakers": {
      "Speaker A": "Speaker_A",
      "Speaker B": "Speaker_B"
-    }
+    },
+    "open_question": "Speaker B: is a five percent canary enough?"
    }
   }
  ],

@@ -1,5 +1,4 @@
-// Play cards: the stream (newest first, the default view) and one line under
-// the beat that holds anchor_utterance_id in the transcript view. Tapping a
+// Play cards: one line under the beat that holds anchor_utterance_id. Tapping a
 // card opens it in the drawer (js/drawer.js). Cards fade when stale; new
 // ones are announced through a throttled aria-live region.
 
@@ -14,7 +13,6 @@ export const SOURCE_LABEL = { notes: "notes", web: "web", wikipedia: "wikipedia"
 export const VERDICT_LABEL = { supports: "Supports", contradicts: "Contradicts", unclear: "Unclear" };
 const STALE_MS = 5 * 60 * 1000;
 const VISIBLE_UNEXPANDED = 2;
-const STREAM_COUNT = 40;
 const ANNOUNCE_GAP_MS = 8000;
 
 export function initPlays(ctx) {
@@ -24,9 +22,7 @@ export function initPlays(ctx) {
   const orphans = new Set(); // plays that arrived before any beat existed
   const views = new Map(); // play id → Set<view>
   const mainViews = new Map(); // play id → view inside the conversation
-  const streamViews = new Map(); // play id → view inside the stream
   const moreBtns = new Map(); // beat id → "+N earlier" button
-  const streamHost = $("stream-list");
 
   const isCard = (play) => !!play && !play.parent_id;
 
@@ -102,26 +98,6 @@ export function initPlays(ctx) {
     reconcile(p.plays, desired);
   }
 
-  function renderStream() {
-    const ids = [];
-    for (let i = store.playOrder.length - 1; i >= 0 && ids.length < STREAM_COUNT; i--) {
-      const id = store.playOrder[i];
-      if (isCard(store.plays.get(id)) && !store.ui.dismissed.has(id)) ids.push(id);
-    }
-    const keep = new Set(ids);
-    for (const [id, v] of streamViews) {
-      if (keep.has(id)) continue;
-      views.get(id)?.delete(v);
-      streamViews.delete(id);
-    }
-    const desired = ids.map((id) => {
-      if (!streamViews.has(id)) streamViews.set(id, buildView(store.plays.get(id)));
-      return streamViews.get(id).root;
-    });
-    reconcile(streamHost, desired);
-    $("stream-empty").hidden = ids.length > 0;
-  }
-
   function emphasized(play) {
     if (play.origin === "tap") return true;
     const kinds = MODE_KINDS[effectiveMode(store).mode] || [];
@@ -188,14 +164,12 @@ export function initPlays(ctx) {
     const beatId = playBeat.get(id);
     store.ui.dismissed.add(id);
     if (beatId) renderBeat(beatId);
-    renderStream();
     toast("Play dismissed", {
       timeout: 8000,
       actionLabel: "Undo",
       onAction: () => {
         store.ui.dismissed.delete(id);
         if (beatId) renderBeat(beatId);
-        renderStream();
       },
     });
   }
@@ -231,15 +205,12 @@ export function initPlays(ctx) {
     orphans.clear();
     views.clear();
     mainViews.clear();
-    streamViews.clear();
     moreBtns.clear();
     for (const id of store.playOrder) {
       const play = store.plays.get(id);
       if (isCard(play)) attach(play);
     }
     for (const beatId of beatPlays.keys()) renderBeat(beatId);
-    streamHost.replaceChildren();
-    renderStream();
   });
 
   store.on("play", ({ play, isNew }) => {
@@ -248,22 +219,17 @@ export function initPlays(ctx) {
       if (isNew) announce(play);
       return;
     }
-    const stick = conv.shouldStick();
-    if (isNew) store.sealBeatOf(play.anchor_utterance_id);
-    const prev = playBeat.get(play.id);
-    const beatId = attach(play);
-    syncPlay(play.id);
-    if (prev && prev !== beatId) renderBeat(prev);
-    if (beatId) renderBeat(beatId);
-    renderStream();
-    if (!isNew) return;
-    announce(play);
-    if (!ctx.isTranscript()) {
-      if (play.origin === "tap") $("scroller").scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
-    if (stick) conv.scrollToBottom();
-    else if (play.origin === "tap") mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    conv.schedule(() => {
+      if (isNew) store.sealBeatOf(play.anchor_utterance_id);
+      const prev = playBeat.get(play.id);
+      const beatId = attach(play);
+      syncPlay(play.id);
+      if (prev && prev !== beatId) renderBeat(prev);
+      if (beatId) renderBeat(beatId);
+      if (!isNew) return;
+      announce(play);
+      if (play.origin === "tap" && !conv.isAtBottom()) mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
   });
 
   const resyncAll = () => {
@@ -299,7 +265,6 @@ export function initPlays(ctx) {
   }, 15000);
 
   return {
-    renderStream,
     syncPlay,
     dismiss,
     // The card's element in the transcript view, if it is rendered there.
