@@ -378,5 +378,6 @@ export function initConversation(ctx) {
       el.classList.add("flash");
     },
     partial: showPartial,
+    appendNote(el) { schedule(() => appendToSpine(el)); },
   };
 }

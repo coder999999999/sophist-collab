@@ -12,6 +12,7 @@ import { initConversation } from "./beats.js";
 import { initActions } from "./actions.js";
 import { initPlays } from "./plays.js";
 import { initCatchup } from "./catchup.js";
+import { initAway } from "./away.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
@@ -40,6 +41,7 @@ async function main() {
   ctx.plays = initPlays(ctx);
   ctx.drawer = initDrawer(ctx);
   ctx.catchup = initCatchup(ctx);
+  initAway(ctx);
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
   ctx.topbar = initTopbar(ctx);
