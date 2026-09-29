@@ -156,6 +156,7 @@ async def test_act_202_then_play_and_feedback_file(tmp_path: Path) -> None:
         assert (await client.post("/api/brain/act", json={"action": "dance"})).status_code == 422
         r = await client.post("/api/brain/act", json={"action": "lookup", "anchor_utterance_id": None, "text": None})
         assert r.status_code == 400
+        assert (await client.post("/api/brain/act", json={"action": "followup", "text": "why?"})).status_code == 400
         assert (await client.post("/api/brain/act", json={"action": "catch_up"})).status_code == 202
         await ctx.collab_pipeline.deep.wait_idle()
     finally:

@@ -34,7 +34,7 @@ function open() {
   ensureTabs();
   panel.classList.add("open");
   panel.setAttribute("aria-hidden", "false");
-  pill.classList.add("hidden-while-open");
+  pill?.classList.add("hidden-while-open");
   try { localStorage.setItem(STORAGE_KEY, "1"); } catch (_) {}
 }
 
@@ -42,7 +42,7 @@ function close() {
   if (!panel) return;
   panel.classList.remove("open");
   panel.setAttribute("aria-hidden", "true");
-  pill.classList.remove("hidden-while-open");
+  pill?.classList.remove("hidden-while-open");
   try { localStorage.setItem(STORAGE_KEY, "0"); } catch (_) {}
 }
 
@@ -72,15 +72,19 @@ function isTypingTarget(el) {
   return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable;
 }
 
+export function toggleDevConsole() {
+  toggle();
+}
+
 export function initDevConsole() {
   panel = document.getElementById("devconsole");
   pill = document.getElementById("devconsole-pill");
-  if (!panel || !pill) {
+  if (!panel) {
     console.warn("Dev console DOM not found");
     return;
   }
 
-  pill.addEventListener("click", toggle);
+  pill?.addEventListener("click", toggle);
   document.getElementById("devconsole-close").addEventListener("click", close);
 
   for (const tab of panel.querySelectorAll(".devconsole-tab")) {

@@ -106,13 +106,36 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
     (ev,) = await _drain(q)
     topic = ev.payload
     assert set(topic) == {
-        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup",
-        "anchor_utterance_id", "latency_ms", "ts",
+        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist", "open_question",
+        "speakers", "anchor_utterance_id", "latency_ms", "ts",
     }
+    assert topic["speakers"] == {"Speaker A": "L_Alice", "Speaker B": "L_Bob"}
     assert topic["mode"] == "meeting" and topic["mode_source"] == "auto"
     assert topic["catchup"] == ['Speaker A: "tested rollback on staging"']
     assert topic["anchor_utterance_id"] == "u2"
     assert p.topic == topic
+
+
+async def test_gist_keeps_known_speakers_and_grounded_points() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            fast_reply(
+                gist=[
+                    "Speaker A: rollback was tested on staging",
+                    "Speaker Q: invented person weighs in on rollback",
+                    "Speaker B: quantum pineapples solve everything",
+                    "Speaker B: staging traffic is not realistic",
+                ],
+            )
+        ]
+    )
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    # Only three points are read; the unknown speaker and the ungrounded point go.
+    assert ev.payload["gist"] == ["Speaker A: rollback was tested on staging"]
 
 
 async def test_fabricated_quote_play_is_rejected() -> None:
@@ -180,23 +203,45 @@ async def test_valid_play_published_with_exact_span_and_rebound_anchor() -> None
     assert len(play["title"]) <= 90
 
 
-async def test_observer_mode_drops_participant_plays() -> None:
-    ask = {"kind": "ask", "text": "You could ask how long rollback takes", "quote": "tested rollback on staging", "anchor_id": "u1"}
+async def test_observer_mode_drops_plays_that_need_the_users_words() -> None:
+    point = {"kind": "point", "text": "You could mention your retry fix", "quote": "tested rollback on staging", "anchor_id": "u1"}
     fact = {"kind": "fact", "text": "Rollback was tested on staging only", "quote": "tested rollback on staging", "anchor_id": "u1"}
-    provider = ScriptedProvider(replies=[fast_reply(play=ask), fast_reply(play=fact)])
+    provider = ScriptedProvider(replies=[fast_reply(play=point), fast_reply(play=fact)])
     clock = FakeClock()
     p = make_pipeline(provider, clock=clock)
     p.fast._mode = "meeting"
     await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))  # nobody is the user
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is None
-    assert any("kind_not_allowed:ask" in r for r in parsed.rejected)
-    assert "The user has not spoken" in provider.calls[0]["user"]
-    assert "ask" not in provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert any("kind_not_allowed:point" in r for r in parsed.rejected)
+    assert "The user has not spoken yet" in provider.calls[0]["user"]
+    allowed = provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert "point" not in allowed and "ask" in allowed
 
     await _feed(p, utt("u3", "Alice", LONG + " " + LONG))
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is not None and parsed.play.kind == "fact"
+
+
+async def test_observer_in_debate_still_gets_ask_and_counter() -> None:
+    from sophist.collab.modes import allowed_play_kinds
+
+    assert set(allowed_play_kinds("debate", observer=True)) == {"fact", "counter", "ask"}
+    assert set(allowed_play_kinds("debate", observer=False)) == {"fact", "counter", "steelman", "point", "ask"}
+    assert allowed_play_kinds("interview_candidate", observer=True) == ("ask", "fact")
+
+    counter = {
+        "kind": "counter",
+        "text": "You could counter: staging passing says nothing about prod load",
+        "quote": "tested rollback on staging",
+        "anchor_id": "u1",
+    }
+    provider = ScriptedProvider(replies=[fast_reply(mode="debate", play=counter)])
+    p = make_pipeline(provider)
+    await p.goal_store.update(mode_override="debate")
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))
+    parsed = await p.fast.run_round()
+    assert parsed is not None and parsed.play is not None and parsed.play.kind == "counter"
 
 
 async def test_mode_override_respected() -> None:
@@ -243,13 +288,50 @@ async def test_at_most_two_triggers_reach_the_deep_lane() -> None:
     assert [t.query for t in submitted] == ["a", "b"]
 
 
-async def test_unknown_mode_sends_no_triggers_or_plays() -> None:
-    provider = ScriptedProvider(replies=[fast_reply(mode="unknown", mode_confidence=0.1)])
-    p = make_pipeline(provider)
-    await _feed(p, utt("u1", "Alice", LONG + " " + LONG))
-    await p.fast.run_round()
+async def test_unknown_mode_allows_triggers_but_no_plays() -> None:
+    from brain_fakes import FakeSource
+
+    trig = {"kind": "lookup", "query": "Postgres", "source": "wikipedia", "quote": "Postgres", "anchor_id": "u1"}
+    fact = {"kind": "fact", "text": "Postgres is a database", "quote": "Postgres", "anchor_id": "u1"}
+    provider = ScriptedProvider(replies=[fast_reply(mode="unknown", mode_confidence=0.1, triggers=[trig], play=fact)])
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia")})
+    submitted: list[Any] = []
+    p.deep.submit_trigger = lambda t: submitted.append(t) or True  # type: ignore[method-assign]
+    await _feed(p, utt("u1", "Alice", "the Postgres upgrade finished " + LONG))
+    parsed = await p.fast.run_round()
     prompt = provider.calls[0]["user"]
-    assert "triggers must be []" in prompt and "play must be null" in prompt
+    assert "TRIGGER SOURCES: wikipedia" in prompt and "play must be null" in prompt
+    assert "Decide the register now" in prompt
+    assert parsed is not None and parsed.play is None
+    assert [t.query for t in submitted] == ["Postgres"]
+
+
+async def test_play_echoing_a_shown_card_is_rejected() -> None:
+    from sophist.collab.plays import Play
+
+    provider = ScriptedProvider(
+        replies=[
+            fast_reply(
+                play={
+                    "kind": "remind",
+                    "text": 'Recall the earlier note: "text city ASCII: A text-based city projection made of ASCII"',
+                    "quote": "tested rollback on staging",
+                    "anchor_id": "u1",
+                }
+            )
+        ]
+    )
+    p = make_pipeline(provider)
+    await p.goal_store.update(mode_override="meeting")
+    await p.state.publish_play(
+        Play(id="p0", kind="explain", title="text city ASCII: A text-based city projection made of ASCII characters")
+    )
+    await _feed(p, utt("u1", "Alice", LONG + " " + LONG))
+    parsed = await p.fast.run_round()
+    assert "CARDS ALREADY SHOWN" in provider.calls[0]["user"]
+    assert parsed is not None and parsed.play is None
+    assert "play:echoes_card" in parsed.rejected
+    assert len(p.state.plays) == 1
 
 
 async def test_play_cooldown_blocks_next_play() -> None:
@@ -288,6 +370,15 @@ def test_find_quote_requires_whole_words_in_order() -> None:
     assert find_quote("logs staging", lines) is None
 
 
+def test_echoes_card_needs_a_run_of_title_words() -> None:
+    from sophist.collab.plays import echoes_card
+
+    titles = ["Stripe webhooks retry failed deliveries for 3 days", "Atlas"]
+    assert echoes_card("You could recall that Stripe webhooks retry failed deliveries", titles)
+    assert not echoes_card("You could ask whether Stripe retries at all", titles)
+    assert not echoes_card("You could mention Atlas again", titles)  # too short a title to match on
+
+
 def test_parse_caps_triggers_before_validation() -> None:
     lines = [BufferedLine(id="u1", speaker="A", text="Kafka and Datadog and Stripe")]
     bad = {"kind": "lookup", "query": "x", "source": "web", "quote": "not there", "anchor_id": "u1"}
@@ -309,3 +400,26 @@ def test_topic_grounding_rejects_echoed_prompt_example() -> None:
     assert not topic_grounded("Whether to ship the Atlas migration this sprint", lines)
     assert topic_grounded("Luigi's opinion on a Dutch company being bought", lines)
     assert topic_grounded("What is this", lines)  # no content words: nothing to check
+
+
+async def test_open_question_published_capped_and_grounded() -> None:
+    long_q = "Speaker B: is staging traffic realistic enough to trust the rollback timing we measured last week?"
+    provider = ScriptedProvider(replies=[fast_reply(open_question=long_q)])
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    oq = ev.payload["open_question"]
+    assert oq is not None and len(oq) <= 90 and oq.startswith("Speaker B: is staging traffic")
+
+
+async def test_open_question_dropped_when_ungrounded_or_not_text() -> None:
+    for bad in ["Speaker A: do quantum pineapples dream?", 42, "", None]:
+        provider = ScriptedProvider(replies=[fast_reply(open_question=bad)])
+        p = make_pipeline(provider)
+        q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+        await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+        await p.fast.run_round()
+        (ev,) = await _drain(q)
+        assert ev.payload["open_question"] is None, bad

@@ -1,25 +1,27 @@
 // Sophist Sidekick web UI — bootstrap.
 //
-// One column of beats with inline play chips (docs/sidekick-plan.md §5),
-// built against the frozen contract in docs/sidekick-contract.md.
-// ?demo=1 swaps the REST/WS transport for js/demo.js; nothing else changes.
+// Recap + live transcript with inline callouts
+// (docs/superpowers/specs/2026-09-29-hangout-view-design.md), built against
+// docs/sidekick-contract.md. ?demo=1 swaps the REST/WS transport for
+// js/demo.js; nothing else changes.
 
-import { $, h, isPopoverOpen, closePopover, storageGet, storageSet, toast } from "./dom.js";
+import { $, h, isPopoverOpen, closePopover, toast } from "./dom.js";
 import { createLiveTransport } from "./api.js";
 import { createStore } from "./store.js";
 import { initConversation } from "./beats.js";
 import { initActions } from "./actions.js";
 import { initPlays } from "./plays.js";
 import { initCatchup } from "./catchup.js";
+import { initAway } from "./away.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
+import { initRecap } from "./recap.js";
+import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
-import { initPartials } from "./partials.js";
 import { initDiscord } from "./discord.js";
+import { speakingName } from "./logic/presence.js";
 import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
-
-const COMPACT_KEY = "sophist:compact";
 
 async function main() {
   const params = new URLSearchParams(location.search);
@@ -35,21 +37,23 @@ async function main() {
   const store = createStore();
   const ctx = { transport, store, params, isDemo, forceInitial: false };
 
-  initCompact(ctx);
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
+  ctx.drawer = initDrawer(ctx);
   ctx.catchup = initCatchup(ctx);
+  initAway(ctx);
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
+  ctx.discord = initDiscord(ctx);
+  ctx.speakingName = () => speakingName(ctx.discord?.state()?.members);
   ctx.topbar = initTopbar(ctx);
-  initTray(ctx);
-  initCompactFooter(ctx);
+  ctx.recap = initRecap(ctx);
+  ctx.tray = initTray(ctx);
+  initToolbar(ctx);
   initKeyboard(ctx);
   if (isDemo) initDemoStrip(ctx);
   initDevConsole();
-  const partials = initPartials();
-  const discord = initDiscord(ctx);
 
   store.on("error", (d) => {
     if (d?.message) toast(d.source ? `${d.source}: ${d.message}` : d.message, { kind: "error", timeout: 12000 });
@@ -78,9 +82,11 @@ async function main() {
     },
     onEvent(topic, data) {
       try { routeDevConsoleEvent(topic, data); } catch { /* console tabs are optional */ }
-      try { partials.handle(topic, data); } catch { /* live lines are cosmetic */ }
-      try { discord.handle(topic, data); } catch { /* chip is cosmetic */ }
-      if (topic === "transcript.partial") return;
+      try { ctx.discord.handle(topic, data); } catch { /* presence is cosmetic */ }
+      if (topic === "transcript.partial") {
+        if (!buffer) ctx.conv.partial(data || {});
+        return;
+      }
       if (buffer) buffer.push([topic, data]);
       else store.apply(topic, data);
     },
@@ -114,51 +120,12 @@ async function fetchSnapshot(transport) {
   };
 }
 
-// ── Compact overlay ─────────────────────────────────────────────────────────
-
-function initCompact(ctx) {
-  const p = ctx.params.get("compact");
-  const on = p === "1" ? true : p === "0" ? false : storageGet(COMPACT_KEY, false) === true;
-  document.body.classList.toggle("compact", on);
-
-  ctx.setCompact = (value) => {
-    document.body.classList.toggle("compact", value);
-    document.body.classList.remove("show-transcript");
-    storageSet(COMPACT_KEY, value);
-    const url = new URL(location.href);
-    url.searchParams.set("compact", value ? "1" : "0");
-    history.replaceState(null, "", url);
-    ctx.plays?.renderLatest();
-    ctx.topbar?.renderCompact();
-    syncTranscriptBtn();
-    if (value) $("scroller").scrollTop = 0;
-    else ctx.conv?.scrollToBottom();
-  };
-
-  ctx.setTranscript = (value) => {
-    document.body.classList.toggle("show-transcript", value);
-    syncTranscriptBtn();
-    if (value) ctx.conv?.scrollToBottom();
-    else {
-      ctx.plays?.renderLatest();
-      $("scroller").scrollTop = 0;
-    }
-  };
-
-  function syncTranscriptBtn() {
-    const btn = $("cf-transcript");
-    if (!btn) return;
-    const showing = document.body.classList.contains("show-transcript");
-    btn.textContent = showing ? "Show plays" : "Show transcript";
-    btn.setAttribute("aria-pressed", String(showing));
-  }
-  ctx.syncTranscriptBtn = syncTranscriptBtn;
-}
-
-function initCompactFooter(ctx) {
+function initToolbar(ctx) {
   const { store } = ctx;
-  const respond = $("cf-respond");
-  $("cf-catchup").addEventListener("click", () => {
+  const respond = $("tb-respond");
+  const form = $("tb-lookup");
+  const input = $("tb-lookup-input");
+  $("tb-catchup").addEventListener("click", () => {
     if (ctx.catchup.isOpen()) ctx.catchup.close();
     else ctx.catchup.openPanel();
   });
@@ -167,38 +134,88 @@ function initCompactFooter(ctx) {
     if (!u) return;
     ctx.actions.startAct({ action: "respond", anchorId: u.id });
   });
-  $("cf-transcript").addEventListener("click", () => {
-    ctx.setTranscript(!document.body.classList.contains("show-transcript"));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.replace(/\s+/g, " ").trim();
+    if (!text) return;
+    const latest = store.utterances[store.utterances.length - 1];
+    ctx.actions.startAct({ action: "lookup", anchorId: latest?.id || null, text });
+    input.value = "";
   });
   const sync = () => {
     const u = store.lastNonUserUtterance();
     respond.disabled = !u;
-    respond.title = u ? `Help me respond to ${store.speakerName(u)}: "${u.text.slice(0, 60)}"` : "Nobody else has spoken yet";
+    respond.title = u ? `Help me chime in on ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
   };
   store.on("utterance", sync);
   store.on("reset", sync);
-  ctx.syncTranscriptBtn();
   sync();
 }
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
+// Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
+// j/k move through callouts, Enter opens one, / focuses the box,
+// c = Catch me up, r = Help me chime in. Never while typing.
 
 function initKeyboard(ctx) {
+  const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");
+
+  function moveCard(delta) {
+    const rows = [...document.querySelectorAll("#spine .callout-focus, #spine .term")];
+    if (!rows.length) return false;
+    const i = rows.indexOf(document.activeElement);
+    const next = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + delta));
+    rows[next].focus({ preventScroll: true });
+    rows[next].scrollIntoView({ block: "nearest" });
+    return true;
+  }
+
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
-    if (document.querySelector("dialog[open]")) return; // native dialog handles Esc
-    if (isPopoverOpen()) {
-      closePopover();
-    } else if (ctx.catchup.isOpen()) {
-      ctx.catchup.close({ restoreFocus: true });
-    } else if (ctx.actions.hasSelection()) {
-      window.getSelection()?.removeAllRanges();
-      ctx.actions.clearSelection({ restoreFocus: true });
-    } else {
+    if (e.defaultPrevented) return;
+    if (e.key === "Escape") {
+      if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
+      if (isPopoverOpen()) {
+        closePopover();
+      } else if (ctx.drawer.isOpen()) {
+        ctx.drawer.close();
+      } else if (ctx.catchup.isOpen()) {
+        ctx.catchup.close({ restoreFocus: true });
+      } else if (ctx.actions.hasSelection()) {
+        window.getSelection()?.removeAllRanges();
+        ctx.actions.clearSelection({ restoreFocus: true });
+      } else if (typing(document.activeElement)) {
+        document.activeElement.blur();
+      } else {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
-    e.preventDefault();
-    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
+    let handled = true;
+    switch (e.key) {
+      case "j":
+        handled = moveCard(1);
+        break;
+      case "k":
+        handled = moveCard(-1);
+        break;
+      case "/":
+        $("tb-lookup-input").focus();
+        break;
+      case "c":
+        $("tb-catchup").click();
+        break;
+      case "r":
+        if ($("tb-respond").disabled) return;
+        $("tb-respond").click();
+        break;
+      default:
+        handled = false;
+    }
+    if (handled) e.preventDefault();
   });
 }
 

@@ -277,16 +277,17 @@ collab:
   # Default skips web because it hits the internet — opt in explicitly.
   sources: ["notes", "wikipedia"]
 
-  # How often plays (facts, questions, points) appear:
-  #   quiet  — half as often as normal
-  #   normal — per-mode defaults (casual ~4 min, meetings/interviews ~1 min,
-  #            debate ~30 s between plays)
-  #   chatty — twice as often
+  # How often plays (facts, questions, points) and automatic lookups appear:
+  #   quiet  — plays half as often, half the lookup budget
+  #   normal — per-mode defaults (casual ~2 min, meetings/interviews ~1 min,
+  #            debate ~30 s between plays; lookups at the budget below)
+  #   chatty — plays twice as often, double the lookup budget
   # Adjustable live from the UI. Tap actions are never throttled.
   chattiness: "normal"
 
-  # Hard cap on AUTOMATIC lookups / fact-checks per rolling 60s. Tap
-  # actions are not capped.
+  # Cap on AUTOMATIC lookups / fact-checks per rolling 60s at normal
+  # chattiness. They run in every mode, including before the mode is
+  # known. Tap actions are not capped.
   lookup_budget_per_minute: 6
 
   # Path to a markdown directory for the notes lookup source. null

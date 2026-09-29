@@ -176,6 +176,95 @@ async def test_auto_trigger_publishes_relevant_play_and_dedups() -> None:
     assert play["origin"] == "auto" and play["request_id"] is None and play["lane"] == "deep"
 
 
+async def test_followup_answers_from_the_card_and_threads_under_it() -> None:
+    web = FakeSource("web")
+    provider = ScriptedProvider(
+        replies=[
+            {"title": "Respond to Bob", "bullets": ["a", "b", "c"], "quote": "staging traffic isn't realistic"},
+            {"passage": 1, "title": "Bob means production-shaped load, not volume", "body": "line one\nline two"},
+        ]
+    )
+    p = make_pipeline(provider, sources={"web": web})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY, Topics.BRAIN_ACT_STATE])
+    p.act("respond", "u2", None)
+    await p.deep.wait_idle()
+    (parent,) = [e.payload for e in await _events(q) if e.topic == Topics.COLLAB_PLAY]
+
+    rid = p.act("followup", None, "what does Bob mean by realistic?", play_id=parent["id"])
+    await p.deep.wait_idle()
+    events = await _events(q)
+    (child,) = [e.payload for e in events if e.topic == Topics.COLLAB_PLAY]
+    assert child["kind"] == "answer" and child["parent_id"] == parent["id"] and child["request_id"] == rid
+    assert child["title"] == "what does Bob mean by realistic?"
+    assert child["body"].splitlines() == ["Bob means production-shaped load, not volume", "line one", "line two"]
+    assert child["quote"] == parent["quote"] and child["anchor_utterance_id"] == "u2"
+    assert child["source"] == "web" and child["url"] == "https://web.example/x"
+    assert web.queries == ["what does Bob mean by realistic?"]
+    prompt = provider.calls[1]["user"]
+    assert "CARD (scaffold): Respond to Bob" in prompt and "QUESTION: what does Bob mean by realistic?" in prompt
+    states = [e.payload["state"] for e in events if e.topic == Topics.BRAIN_ACT_STATE]
+    assert states[0] == "running" and states[-1] == "done"
+
+
+async def test_followup_on_a_forgotten_card_is_an_error() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider)
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE])
+    p.act("followup", None, "why?", play_id="p999")
+    await p.deep.wait_idle()
+    states = [e.payload for e in await _events(q)]
+    assert states[-1]["state"] == "error" and "no longer in memory" in states[-1]["message"]
+    assert provider.calls == []
+
+
+async def test_explain_without_results_errors_instead_of_paraphrasing() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia", passages=[])})
+    await _conversation(p)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE, Topics.COLLAB_PLAY])
+    p.act("explain", "u1", "Atlas")
+    await p.deep.wait_idle()
+    events = await _events(q)
+    assert [e.topic for e in events][-1] == Topics.BRAIN_ACT_STATE
+    assert events[-1].payload["state"] == "error"
+    assert 'Nothing found for "Atlas" on wikipedia' in events[-1].payload["message"]
+    assert provider.calls == []  # never asked the model to make something up
+
+
+async def test_chattiness_scales_trigger_budget() -> None:
+    provider = ScriptedProvider()
+    provider.default = {"passage": 0, "title": "", "body": ""}
+    p = make_pipeline(provider, sources={"web": FakeSource("web")}, config=make_config(lookup_budget_per_minute=2))
+    await _conversation(p)
+    trig = lambda q: Trigger("lookup", q, "web", "Atlas", "u1")  # noqa: E731
+
+    await p.goal_store.update(chattiness="quiet")  # cap 1
+    assert p.deep.submit_trigger(trig("a")) is True
+    assert p.deep.submit_trigger(trig("b")) is False
+
+    await p.goal_store.update(chattiness="chatty")  # cap 4
+    assert p.deep.submit_trigger(trig("c")) is True
+    assert p.deep.submit_trigger(trig("d")) is True
+    assert p.deep.submit_trigger(trig("e")) is True
+    assert p.deep.submit_trigger(trig("f")) is False
+    await p.deep.wait_idle()
+
+
+def test_lookup_budget_factor_never_drops_below_one() -> None:
+    from brain_fakes import FakeClock
+
+    from sophist.collab.triggers import LookupBudget
+
+    clock = FakeClock()
+    budget = LookupBudget(per_minute=1, clock=clock)
+    assert budget.allow(0.5) is True
+    assert budget.allow(0.5) is False
+    clock.advance(61)
+    assert budget.allow(0.5) is True
+
+
 async def test_auto_trigger_irrelevant_or_unclear_stays_quiet() -> None:
     provider = ScriptedProvider(
         replies=[

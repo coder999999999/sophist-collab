@@ -24,16 +24,19 @@ Mode = Literal[
 MODES: tuple[str, ...] = get_args(Mode)
 
 PlayKind = Literal[
-    "fact", "check", "ask", "point", "counter", "steelman", "scaffold", "remind", "explain", "catchup"
+    "fact", "check", "ask", "point", "counter", "steelman", "scaffold", "remind", "explain", "catchup", "answer"
 ]
 PLAY_KINDS: tuple[str, ...] = get_args(PlayKind)
 
 # Kinds the fast lane may emit (the rest come from the deep lane).
 FAST_PLAY_KINDS: tuple[str, ...] = ("fact", "ask", "point", "counter", "steelman", "scaffold", "remind")
 
-# Plays that only make sense if the user is IN the conversation. Observer
-# gating drops these when no line in the buffer is the user's.
-PARTICIPANT_KINDS: frozenset[str] = frozenset({"ask", "point", "counter", "steelman", "scaffold"})
+# Plays built on the user's own words: point (what they already said),
+# steelman (their own claim), scaffold (a question put to them). Observer
+# gating drops these when no line in the buffer is the user's. `ask` and
+# `counter` stay: they need only what others said, and a listener uses
+# them to decide whether to jump in.
+PARTICIPANT_KINDS: frozenset[str] = frozenset({"point", "steelman", "scaffold"})
 
 Chattiness = Literal["quiet", "normal", "chatty"]
 CHATTINESS: tuple[str, ...] = get_args(Chattiness)
@@ -50,9 +53,9 @@ MODE_PLAY_KINDS: dict[str, tuple[str, ...]] = {
 
 # One-line emphasis per mode, pasted into the fast-lane prompt.
 MODE_FRAGMENTS: dict[str, str] = {
-    "unknown": "Too early to tell. Only name the topic; triggers [] and play null.",
-    "casual": "Casual chat. Stay very quiet. At most a fact about a name someone dropped, or a reminder of something said earlier.",
-    "debate": "Debate. Useful: evidence for or against a specific claim, a weak spot in another speaker's claim (counter), a stronger version of the user's own point (steelman).",
+    "unknown": "Not classified yet. Decide the register now from what the speakers are doing (ignore mic checks and one-word lines) and name the topic.",
+    "casual": "Casual chat: banter, stories, nobody arguing a claim. Stay very quiet. At most a fact about a name someone dropped, or a reminder of something said earlier.",
+    "debate": "Debate: people disagree and argue claims, even loosely or between strangers. Useful: evidence for or against a specific claim, a weak spot in another speaker's claim (counter), a stronger version of the user's own point (steelman).",
     "interview_candidate": "The user is being interviewed. Useful: a 2-3 part outline for answering the question just asked (scaffold, not a script), a question the user could ask them, a fact about the company or product mentioned.",
     "interview_interviewer": "The user is interviewing someone. Useful: a follow-up question, an inconsistency with an earlier answer (remind), an area not yet covered.",
     "meeting": "Meeting. Useful: context on a name, ticket or term (fact), a decision or action item said earlier that matters now (remind), a clarifying question.",
@@ -72,7 +75,7 @@ KIND_HELP = (
 # Minimum seconds between fast-lane plays per mode (plan §3.4). None = no plays.
 MODE_COOLDOWN_SECONDS: dict[str, float | None] = {
     "unknown": None,
-    "casual": 240.0,
+    "casual": 120.0,
     "debate": 30.0,
     "interview_candidate": 60.0,
     "interview_interviewer": 60.0,
@@ -81,6 +84,9 @@ MODE_COOLDOWN_SECONDS: dict[str, float | None] = {
 }
 
 CHATTINESS_FACTOR: dict[str, float] = {"quiet": 2.0, "normal": 1.0, "chatty": 0.5}
+# Auto lookups / fact-checks per minute scale the other way: chatty checks
+# more, quiet checks less.
+CHATTINESS_BUDGET_FACTOR: dict[str, float] = {"quiet": 0.5, "normal": 1.0, "chatty": 2.0}
 
 
 def cooldown_seconds(mode: str, chattiness: str) -> float | None:
@@ -88,6 +94,10 @@ def cooldown_seconds(mode: str, chattiness: str) -> float | None:
     if base is None:
         return None
     return base * CHATTINESS_FACTOR.get(chattiness, 1.0)
+
+
+def budget_factor(chattiness: str) -> float:
+    return CHATTINESS_BUDGET_FACTOR.get(chattiness, 1.0)
 
 
 def allowed_play_kinds(mode: str, *, observer: bool) -> tuple[str, ...]:

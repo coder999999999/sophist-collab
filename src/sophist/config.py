@@ -382,11 +382,13 @@ class CollabConfig(BaseModel):
     # Which retrieval backends to consult. Defaults skip web (off by default
     # until the user opts in, since it hits the internet).
     sources: list[SourceName] = Field(default_factory=lambda: ["notes", "wikipedia"])
-    # How often the brain offers plays: quiet doubles the per-mode
-    # cooldowns, chatty halves them. Adjustable live from the UI.
+    # How often the brain offers plays and auto lookups: quiet doubles the
+    # per-mode play cooldowns and halves the lookup budget, chatty does the
+    # opposite. Adjustable live from the UI.
     chattiness: Chattiness = "normal"
-    # Cap on AUTO lookups / fact-checks per rolling 60s (tap actions are not
-    # capped — you asked). Each one is a retrieval + a deep-lane call.
+    # Cap on AUTO lookups / fact-checks per rolling 60s at normal chattiness
+    # (tap actions are not capped — you asked). Each one is a retrieval +
+    # a deep-lane call.
     lookup_budget_per_minute: int = Field(default=6, ge=1, le=60)
     # Markdown directory indexed at startup for the notes lookup source.
     # None disables the notes source even if it's listed above.

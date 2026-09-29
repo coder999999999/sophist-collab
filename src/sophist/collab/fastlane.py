@@ -60,9 +60,11 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
 topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
-mode: the register. casual = banter, no agenda. debate = disagreement, claims and rebuttals. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
+mode: the register. casual = banter or stories with no claim being argued. debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = agenda, decisions, tickets, action items. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
+gist: 2-3 points summing up the conversation so far, newest last, each under 14 words, starting with the speaker label exactly as written in the transcript: "Speaker A: thinks you must parent yourself". Say what they claim, ask or decide; no filler, nothing not in the transcript.
+open_question: a question someone asked in the transcript that nobody has answered yet, under 14 words, starting with the speaker label exactly as written ("Speaker B: is the lighting real or generated?"); null if none.
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
 triggers: 0-2 items from the NEW lines worth looking up: a specific named tool, product, company, person, project, acronym or ticket, or a checkable factual claim. Never generic phrases; [] if none. query = 1-6 search words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
 play: usually null. Only when one concrete thing would clearly help the user right now. text starts with "You could", under 180 characters; suggest, never script what to say. quote = the exact words it responds to. anchor_id = that line's id.
@@ -86,7 +88,10 @@ def build_fast_user_prompt(
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
     if observer:
-        parts.append(f"USER: {user_name}. The user has not spoken; they are only listening.")
+        parts.append(
+            f"USER: {user_name}. The user has not spoken yet; they are listening and may jump in. "
+            "A question they could ask or a weak spot in someone's claim helps them decide when."
+        )
     else:
         parts.append(f"USER: {user_name} (their lines are marked [user]).")
     if goal.text:
@@ -106,7 +111,10 @@ def build_fast_user_prompt(
         parts.append("PLAY: not this round; play must be null.")
     titles = [t for t in recent_play_titles if t]
     if titles:
-        parts.append("ALREADY SHOWN (don't repeat): " + " | ".join(titles))
+        parts.append(
+            "CARDS ALREADY SHOWN (our notes to the user, not something anyone said; never quote or repeat them): "
+            + " | ".join(titles)
+        )
     transcript = []
     for l in lines:
         mark = " [user]" if l.is_user else ""
@@ -265,8 +273,11 @@ class FastLane:
         observer = not any(l.is_user for l in lines)
         plays_ok = self._cooldown.allow(mode, goal.chattiness)
         kinds = allowed_play_kinds(mode, observer=observer) if plays_ok else ()
-        triggers_ok = mode != "unknown" and bool(self._sources) and self._deep is not None
+        # Lookups are worth it in any register (a name is a name); only
+        # plays wait for a mode. The deep lane's budget is the throttle.
+        triggers_ok = bool(self._sources) and self._deep is not None
         sources = self._sources if triggers_ok else []
+        recent_titles = self._state.recent_play_titles()
 
         user = build_fast_user_prompt(
             lines=lines,
@@ -279,7 +290,7 @@ class FastLane:
             sources=sources,
             allowed_kinds=kinds,
             triggers_allowed=triggers_ok,
-            recent_play_titles=self._state.recent_play_titles(),
+            recent_play_titles=recent_titles,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -306,6 +317,7 @@ class FastLane:
             lines,
             enabled_sources=sources,
             allowed_kinds=kinds,
+            shown_titles=recent_titles,
         )
         if parsed.rejected:
             logger.info("brain.fast.rejected", items=parsed.rejected)
@@ -327,6 +339,10 @@ class FastLane:
             # that shares no content word with the transcript is fabricated.
             logger.info("brain.fast.topic_ungrounded", topic=parsed.topic[:80])
             parsed.topic = ""
+        # A point must say something that was said (its label aside).
+        parsed.gist = [g for g in parsed.gist if topic_grounded(g.split(": ", 1)[-1], lines)]
+        if parsed.open_question and not topic_grounded(parsed.open_question.split(": ", 1)[-1], lines):
+            parsed.open_question = None
         if parsed.topic:
             self._topic = parsed.topic
             await self._state.publish_topic(
@@ -337,6 +353,8 @@ class FastLane:
                     "mode_source": mode_source,
                     "beat_break": parsed.beat_break,
                     "catchup": parsed.catchup,
+                    "gist": parsed.gist,
+                    "open_question": parsed.open_question,
                     "anchor_utterance_id": (new_from_id or latest.id) if parsed.beat_break else latest.id,
                     "latency_ms": round(result.usage.total_ms),
                     "ts": datetime.now(UTC).isoformat(),

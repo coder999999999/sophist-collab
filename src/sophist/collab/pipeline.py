@@ -161,10 +161,12 @@ class CollabPipeline:
     def utterances(self, limit: int = 300) -> list[dict[str, Any]]:
         return list(self.state.utterances)[-limit:] if limit > 0 else []
 
-    def act(self, action: str, anchor_utterance_id: str | None, text: str | None) -> str:
+    def act(
+        self, action: str, anchor_utterance_id: str | None, text: str | None, play_id: str | None = None
+    ) -> str:
         if action not in ACTIONS:
             raise ValueError(f"action must be one of: {', '.join(ACTIONS)}")
-        return self.deep.act(action, anchor_utterance_id, text)
+        return self.deep.act(action, anchor_utterance_id, text, play_id)
 
     async def handle_utterance(self, utterance: Utterance) -> None:
         """TurnAggregator hook. The brain reads transcript.utterance from
