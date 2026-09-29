@@ -1,6 +1,7 @@
 // How each play shows up next to the line that caused it (spec §5), with
 // no DOM. Quietest first: term, earlier, quiet row; then suggest/angle
-// cards (one open at a time); away for catch-ups; thread = drawer only.
+// "say it" cards (one open at a time); away for catch-ups; thread =
+// answers, shown under their parent card.
 
 export function wordCount(s) {
   return String(s || "").split(/\s+/).filter(Boolean).length;
@@ -22,7 +23,9 @@ export function calloutLook(play) {
   }
 }
 
-const LEAD = /^you could (?:ask|say|mention|add|counter|note|point out|suggest)\b[:,]?\s*/i;
+// Older brains prefixed every play with "You could ask …"; a sayable line
+// has no preamble. Strip it so either reads as something you'd say.
+const LEAD = /^you could (?:ask|say|mention|add|counter|note|point out|suggest|remind them|try)\b[:,]?\s*(?:that\s+)?/i;
 
 export function stripYouCould(title) {
   const t = String(title || "").trim();
@@ -30,11 +33,41 @@ export function stripYouCould(title) {
   return rest === t ? t : rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
-export function suggestLabel(play, anchorName) {
-  if (calloutLook(play) === "angle") return "Another angle";
-  if (play.kind === "ask") return anchorName && anchorName !== "You" ? `You could ask ${anchorName}` : "You could ask";
-  return "You could say";
+// The line to say, as it should be read aloud.
+export function sayText(play) {
+  return stripYouCould(play?.title);
 }
+
+// Short label above a say card: who to say it to, or what move it makes.
+export function sayLabel(play, anchorName) {
+  const other = anchorName && anchorName !== "You" ? anchorName : "";
+  switch (play?.kind) {
+    case "ask": return other ? `Ask ${other}` : "Try asking";
+    case "counter": return other ? `Push back on ${other}` : "Push back";
+    case "steelman": return "Sharpen it";
+    case "scaffold": return "Ways in";
+    case "check": return "Worth a check";
+    default: return "Try this";
+  }
+}
+
+// A say card's one-line reason: the body when it is a single short line.
+// Multi-line bodies (scaffold bullets, old-style explanations) are not a why.
+export function sayWhy(play) {
+  const body = String(play?.body || "").trim();
+  if (!body || body.includes("\n") || body.length > 120) return "";
+  return body;
+}
+
+// Body text as lines: {numbered, lines}. Bullet and number markers are dropped.
+export function splitLines(text) {
+  const lines = String(text || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const numbered = lines.length > 1 && lines.every((l) => /^\d+[.)]\s/.test(l));
+  return { numbered, lines: lines.map((l) => l.replace(/^(?:\d+[.)]|[-•])\s*/, "")) };
+}
+
+// The follow-up question "Riff" sends: same point, a different way to say it.
+export const RIFF_PROMPT = "Give me another way to say this: same point, different angle, under 25 words, first person.";
 
 const WORD = /[\p{L}\p{N}']+/gu;
 

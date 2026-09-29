@@ -58,7 +58,9 @@ Published by the fast lane every round that produced output.
  "speakers":{"Speaker A":"Discord_123"},"ts":"…"}
 ```
 - `title` and `body` may name speakers by pseudonym ("Speaker A"); `speakers` is the same pseudonym → `speaker_label` map as on `collab.topic`, so the UI can show real names.
-- `title` ≤ 90 chars, one line. `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
+- `title` ≤ 90 chars, one line (≤ 160 for the sayable kinds below). `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
+- For `ask`, `point`, `counter` and `steelman`, `title` is a line the user could say out loud as-is (first person, no "You could" preamble) and `body` is one short reason it helps now, or empty. The UI shows the line in quotes with the reason under it.
+- For `scaffold` (a `respond` action), `title` names what to respond to and `body` is three newline-separated lines the user could say, each a different angle.
 - For `catchup` kind, `body` is newline-separated bullets and `anchor_utterance_id` is the latest utterance.
 - For `answer` kind (a `followup` action), `parent_id` is the card the question was about, `title` is the question and `body` is the answer (first line is the headline). The UI threads it under its parent instead of showing it in the stream.
 
@@ -164,3 +166,19 @@ everyone picked up"; the UI replaces the card in place.
 
 ### `GET /api/collab/wrap`
 Latest `collab.wrap` payload, or `{}` (none yet, or a new session started).
+
+### `collab.prizes`
+Live prize holders during the call, shown as tiny icons by names. Published
+when a prize is first won or changes hands (`changed` lists those kinds;
+the UI pops confetti for them), and otherwise every 15 lines so hover
+counts stay current (`changed: []`). A tie keeps the prize with its
+holder. Cleared when a new session starts.
+```json
+{"prizes":[{"kind":"most_words","key":"L_sam","speaker_label":"L_sam","display_name":"Sam","is_user":false,
+            "value":1204,"seconds":null,"quote":null,"utterance_id":null,"ts":null}],
+ "changed":["most_words"],"utterance_id":"u88"}
+```
+`kind` is any `collab.wrap` kind except `last_word` and `line_picked_up`. `key` is `"__user__"` for the user, else the `speaker_label` (the UI's beat speaker key). Same thresholds as the wrap.
+
+### `GET /api/collab/prizes`
+Latest `collab.prizes` payload; `{"prizes":[],"changed":[],"utterance_id":null}` before any prize.

@@ -61,9 +61,10 @@ Top to bottom, one column, max content width 820 px, 40 px side padding
 │   PabloGFX │ Yes, let me show, because it's HDR (dotted) …      │
 │   ● talking│ [HDR, high dynamic range: … · Wikipedia]  (opened) │
 │            │ Auto exposure … background changing and▌ (partial) │
-│            │ ┌ You could ask Pablo · he just said … ─────────┐  │
-│            │ │ "What are you using for the background swap?" │  │
-│            │ │ Copy  Dig in  Another               Dismiss   │  │
+│            │ ┌ Ask Pablo · Pablo, 17:58 ──────────────────────┐  │
+│            │ │ “What are you using for the background swap?” │  │
+│            │ │   he named the effect, not the tool           │  │
+│            │ │ Copy  Riff  Another  Ask            Dismiss   │  │
 │            │ └───────────────────────────────────────────────┘  │
 │                         (breathing room)                        │
 ├ composer ──────────────────────────────────────────────────────┤
@@ -209,14 +210,19 @@ first:
 |---|---|---|
 | Term | `fact`, `explain` whose `quote` is 1 to 4 words | The quoted words in the beat get a dotted clay underline (a real `<button>`). Tapping opens a small surface under the paragraph: bold term, `title`, source label. Nothing shows until tapped. |
 | Came up earlier | `remind` | One sentence under the beat: "Earlier, **name** said "quote"" with the time as a link that scrolls to and flashes that line. No card. |
-| You could ask / say | `ask`, `point`, `scaffold` | Card (surface, hairline border, soft shadow). Label "You could ask **Name**" in accent text, then a reason in gray. The line itself in serif 19 px. Actions: Copy, Dig in (drawer), Another (the next unseen card of the same group), Dismiss. |
-| Another angle | `counter`, `steelman`, `check` with verdict `contradicts` or `unclear` | Same card, label "Another angle" in primary text color and "on Name's point at HH:MM". |
+| Say it | `ask`, `point`, `scaffold` | Card (surface, hairline border, soft shadow, a brief accent pulse as it lands). Label by move ("Ask **Name**", "Try this", "Ways in") in accent text, then who and when in gray. The line itself in serif 21 px behind an accent opening quote, as something you could read aloud; the brain's one-line *why* under it in gray. A scaffold lists its three lines, each a tap-to-copy row. Actions: Copy, Riff (asks for the same point another way, threaded under the card), Another (the next unseen card of the same group), Ask (opens the in-place detail with the ask box focused), Dismiss. |
+| Another angle | `counter`, `steelman`, `check` with verdict `contradicts` or `unclear` | Same card, label "Push back on **Name**" / "Sharpen it" / "Worth a check" in primary text color. |
 | You were away | `catchup`, and the client-side away detector | A sunk row with one sentence and a "Catch up" primary button. It appears when the tab was hidden for over 2 minutes or the user scrolled up for over 2 minutes. |
 
 Other kinds: a `fact` or `explain` whose quote is longer than 4 words, or
 a `check` that supports the claim, renders as a one-line quiet row (13 px,
-secondary gray, source label) that opens the drawer. `answer` plays stay
-threaded in the drawer.
+secondary gray, source label) that expands in place. `answer` plays
+thread under their parent card's detail.
+
+There is no side panel. Every callout opens its detail in place under
+the line: the source link, the quoted line (tap to flash it in the
+transcript), follow-up answers, an ask box and the Pin / Useful / Not
+useful buttons. Esc closes whichever detail is open.
 
 Quiet rules (client side; the brain's cooldowns are unchanged):
 
@@ -227,8 +233,8 @@ Quiet rules (client side; the brain's cooldowns are unchanged):
   rule).
 - Terms never count toward the limit.
 
-The drawer (`drawer.js`) stays as the "Dig in" surface, restyled to the
-new tokens.
+The drawer (`drawer.js`) was removed on 2026-09-29; its contents moved
+into the in-place detail in `callouts.js`.
 
 ## 6. Presence
 

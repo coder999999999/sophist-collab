@@ -59,6 +59,7 @@ export async function createDemoTransport(params) {
     goal: clone(fx.goal), settings: clone(fx.settings),
     capture: { state: "stopped", device_name: "" },
     wrap: null,
+    prizes: { prizes: [], changed: [], utterance_id: null },
   };
 
   const iso = (t) => new Date(clockBase + t * 1000).toISOString();
@@ -135,6 +136,12 @@ export async function createDemoTransport(params) {
   function fire(ev, t, silent = false) {
     const d = materialize(ev, t);
     record(ev.topic, d);
+    if (ev.topic === "transcript.utterance") {
+      if (!silent) emit(ev.topic, d);
+      updatePrizes(d.id, silent);
+      if (!silent && !d.is_user) setSpeaking(null);
+      return;
+    }
     if (!silent && ev.topic === "transcript.partial" && !d.is_user) {
       const next = fx.timeline.slice(idx).find((e) => e.topic === "transcript.utterance" && !e.data.is_user);
       if (next) setSpeaking(next.data.display_name);
@@ -166,6 +173,7 @@ export async function createDemoTransport(params) {
     srv.topic = null;
     srv.calls = [];
     srv.wrap = null;
+    srv.prizes = { prizes: [], changed: [], utterance_id: null };
     srv.capture = listening ? captureListening() : { state: "stopped", device_name: "" };
     running = listening;
     lastWall = performance.now();
@@ -295,6 +303,67 @@ export async function createDemoTransport(params) {
     };
   }
 
+  // Live prizes with thresholds scaled to a 4-minute demo (the real ones
+  // in wrap.py assume a long hangout).
+  function demoPrizes() {
+    const lines = srv.utterances.filter((u) => u.text && !isBackchannel(u.text));
+    const keyOf = (u) => (u.is_user ? "__user__" : u.speaker_label);
+    const words = (t) => String(t).split(/\s+/).filter(Boolean).length;
+    const per = new Map();
+    let best = null;
+    let ice = null;
+    lines.forEach((u, i) => {
+      const p = per.get(keyOf(u)) || { u, words: 0, questions: 0 };
+      p.words += words(u.text);
+      if (u.text.trim().endsWith("?")) {
+        p.questions += 1;
+        let answer = 0;
+        let closed = false;
+        for (const v of lines.slice(i + 1)) {
+          if (keyOf(v) === keyOf(u)) { closed = true; break; }
+          answer += words(v.text);
+        }
+        if (closed && answer >= 25 && (!best || answer > best.value)) best = { u, value: answer };
+      }
+      per.set(keyOf(u), p);
+      if (i > 0) {
+        const gap = (Date.parse(u.timestamp) - Date.parse(lines[i - 1].timestamp)) / 1000;
+        if (gap >= 12 && (!ice || gap > ice.value)) ice = { u, value: Math.round(gap) };
+      }
+    });
+    const prize = (kind, u, value, extra = {}) => ({
+      kind, key: keyOf(u), speaker_label: u.speaker_label, display_name: u.display_name, is_user: !!u.is_user,
+      value, seconds: null, quote: null, utterance_id: null, ts: null, ...extra,
+    });
+    const holder = new Map(srv.prizes.prizes.map((p) => [p.kind, p.key]));
+    const top = (field, min, kind) => {
+      const p = [...per.values()].sort((a, b) => b[field] - a[field])[0];
+      if (!p || p[field] < min) return null;
+      const held = per.get(holder.get(kind)); // you have to beat a prize to take it
+      return held && held[field] === p[field] ? held : p;
+    };
+    const out = [];
+    if (best) out.push(prize("best_question", best.u, best.value, { quote: snippet(best.u.text, 140), utterance_id: best.u.id, ts: best.u.timestamp }));
+    const w = top("words", 60, "most_words");
+    if (w) out.push(prize("most_words", w.u, w.words));
+    const q = top("questions", 2, "most_questions");
+    if (q) out.push(prize("most_questions", q.u, q.questions));
+    if (ice) out.push(prize("icebreaker", ice.u, ice.value, { seconds: ice.value, quote: snippet(ice.u.text, 140), utterance_id: ice.u.id, ts: ice.u.timestamp }));
+    return out;
+  }
+
+  function updatePrizes(uid, silent) {
+    const prizes = demoPrizes();
+    const before = new Map(srv.prizes.prizes.map((p) => [p.kind, p.key]));
+    const changed = prizes.filter((p) => before.get(p.kind) !== p.key).map((p) => p.kind);
+    if (!changed.length && prizes.length === before.size) {
+      srv.prizes = { ...srv.prizes, prizes };
+      return;
+    }
+    srv.prizes = { prizes, changed, utterance_id: uid };
+    if (!silent) emit("collab.prizes", clone(srv.prizes));
+  }
+
   function publishWrap() {
     const w = demoWrap();
     if (!w) return;
@@ -344,6 +413,8 @@ export async function createDemoTransport(params) {
         return clone(srv.goal);
       case "/api/collab/wrap":
         return srv.wrap ? clone(srv.wrap) : {};
+      case "/api/collab/prizes":
+        return clone(srv.prizes);
       case "/api/brain/settings":
         return clone(srv.settings);
       case "/api/brain/ledger":

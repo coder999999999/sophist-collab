@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calloutLook, stripYouCould, suggestLabel, findTerm, pickExpanded } from "../static/js/logic/callouts.js";
+import {
+  calloutLook, stripYouCould, sayText, sayLabel, sayWhy, splitLines, RIFF_PROMPT,
+  findTerm, pickExpanded, shouldAutoFold, nextCard,
+} from "../static/js/logic/callouts.js";
 
 test("kinds map to looks", () => {
   const L = (kind, extra = {}) => calloutLook({ kind, quote: "a b c d e f", ...extra });
@@ -21,17 +24,49 @@ test("kinds map to looks", () => {
   assert.equal(calloutLook(null), "thread");
 });
 
-test("strip the 'You could' lead-in", () => {
+test("strip the 'You could' lead-in from old-style titles", () => {
   assert.equal(stripYouCould("You could ask what error budget Bob would accept"), "What error budget Bob would accept");
   assert.equal(stripYouCould("You could counter: dual-write takes no long locks"), "Dual-write takes no long locks");
+  assert.equal(stripYouCould("You could mention that the retry fix closed it"), "The retry fix closed it");
   assert.equal(stripYouCould("Strongest version of your offer"), "Strongest version of your offer");
 });
 
-test("labels name who to ask", () => {
-  assert.equal(suggestLabel({ kind: "ask" }, "Bob"), "You could ask Bob");
-  assert.equal(suggestLabel({ kind: "ask" }, "You"), "You could ask");
-  assert.equal(suggestLabel({ kind: "point" }, "Bob"), "You could say");
-  assert.equal(suggestLabel({ kind: "counter" }, "Bob"), "Another angle");
+test("a sayable line comes through untouched", () => {
+  const line = "Bob, what error rate would make you comfortable flipping it Friday?";
+  assert.equal(sayText({ title: line }), line);
+  assert.equal(sayText(null), "");
+});
+
+test("labels say who to talk to or what move it is", () => {
+  assert.equal(sayLabel({ kind: "ask" }, "Bob"), "Ask Bob");
+  assert.equal(sayLabel({ kind: "ask" }, "You"), "Try asking");
+  assert.equal(sayLabel({ kind: "ask" }, ""), "Try asking");
+  assert.equal(sayLabel({ kind: "point" }, "Bob"), "Try this");
+  assert.equal(sayLabel({ kind: "counter" }, "Bob"), "Push back on Bob");
+  assert.equal(sayLabel({ kind: "counter" }, "You"), "Push back");
+  assert.equal(sayLabel({ kind: "steelman" }, "Bob"), "Sharpen it");
+  assert.equal(sayLabel({ kind: "scaffold" }, "Bob"), "Ways in");
+  assert.equal(sayLabel({ kind: "check" }, "Bob"), "Worth a check");
+});
+
+test("the why is the body only when it is one short line", () => {
+  assert.equal(sayWhy({ body: "he named the risk, not a number" }), "he named the risk, not a number");
+  assert.equal(sayWhy({ body: "1. one\n2. two" }), "");
+  assert.equal(sayWhy({ body: "x".repeat(121) }), "");
+  assert.equal(sayWhy({ body: "" }), "");
+  assert.equal(sayWhy(null), "");
+});
+
+test("bodies split into lines with markers dropped", () => {
+  assert.deepEqual(splitLines("1. one\n2) two\n3. three"), { numbered: true, lines: ["one", "two", "three"] });
+  assert.deepEqual(splitLines("- a\n• b"), { numbered: false, lines: ["a", "b"] });
+  assert.deepEqual(splitLines("just one"), { numbered: false, lines: ["just one"] });
+  assert.deepEqual(splitLines(""), { numbered: false, lines: [] });
+});
+
+test("riff asks for the same point another way", () => {
+  assert.match(RIFF_PROMPT, /another way to say this/);
+  assert.match(RIFF_PROMPT, /first person/);
 });
 
 test("findTerm matches whole words, ignoring case and punctuation", () => {
@@ -55,8 +90,6 @@ test("one card open: the newest fresh, undismissed one", () => {
   assert.equal(pickExpanded([{ id: "x", ts: now - 400_000, dismissed: false }], now, 300_000), null);
   assert.equal(pickExpanded([], now, 300_000), null);
 });
-
-import { shouldAutoFold, nextCard } from "../static/js/logic/callouts.js";
 
 test("only an auto-opened card folds itself when it goes stale", () => {
   assert.equal(shouldAutoFold({ id: "a", stale: true, userOpened: false }), true);
