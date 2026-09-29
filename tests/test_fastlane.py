@@ -200,7 +200,7 @@ async def test_valid_play_published_with_exact_span_and_rebound_anchor() -> None
     assert play["quote"] in "we tested rollback on staging last week"
     assert play["anchor_utterance_id"] == "u1"
     assert play["request_id"] is None and play["id"].startswith("p")
-    assert len(play["title"]) <= 90
+    assert len(play["title"]) <= 160
 
 
 async def test_observer_mode_drops_plays_that_need_the_users_words() -> None:
@@ -423,3 +423,40 @@ async def test_open_question_dropped_when_ungrounded_or_not_text() -> None:
         await p.fast.run_round()
         (ev,) = await _drain(q)
         assert ev.payload["open_question"] is None, bad
+
+
+# ── Sayable lines ───────────────────────────────────────────────────────────
+
+
+async def test_say_play_keeps_the_line_in_title_and_why_in_body() -> None:
+    line = "Bob, what error rate on the canary would make you comfortable flipping it Friday, and who watches it?"
+    ask = {"kind": "ask", "text": line, "why": "he named the risk, not a threshold", "quote": "tested rollback on staging", "anchor_id": "u1"}
+    provider = ScriptedProvider(replies=[fast_reply(mode="meeting", play=ask)])
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_PLAY])
+    await _feed(p, utt("u1", "Alice", "we tested rollback on staging last week"), utt("u2", "Bob", LONG, is_user=True))
+    p.fast._mode = "meeting"
+    parsed = await p.fast.run_round()
+    assert parsed is not None and parsed.play is not None
+    assert parsed.play.why == "he named the risk, not a threshold"
+    (ev,) = await _drain(q)
+    play = ev.payload
+    assert play["title"] == line  # a sayable line survives whole, not clipped at 90
+    assert play["body"] == "he named the risk, not a threshold"
+
+
+async def test_fast_prompt_asks_for_a_line_to_say_out_loud() -> None:
+    from sophist.collab.fastlane import FAST_SYSTEM
+    from sophist.collab.modes import KIND_HELP
+
+    assert "say out loud" in FAST_SYSTEM
+    assert "why = the reason this helps now" in FAST_SYSTEM
+    assert "never script" not in FAST_SYSTEM
+    assert "say out loud" in KIND_HELP
+
+
+def test_play_without_why_still_parses() -> None:
+    lines = [BufferedLine(id="u1", speaker="A", text="we tested rollback on staging")]
+    raw = fast_reply(play={"kind": "fact", "text": "Rollback was tested on staging", "quote": "rollback on staging", "anchor_id": "u1"})
+    parsed = parse_fast_round(raw, lines, enabled_sources=["web"], allowed_kinds=["fact"])
+    assert parsed.play is not None and parsed.play.why == ""

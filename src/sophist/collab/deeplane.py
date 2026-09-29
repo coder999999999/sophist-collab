@@ -127,7 +127,7 @@ _CHECK_SCHEMA: dict[str, Any] = {
 
 _RESPOND_SYSTEM = """The user asked for help responding to the TARGET line in a live conversation. Reply with JSON only.
 title: one line, at most 90 characters, naming what to respond to.
-bullets: exactly 3 short bullets the user could draw on, each under 120 characters. Ideas, not a script; phrase as "You could…" or as a point. Ground them in what was said; never invent facts, numbers or history.
+bullets: exactly 3 lines the user could actually say, each under 120 characters: first person, natural spoken English, each taking a different angle (agree and add, push back, ask). No "You could" preamble, no labels. Ground them in what was said; never invent facts, numbers or history.
 quote: the exact words from the TARGET line being responded to."""
 
 _RESPOND_SCHEMA: dict[str, Any] = {
@@ -143,7 +143,7 @@ _RESPOND_SCHEMA: dict[str, Any] = {
 
 _RESPOND_STANCE: dict[str, str] = {
     "debate": "Stance: address the claim directly with evidence, a counter, or a sharper version of the user's point.",
-    "interview_candidate": "Stance: an answer outline (context, what the user did, result), not a script.",
+    "interview_candidate": "Stance: three openers the user could say (set the context, what they did, the result).",
     "interview_interviewer": "Stance: a follow-up that digs into the answer.",
     "meeting": "Stance: move toward a decision, owner or next step.",
     "support": "Stance: acknowledge the issue, next step, what to confirm.",
