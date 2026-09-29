@@ -38,10 +38,7 @@ export function initTray(ctx) {
 
   function reveal(p) {
     dlg.close();
-    if (p.type === "play" && store.plays.has(p.id)) {
-      ctx.drawer.open(p.id);
-      return;
-    }
+    if (p.type === "play" && ctx.plays.reveal(p.id)) return;
     const target = p.anchor_utterance_id && document.querySelector(`.utt[data-uid="${CSS.escape(p.anchor_utterance_id)}"]`);
     if (target) requestAnimationFrame(() => conv.flash(target));
   }

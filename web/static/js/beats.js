@@ -54,7 +54,7 @@ export function initConversation(ctx) {
 
   // The first transcript row whose bottom is below the scroller's top edge,
   // found by geometry (binary search over the spine's rows) so overlays such
-  // as the drawer or the catch-up card can't hide it.
+  // as the catch-up card can't hide it.
   function anchorEl() {
     const top = scroller.getBoundingClientRect().top + 1;
     const rows = spine.children;

@@ -166,14 +166,16 @@ Most of this runs without hardware: open
    the end. After two minutes off the end (or with the tab hidden), a
    "You missed N minutes" row offers Catch up.
 5. **Callouts.** Short facts are dotted terms: tap for the gloss, tap
-   again to hide. Longer facts are gray one-line rows that open the
-   drawer. "You could ask …" / "Another angle" cards: only the newest is
-   open, older ones fold to one line (tap to reopen); Copy, Dig in and
-   Dismiss (with Undo) work. Reminders read as a sentence with an
-   "at HH:MM" link that flashes the earlier line. A catch-up shows as a
-   sunk row with Read.
-6. **Drawer, keyboard, phone.** Dig in opens the drawer (quote, sources,
-   follow-up box; Esc closes). With nothing focused, `j`/`k` move through
+   again to hide; More opens the detail under it. Longer facts are gray
+   one-line rows that expand in place. "Ask Name" / "Try this" / "Push
+   back" cards read as a line in quotes you could say, with a one-line
+   why under it: only the newest is open, older ones fold to one line
+   (tap to reopen); Copy, Riff (a second phrasing threads under the
+   card), Another, Ask and Dismiss (with Undo) work. Reminders read as a
+   sentence with an "at HH:MM" link that flashes the earlier line. A
+   catch-up shows as a sunk row with Read, which expands in place.
+6. **Detail, keyboard, phone.** Ask opens the detail in place (quote,
+   sources, follow-up box; Esc closes it). With nothing focused, `j`/`k` move through
    callouts and terms, `/` focuses the box, `c` and `r` press Catch me up
    and Help me chime in. At 375 px: no horizontal scroll, the composer
    wraps its buttons under the input. Settings → Appearance switches
