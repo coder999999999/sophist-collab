@@ -96,18 +96,16 @@ drops them, so counts would be wrong.
 |---|---|---|
 | The line everyone picked up | picks the line others echoed or built on most | quote + clock time |
 
-The model receives pseudonymized candidate lines (same pseudonyms as the
-fast lane; real names never reach a model), returns a candidate index and
-nothing else. The server re-checks that the quote is an exact substring
-of a real utterance, as it does for plays. If the call fails, times out
-(15 s) or the provider is unavailable, the highlight is skipped; the
-card never waits on it for more than 15 s and shows the counted rows
-first.
-
-Candidates: up to 40 utterances with ≥ 8 words, chosen by a cheap echo
-score (content words that reappear in other speakers' next 2 minutes).
-With the echo score alone the pick is often already right; the model call
-only breaks ties and filters out lines that are echoed but dull.
+Candidates: utterances with ≥ 8 words, scored by echoes (later lines by
+other speakers within 2 minutes that share ≥ 2 content words). The top 10
+with ≥ 3 echoes go to the model as numbered quotes only (no speaker
+labels, no names) and it returns an index and nothing else, so it can't
+invent a quote. The call goes through the deep lane's consent gate: a
+cloud provider without transcript consent means no call. If there's no
+call, or it fails, times out (15 s) or returns a bad index, the top echo
+candidate wins; its echo count is itself a receipt ("others came back to
+it 6 times"). The counted rows are published first; the card never waits
+on the model.
 
 ### 4.3 Choosing what shows
 
@@ -116,9 +114,9 @@ only breaks ties and filters out lines that are echoed but dull.
    words, Longest turn, Started the most topics, Most questions, Sparked
    lookups, Icebreaker, Numbers person, "Actually", Last word.
 3. Take a highlight if its winner has none yet. Stop at 5 rows.
-4. Second pass: anyone who spoke ≥ 5% of words and still has nothing gets
-   their best remaining highlight they won, else "Last word" if theirs,
-   else nothing (never invent one).
+4. No runner-up awards: someone who didn't win any kind gets no row
+   rather than an invented one. The spread of kinds (last word,
+   icebreaker, questions…) is what usually gives everyone something.
 5. Ties: the earlier speaker wins, so the result is stable.
 
 The user ("You") is eligible like anyone else.
@@ -128,8 +126,9 @@ The user ("You") is eligible like anyone else.
 Shown only when a real back-and-forth happened.
 
 - **Rally**: a run of turns alternating between the same two speakers,
-  each turn starting < 8 s after the previous, with at most one other
-  person's backchannel in between. Length = number of turns.
+  each turn starting < 8 s after the previous. Backchannels ("mm-hmm")
+  from anyone don't break it; a real line from a third person does.
+  Length = number of turns.
 - **Fires when** the longest rally is ≥ 8 turns **and** either
   `collab.topic.mode` was `debate` at any point during the rally, or ≥ 30%
   of the rally's turns start with or contain a disagreement marker (`no`,
@@ -185,38 +184,20 @@ UI: store.js keeps store.wrap ─► wrap.js renders card ─► logic/wrap.js f
 
 ## 7. Contract additions
 
-### `collab.wrap` (new, server → UI)
-```json
-{"session_started":"…","session_ended":"…","duration_s":6720,"topics":4,
- "highlights":[
-   {"kind":"most_words","speaker_label":"Speaker_A","display_name":"Sam","is_user":false,
-    "value":4812,"quote":null,"utterance_id":null,"ts":null},
-   {"kind":"best_question","speaker_label":"Speaker_B","display_name":"Jo","is_user":false,
-    "value":480,"quote":"Wait, why does the bus even matter?","utterance_id":"u212","ts":"…"}
- ],
- "disagreement":{"a":"Speaker_A","b":"Speaker_C","turns":14,"topic":"Pineapple on pizza",
-   "good_sport":{"speaker_label":"Speaker_C","phrase":"fair point","count":3},
-   "receipts":{"speaker_label":"Speaker_A","source":"wikipedia"},
-   "peacemaker":null},
- "complete":false}
-```
-`kind`: `line_picked_up | best_question | most_words | longest_turn |
-topic_starter | most_questions | sparked_lookups | icebreaker | numbers |
-actually | last_word`. `value` is the count, seconds or words the receipt
-needs. `disagreement` is null when §5 doesn't fire. `complete: false` means
-a model pick may still follow in a second `collab.wrap` for the same
-session; the UI replaces the card in place.
-
-### `GET /api/collab/wrap`
-The latest `collab.wrap` for this server run, or `{}`.
+`collab.wrap` (server → UI) and `GET /api/collab/wrap`. The payload is
+defined in `docs/sidekick-contract.md` § "Session wrap", which is the
+source of truth. In short: session times and duration, topic count, up
+to 5 `highlights` (`kind`, who, `value`, `seconds`, `quote`,
+`utterance_id`, `ts`), an optional `disagreement` block, and `complete`
+(false while the model pick is still pending).
 
 ## 8. Testing
 
-- `tests/collab/test_wrap.py` (first tests under `collab/`): each counter,
+- `tests/test_wrap.py` and `tests/test_wrap_pipeline.py`: each counter,
   every threshold edge, turn merging across the 4 s gap, best-question
   window, rally detection (alternation, backchannel tolerance, 8 s gap,
-  marker ratio, debate mode), selection order, one-per-person, the
-  second pass, tie stability, reset on `start()`, a 2,000-utterance
+  marker ratio, debate mode), selection order, one-per-person,
+  tie stability, reset on `start()`, a 5,000-utterance
   session staying within bounded memory.
 - Model pick: a fake provider returns an index; out-of-range, non-exact
   quote, timeout and provider error all skip the row.
