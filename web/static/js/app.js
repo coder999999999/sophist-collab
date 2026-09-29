@@ -157,7 +157,7 @@ function initKeyboard(ctx) {
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");
 
   function moveCard(delta) {
-    const rows = [...document.querySelectorAll("#spine .play-row")];
+    const rows = [...document.querySelectorAll("#spine .callout-focus, #spine .term")];
     if (!rows.length) return false;
     const i = rows.indexOf(document.activeElement);
     const next = i < 0 ? (delta > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + delta));

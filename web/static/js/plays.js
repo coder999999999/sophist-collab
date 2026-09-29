@@ -1,9 +1,12 @@
-// Play cards: one line under the beat that holds anchor_utterance_id. Tapping a
-// card opens it in the drawer (js/drawer.js). Cards fade when stale; new
-// ones are announced through a throttled aria-live region.
+// Plays as callouts under the beat that holds anchor_utterance_id
+// (logic/callouts.js decides the look). Short facts become dotted terms in
+// the line; at most one "you could" / "another angle" card is open; the
+// drawer (js/drawer.js) is the dig-in surface. New plays are announced
+// through a throttled aria-live region.
 
 import { $, h, toast, tsMs } from "./dom.js";
-import { MODE_KINDS, effectiveMode } from "./modes.js";
+import { calloutLook, findTerm, pickExpanded } from "./logic/callouts.js";
+import { buildCallout } from "./callouts.js";
 
 export const KIND_LABEL = {
   fact: "fact", check: "check", ask: "ask", point: "point", counter: "counter", steelman: "steelman",
@@ -14,15 +17,17 @@ export const VERDICT_LABEL = { supports: "Supports", contradicts: "Contradicts",
 const STALE_MS = 5 * 60 * 1000;
 const VISIBLE_UNEXPANDED = 2;
 const ANNOUNCE_GAP_MS = 8000;
+const CARD_LOOKS = new Set(["suggest", "angle"]);
 
 export function initPlays(ctx) {
   const { store, conv, transport } = ctx;
   const beatPlays = new Map(); // beat id → [play id] in arrival order
   const playBeat = new Map(); // play id → beat id
   const orphans = new Set(); // plays that arrived before any beat existed
-  const views = new Map(); // play id → Set<view>
-  const mainViews = new Map(); // play id → view inside the conversation
+  const mainViews = new Map(); // play id → callout view inside the conversation
+  const termButtons = new Map(); // play id → the dotted term button in the line
   const moreBtns = new Map(); // beat id → "+N earlier" button
+  let expandedCard = null;
 
   const isCard = (play) => !!play && !play.parent_id;
 
@@ -57,10 +62,77 @@ export function initPlays(ctx) {
     }
   }
 
+  // ── Cards: one open at a time ─────────────────────────────────────────────
+
+  function cardList() {
+    return store.playOrder.map((id) => store.plays.get(id))
+      .filter((p) => p && CARD_LOOKS.has(calloutLook(p)))
+      .map((p) => ({ id: p.id, ts: tsMs(p.ts), dismissed: store.ui.dismissed.has(p.id) }));
+  }
+
+  function setExpanded(id) {
+    expandedCard = id;
+    for (const [pid, v] of mainViews) if (CARD_LOOKS.has(v.look)) v.setExpanded(pid === id);
+  }
+
+  function toggleCard(id) {
+    setExpanded(expandedCard === id ? null : id);
+  }
+
+  function viewFor(play) {
+    let v = mainViews.get(play.id);
+    if (!v) {
+      v = buildCallout(play, calloutLook(play), ctx, { expanded: play.id === expandedCard, onToggle: toggleCard });
+      mainViews.set(play.id, v);
+    }
+    return v;
+  }
+
+  // ── Terms: a short fact becomes a dotted word in the line ─────────────────
+
+  function placeTerm(play) {
+    if (termButtons.get(play.id)?.isConnected) return true;
+    const span = document.querySelector(`.utt[data-uid="${CSS.escape(play.anchor_utterance_id || "")}"]`);
+    if (!span) return false;
+    for (const node of [...span.childNodes]) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      const r = findTerm(node.data, play.quote);
+      if (!r) continue;
+      const hit = node.splitText(r.start);
+      hit.splitText(r.end - r.start);
+      const btn = h("button", { class: "term", type: "button", "aria-expanded": String(store.ui.revealed.has(play.id)), text: hit.data });
+      hit.replaceWith(btn);
+      btn.addEventListener("click", () => {
+        const open = !store.ui.revealed.has(play.id);
+        if (open) store.ui.revealed.add(play.id); else store.ui.revealed.delete(play.id);
+        btn.setAttribute("aria-expanded", String(open));
+        const beatId = playBeat.get(play.id);
+        conv.mutate(() => { if (beatId) renderBeat(beatId); });
+      });
+      termButtons.set(play.id, btn);
+      return true;
+    }
+    return false;
+  }
+
+  // ── One beat's callouts ───────────────────────────────────────────────────
+
   function renderBeat(beatId) {
     const p = conv.getParts(beatId);
     if (!p) return;
-    const ids = (beatPlays.get(beatId) || []).filter((id) => store.plays.has(id) && !store.ui.dismissed.has(id));
+    const ids = [];
+    for (const id of beatPlays.get(beatId) || []) {
+      const play = store.plays.get(id);
+      if (!play || store.ui.dismissed.has(id)) continue;
+      const look = calloutLook(play);
+      if (look === "thread") continue;
+      if (look === "term" && placeTerm(play)) {
+        if (store.ui.revealed.has(id)) ids.push(id);
+        continue;
+      }
+      if (look === "term" && !mainViews.has(id)) mainViews.set(id, buildCallout(play, "quiet", ctx, {}));
+      ids.push(id);
+    }
     const showAll = store.ui.showAllBeats.has(beatId);
     const visible = new Array(ids.length).fill(false);
     let budget = VISIBLE_UNEXPANDED;
@@ -77,99 +149,45 @@ export function initPlays(ctx) {
         btn = h("button", { class: "play-more", type: "button" });
         btn.addEventListener("click", () => {
           store.ui.showAllBeats.add(beatId);
-          renderBeat(beatId);
-          p.plays.querySelector(".play-row")?.focus({ preventScroll: true });
+          conv.mutate(() => renderBeat(beatId));
+          p.plays.querySelector(".callout-focus")?.focus({ preventScroll: true });
         });
         moreBtns.set(beatId, btn);
       }
       btn.textContent = `+${hidden} earlier`;
-      btn.setAttribute("aria-label", `Show ${hidden} earlier ${hidden === 1 ? "play" : "plays"} for this line`);
+      btn.setAttribute("aria-label", `Show ${hidden} earlier ${hidden === 1 ? "note" : "notes"} for this line`);
       desired.push(btn);
     }
     ids.forEach((id, i) => {
-      if (!visible[i]) return;
-      let v = mainViews.get(id);
-      if (!v) {
-        v = buildView(store.plays.get(id));
-        mainViews.set(id, v);
-      }
-      desired.push(v.root);
+      if (visible[i]) desired.push(viewFor(store.plays.get(id)).root);
     });
     reconcile(p.plays, desired);
   }
 
-  function emphasized(play) {
-    if (play.origin === "tap") return true;
-    const kinds = MODE_KINDS[effectiveMode(store).mode] || [];
-    return kinds.includes(play.kind);
-  }
-
-  // ── Card view ─────────────────────────────────────────────────────────────
-
-  function sourceTag(play) {
-    // "model" is the default; only a real source is worth a label.
-    return play.source && play.source !== "model" ? SOURCE_LABEL[play.source] || play.source : "";
-  }
-
-  function buildView(play) {
-    const root = h("div", { class: "play", dataset: { playId: play.id, kind: play.kind || "" } });
-    const row = h("button", { class: "play-row", type: "button", "aria-haspopup": "dialog" });
-    const kind = h("span", { class: "play-kind" });
-    const title = h("span", { class: "play-title" });
-    const src = h("span", { class: "play-src" });
-    const thread = h("span", { class: "play-thread", hidden: true });
-    row.append(kind, title, thread, src);
-    root.append(row);
-    const view = { root, row, kind, title, src, thread, playId: play.id };
-    row.addEventListener("click", () => ctx.drawer.open(play.id, { from: row }));
-    if (!views.has(play.id)) views.set(play.id, new Set());
-    views.get(play.id).add(view);
-    sync(view);
-    return view;
-  }
-
-  function isStale(play, pinned) {
-    if (play.origin === "tap" || pinned || ctx.drawer?.isOpen(play.id)) return false;
+  function isStale(play) {
+    if (!play || play.origin === "tap" || store.isPinned(play.id) || ctx.drawer?.isOpen(play.id)) return false;
     const t = tsMs(play.ts);
     return !Number.isNaN(t) && transport.now() - t > STALE_MS;
   }
 
-  function sync(view) {
-    const play = store.plays.get(view.playId);
-    if (!play) return;
-    const pinned = store.isPinned(play.id);
-    const active = !!ctx.drawer?.isOpen(play.id);
-    const answers = store.childrenOf(play.id).length;
-    view.kind.textContent = KIND_LABEL[play.kind] || play.kind || "play";
-    view.kind.classList.toggle("emph", emphasized(play));
-    view.title.textContent = play.title || "";
-    view.src.textContent = sourceTag(play);
-    view.thread.hidden = answers === 0;
-    view.thread.textContent = answers ? `${answers} ${answers === 1 ? "answer" : "answers"}` : "";
-    view.root.classList.toggle("tap", play.origin === "tap");
-    view.root.classList.toggle("pinned", pinned);
-    view.root.classList.toggle("active", active);
-    view.root.classList.toggle("stale", isStale(play, pinned));
-    view.row.setAttribute("aria-expanded", String(active));
-    view.row.setAttribute("aria-label", `${KIND_LABEL[play.kind] || "play"}: ${play.title || ""}${pinned ? " (pinned)" : ""}. Open`);
-  }
-
+  // The drawer marks the card it shows.
   function syncPlay(id) {
-    for (const v of views.get(id) || []) sync(v);
+    mainViews.get(id)?.root.classList.toggle("active", !!ctx.drawer?.isOpen(id));
   }
 
-  // ── Dismiss (from the drawer) ─────────────────────────────────────────────
+  // ── Dismiss ───────────────────────────────────────────────────────────────
 
   function dismiss(id) {
     const beatId = playBeat.get(id);
     store.ui.dismissed.add(id);
-    if (beatId) renderBeat(beatId);
-    toast("Play dismissed", {
+    if (expandedCard === id) setExpanded(pickExpanded(cardList(), transport.now(), STALE_MS));
+    if (beatId) conv.mutate(() => renderBeat(beatId));
+    toast("Dismissed", {
       timeout: 8000,
       actionLabel: "Undo",
       onAction: () => {
         store.ui.dismissed.delete(id);
-        if (beatId) renderBeat(beatId);
+        if (beatId) conv.mutate(() => renderBeat(beatId));
       },
     });
   }
@@ -191,8 +209,8 @@ export function initPlays(ctx) {
       const region = $("live-region");
       if (region && last) {
         region.textContent = q.length === 1
-          ? `New ${KIND_LABEL[last.kind] || "play"}: ${last.title}`
-          : `${q.length} new plays. Latest: ${last.title}`;
+          ? `New note: ${last.title}`
+          : `${q.length} new notes. Latest: ${last.title}`;
       }
     }, Math.max(400, lastAt + ANNOUNCE_GAP_MS - Date.now()));
   }
@@ -203,9 +221,10 @@ export function initPlays(ctx) {
     beatPlays.clear();
     playBeat.clear();
     orphans.clear();
-    views.clear();
     mainViews.clear();
+    termButtons.clear();
     moreBtns.clear();
+    expandedCard = pickExpanded(cardList(), transport.now(), STALE_MS);
     for (const id of store.playOrder) {
       const play = store.plays.get(id);
       if (isCard(play)) attach(play);
@@ -215,7 +234,6 @@ export function initPlays(ctx) {
 
   store.on("play", ({ play, isNew }) => {
     if (!isCard(play)) {
-      if (play.parent_id) syncPlay(play.parent_id);
       if (isNew) announce(play);
       return;
     }
@@ -223,51 +241,47 @@ export function initPlays(ctx) {
       if (isNew) store.sealBeatOf(play.anchor_utterance_id);
       const prev = playBeat.get(play.id);
       const beatId = attach(play);
-      syncPlay(play.id);
+      if (!isNew) mainViews.delete(play.id);
       if (prev && prev !== beatId) renderBeat(prev);
       if (beatId) renderBeat(beatId);
       if (!isNew) return;
+      if (CARD_LOOKS.has(calloutLook(play))) setExpanded(pickExpanded(cardList(), transport.now(), STALE_MS));
       announce(play);
       if (play.origin === "tap" && !conv.isAtBottom()) mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
   });
 
-  const resyncAll = () => {
-    for (const id of views.keys()) syncPlay(id);
-  };
-  store.on("topic", resyncAll);
-  store.on("goal", resyncAll);
-  store.on("pins", resyncAll);
-
   store.on("utterance", () => {
     if (!orphans.size) return;
-    for (const id of [...orphans]) {
-      const beatId = store.plays.has(id) ? attach(store.plays.get(id)) : null;
-      if (beatId) renderBeat(beatId);
-    }
+    conv.schedule(() => {
+      for (const id of [...orphans]) {
+        const beatId = store.plays.has(id) ? attach(store.plays.get(id)) : null;
+        if (beatId) renderBeat(beatId);
+      }
+    });
   });
 
-  store.on("split", ({ from, to }) => {
+  // Runs after beats.js rebuilt the split beats (same queue, later slot).
+  store.on("split", ({ from, to }) => conv.schedule(() => {
     const moved = new Set(to.uttIds);
     for (const id of [...(beatPlays.get(from.id) || [])]) {
       const play = store.plays.get(id);
-      if (play && moved.has(play.anchor_utterance_id)) attach(play);
+      if (!play || !moved.has(play.anchor_utterance_id)) continue;
+      termButtons.delete(id);
+      attach(play);
     }
     renderBeat(from.id);
     renderBeat(to.id);
-  });
+  }));
 
   setInterval(() => {
-    for (const set of views.values()) for (const v of set) {
-      const play = store.plays.get(v.playId);
-      if (play) v.root.classList.toggle("stale", isStale(play, store.isPinned(play.id)));
-    }
+    if (expandedCard && isStale(store.plays.get(expandedCard))) setExpanded(null);
   }, 15000);
 
   return {
     syncPlay,
     dismiss,
-    // The card's element in the transcript view, if it is rendered there.
-    elementOf: (id) => mainViews.get(id)?.root || null,
+    // The callout (or term) for a play in the conversation, if rendered.
+    elementOf: (id) => mainViews.get(id)?.root || termButtons.get(id) || null,
   };
 }
