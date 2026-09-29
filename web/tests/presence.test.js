@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { presenceFrom, speakingName } from "../static/js/logic/presence.js";
+
+const members = [
+  { user_id: "1", display: "siaarzh", speaking: false },
+  { user_id: "2", display: "PabloGFX", speaking: true },
+  { user_id: "3", display: "n060dy", speaking: false },
+  { user_id: "4", username: "quiet1", display: "", speaking: false },
+  { user_id: "5", display: "quiet2", speaking: false },
+];
+
+test("discord members: speaker first, then most recent speech, capped at four", () => {
+  const recent = [{ name: "n060dy" }, { name: "siaarzh" }];
+  const r = presenceFrom({ members, recent });
+  assert.deepEqual(r.people.map((p) => p.name), ["PabloGFX", "siaarzh", "n060dy", "quiet1"]);
+  assert.equal(r.people[0].speaking, true);
+  assert.equal(r.listening, 1);
+});
+
+test("no discord: recent speakers, newest first, no listening count", () => {
+  const r = presenceFrom({ members: null, recent: [{ name: "A" }, { name: "B" }, { name: "A" }] });
+  assert.deepEqual(r.people, [{ name: "A", speaking: false }, { name: "B", speaking: false }]);
+  assert.equal(r.listening, null);
+});
+
+test("speakingName picks the one speaking member", () => {
+  assert.equal(speakingName(members), "PabloGFX");
+  assert.equal(speakingName([]), null);
+  assert.equal(speakingName(null), null);
+  assert.equal(speakingName([{ display: "a", speaking: true }, { display: "b", speaking: true }]), null);
+});

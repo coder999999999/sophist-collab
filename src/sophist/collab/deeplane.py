@@ -6,6 +6,7 @@ Actions (docs/sidekick-plan.md §3.2):
 - respond     3-part scaffold for answering a line → `scaffold` play
 - explain     short definition, notes first → `explain` play
 - catch_up    grounded recap of the recent conversation → `catchup` play
+- followup    a question about a shown card → `answer` play threaded under it
 
 Auto triggers from the fast lane go through LookupDedup + LookupBudget
 and only publish when the result is relevant (quiet by default). Tap
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-ACTIONS: tuple[str, ...] = ("lookup", "fact_check", "respond", "explain", "catch_up")
+ACTIONS: tuple[str, ...] = ("lookup", "fact_check", "respond", "explain", "catch_up", "followup")
 
 _SOURCE_TIMEOUT_SECONDS = 12.0
 _CATCH_UP_LINES = 80
@@ -186,6 +187,19 @@ _CATCHUP_SCHEMA: dict[str, Any] = {
 }
 
 
+_FOLLOWUP_SYSTEM = """The user tapped a card the sidekick showed during a live conversation and asked a follow-up question about it. Reply with JSON only.
+passage: the number of the passage you relied on, or 0 if none applies.
+title: one line, at most 90 characters, answering the question directly.
+body: at most 4 short lines. Use only the card, the transcript and the passages; if they don't settle it, say so in one line. Never invent facts, numbers or quotes."""
+
+_FOLLOWUP_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"passage": {"type": "integer"}, "title": {"type": "string"}, "body": {"type": "string"}},
+    "required": ["passage", "title", "body"],
+    "additionalProperties": False,
+}
+
+
 def _transcript(lines: Sequence[BufferedLine], target_id: str | None = None) -> str:
     out = []
     for l in lines:
@@ -310,12 +324,14 @@ class DeepLane:
 
     # ── Tap actions ────────────────────────────────────────────────────────
 
-    def act(self, action: str, anchor_utterance_id: str | None, text: str | None) -> str:
+    def act(
+        self, action: str, anchor_utterance_id: str | None, text: str | None, play_id: str | None = None
+    ) -> str:
         """Start a tap action in the background. Returns the request id."""
         if action not in ACTIONS:
             raise ValueError(f"action must be one of: {', '.join(ACTIONS)}")
         request_id = self._state.next_request_id()
-        self._spawn(self.run_action(request_id, action, anchor_utterance_id, text))
+        self._spawn(self.run_action(request_id, action, anchor_utterance_id, text, play_id))
         return request_id
 
     async def run_action(
@@ -324,6 +340,7 @@ class DeepLane:
         action: str,
         anchor_utterance_id: str | None,
         text: str | None,
+        play_id: str | None = None,
     ) -> Play | None:
         text = (text or "").strip() or None
         anchor_id = anchor_utterance_id
@@ -333,6 +350,9 @@ class DeepLane:
                 anchor_id = latest[-1].id if latest else anchor_id
                 await self._act_state(request_id, action, anchor_id, "running", "Catching you up…")
                 play = await self._catch_up(request_id)
+            elif action == "followup":
+                play = await self._followup(request_id, play_id, text)
+                anchor_id = play.anchor_utterance_id
             else:
                 context, anchor = self._context(anchor_id, text)
                 if anchor is not None:
@@ -667,6 +687,57 @@ class DeepLane:
             model=run.model,
             latency_ms=run.latency_ms,
             cost_usd=round(run.cost_usd, 6),
+        )
+        await self._state.publish_play(play)
+        return play
+
+    async def _followup(self, request_id: str, play_id: str | None, question: str | None) -> Play:
+        if not question:
+            raise ActionError("Type a question about the card first.")
+        parent = self._state.find_play(play_id) if play_id else None
+        if parent is None:
+            raise ActionError("That card is no longer in memory; open a more recent one.")
+        run = _Run()
+        anchor_id = str(parent.get("anchor_utterance_id") or "") or None
+        context = self._state.lines_around(anchor_id) if anchor_id else []
+        if not context:
+            context = self._state.recent_lines(10)
+        await self._act_state(request_id, "followup", anchor_id, "running", f'Digging into "{clip(question, 60)}"…')
+        order = self._order("lookup")
+        source_name, passages = await self._retrieve(question, order) if order else (None, [])
+        card = f"CARD ({parent.get('kind')}): {parent.get('title')}\n{parent.get('body') or ''}".strip()
+        if parent.get("quote"):
+            card += f'\nCARD QUOTE: "{parent["quote"]}"'
+        block = f"\n\nPASSAGES:\n{_passages_block(passages)}" if passages else ""
+        user = (
+            f"{self._goal_line()}{card}\n\nQUESTION: {question}\n\n"
+            f"TRANSCRIPT:\n{_transcript(context[-10:], anchor_id)}{block}"
+        )
+        data = await self._call(
+            run, action="followup", system=_FOLLOWUP_SYSTEM, user=user, schema=_FOLLOWUP_SCHEMA, max_tokens=300
+        )
+        headline = clip(str(data.get("title") or ""), TITLE_MAX)
+        if not headline:
+            raise ActionError("The model didn't return an answer; try rephrasing the question.")
+        lines = [headline] + [ln.strip() for ln in str(data.get("body") or "").splitlines() if ln.strip()][:4]
+        top = _chosen_passage(data, passages)
+        play = Play(
+            id=self._state.next_play_id(),
+            kind="answer",
+            title=clip(question, TITLE_MAX),
+            body="\n".join(lines)[:700],
+            quote=str(parent.get("quote") or ""),
+            anchor_utterance_id=anchor_id,
+            source=(top.source or source_name or "web") if top else "model",
+            url=(top.url_or_path or None) if top else None,
+            origin="tap",
+            request_id=request_id,
+            lane="deep",
+            provider=run.provider,
+            model=run.model,
+            latency_ms=run.latency_ms,
+            cost_usd=round(run.cost_usd, 6),
+            parent_id=str(parent["id"]),
         )
         await self._state.publish_play(play)
         return play

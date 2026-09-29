@@ -7,15 +7,17 @@
 //             &join=1            open mid-call (older plays, catch-me-up pill)
 //             &speed=4           replay speed (default from fixture, 4x)
 //             &stress=2000       seed N extra utterances before joining (perf check)
+//             &discord=1         pretend Discord RPC is connected (presence, speaking names)
 
 import { ApiError } from "./api.js";
 import { snippet } from "./dom.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
-const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up"];
+const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up", "followup"];
 const VOTES = ["up", "down", "pin", "dismiss"];
-const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup" };
+const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup", followup: "answer" };
+const FOLLOWUP_SPEC = { steps: ["Digging into “{snippet}”…", "Reading the card against the transcript…"] };
 
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,6 +35,12 @@ export async function createDemoTransport(params) {
 
   const speed = Number(params.get("speed")) || fx.meta.speed || 4;
   const stressN = Math.min(Number(params.get("stress")) || 0, 20000);
+  const fakeDiscord = params.get("discord") === "1";
+  const names = [...new Set(fx.timeline.filter((e) => e.topic === "transcript.utterance" && !e.data.is_user).map((e) => e.data.display_name))];
+  const discordState = {
+    enabled: true, connected: true, connecting: false, last_error: null, channel_name: "demo-voice",
+    members: [...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, speaking: false, mute: false, deaf: false })),
+  };
 
   let handlers = {};
   let session = 0;
@@ -116,10 +124,21 @@ export async function createDemoTransport(params) {
     }
   }
 
+  function setSpeaking(name) {
+    if (!fakeDiscord) return;
+    for (const m of discordState.members) m.speaking = m.display === name;
+    emit("discord.state", clone(discordState));
+  }
+
   function fire(ev, t, silent = false) {
     const d = materialize(ev, t);
     record(ev.topic, d);
+    if (!silent && ev.topic === "transcript.partial" && !d.is_user) {
+      const next = fx.timeline.slice(idx).find((e) => e.topic === "transcript.utterance" && !e.data.is_user);
+      if (next) setSpeaking(next.data.display_name);
+    }
     if (!silent) emit(ev.topic, d);
+    if (!silent && ev.topic === "transcript.utterance" && !d.is_user) setSpeaking(null);
   }
 
   function captureListening() {
@@ -236,6 +255,8 @@ export async function createDemoTransport(params) {
         return ledger();
       case "/api/devices":
         return { devices: clone(fx.devices) };
+      case "/api/discord/state":
+        return fakeDiscord ? clone(discordState) : { enabled: false };
       default:
         return null;
     }
@@ -309,6 +330,12 @@ export async function createDemoTransport(params) {
   }
 
   function pickResponse(action, anchorBase, text) {
+    if (action === "followup") {
+      return {
+        kind: "answer", source: "model", latency_ms: 2600, title: text,
+        body: "The card rests on the quoted line; nothing said since contradicts it.\nNo passage settles it further — treat it as the speaker's claim, not an established fact.\nIf it matters, ask them for the number they are basing it on.",
+      };
+    }
     const spec = fx.actions[action];
     if (action === "explain") {
       if (!text) return spec.noText;
@@ -329,7 +356,13 @@ export async function createDemoTransport(params) {
     const latest = srv.utterances.at(-1);
     if (!latest) throw new ApiError(400, "Nothing to work on yet. Wait for someone to speak.");
     let anchor = latest;
-    if (body.anchor_utterance_id) {
+    let parent = null;
+    if (body.action === "followup") {
+      parent = srv.plays.find((p) => p.id === body.play_id) || null;
+      if (!parent) throw new ApiError(400, "That card is no longer in memory; open a more recent one.");
+      if (!body.text || !String(body.text).trim()) throw new ApiError(400, "Type a question about the card first.");
+      anchor = srv.utterances.find((u) => u.id === parent.anchor_utterance_id) || latest;
+    } else if (body.anchor_utterance_id) {
       anchor = srv.utterances.find((u) => u.id === body.anchor_utterance_id);
       if (!anchor) throw new ApiError(400, "That line is no longer in the buffer. Tap a more recent one.");
     }
@@ -337,13 +370,13 @@ export async function createDemoTransport(params) {
     counters.req += 1;
     const requestId = `${prefix}r${counters.req}`;
     const text = typeof body.text === "string" && body.text.trim() ? body.text.trim() : null;
-    runAct(body.action, anchor, text, requestId);
+    runAct(body.action, anchor, text, requestId, parent);
     return { request_id: requestId };
   }
 
-  function runAct(action, anchor, text, requestId) {
+  function runAct(action, anchor, text, requestId, parent = null) {
     const s = session;
-    const spec = fx.actions[action];
+    const spec = action === "followup" ? FOLLOWUP_SPEC : fx.actions[action];
     const resp = pickResponse(action, anchor.id.slice(prefix.length), text);
     const snip = snippet(text || anchor.text, 40);
     const fill = (str) => String(str || "").replaceAll("{snippet}", snip);
@@ -374,10 +407,10 @@ export async function createDemoTransport(params) {
       counters.tap += 1;
       const play = {
         id: `${prefix}t${counters.tap}`, kind: resp.kind || ACTION_KIND[action], title: fill(resp.title), body: fill(resp.body),
-        quote: action === "catch_up" ? "" : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
+        quote: action === "catch_up" ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
         source: resp.source || "model", url: resp.url || null, verdict: resp.verdict || null,
         origin: "tap", request_id: requestId, lane: "deep", ...srv.settings.deep,
-        latency_ms: resp.latency_ms, cost_usd: cost, ts: iso(scriptT),
+        latency_ms: resp.latency_ms, cost_usd: cost, parent_id: parent ? parent.id : null, ts: iso(scriptT),
       };
       record("collab.play", play);
       emit("collab.play", play);

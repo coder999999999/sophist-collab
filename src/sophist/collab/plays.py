@@ -77,6 +77,8 @@ class Play:
     model: str = ""
     latency_ms: int = 0
     cost_usd: float = 0.0
+    # Set on `answer` plays: the card this follow-up answers.
+    parent_id: str | None = None
     ts: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_payload(self) -> dict[str, Any]:
@@ -110,6 +112,8 @@ class FastRound:
     triggers: list[Trigger]
     play: PlayCandidate | None
     rejected: list[str] = field(default_factory=list)
+    gist: list[str] = field(default_factory=list)
+    open_question: str | None = None
 
 
 # ── Quote matching ─────────────────────────────────────────────────────────
@@ -250,10 +254,12 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
             "mode_confidence": {"type": "number"},
             "beat_break": {"type": "boolean"},
             "catchup": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
+            "gist": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+            "open_question": {"anyOf": [{"type": "string"}, {"type": "null"}]},
             "triggers": {"type": "array", "items": trigger, "maxItems": 2},
             "play": {"anyOf": [play, {"type": "null"}]},
         },
-        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "triggers", "play"],
+        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play"],
         "additionalProperties": False,
     }
 
@@ -298,6 +304,9 @@ def parse_fast_round(
         if bullet not in catchup:
             catchup.append(bullet)
 
+    gist = parse_gist(raw.get("gist"), lines, rejected)
+    open_question = parse_open_question(raw.get("open_question"), lines, rejected)
+
     triggers: list[Trigger] = []
     items = raw.get("triggers")
     for item in (items if isinstance(items, list) else [])[:2]:  # hard cap before validation
@@ -327,7 +336,54 @@ def parse_fast_round(
         triggers=triggers,
         play=play,
         rejected=rejected,
+        gist=gist,
+        open_question=open_question,
     )
+
+
+GIST_MAX = 110
+_GIST_WHO = re.compile(r"^\s*([^:]{1,24}):\s*(.+)$")
+
+
+def parse_gist(items: Any, lines: Sequence[BufferedLine], rejected: list[str]) -> list[str]:
+    """Short "who is saying what" points for the headline ticker. A point
+    may lead with a speaker label ("Speaker A: ..."); the label must be one
+    that is in the transcript, so the UI can map it back to a real name."""
+    speakers = {l.speaker for l in lines}
+    out: list[str] = []
+    for item in (items if isinstance(items, list) else [])[:3]:
+        text = " ".join(str(item).split()) if isinstance(item, str) else ""
+        if not text:
+            continue
+        m = _GIST_WHO.match(text)
+        if m and m.group(1).strip() not in speakers:
+            rejected.append(f"gist:{text[:40]}")
+            continue
+        point = f"{m.group(1).strip()}: {m.group(2).strip()}" if m else text
+        point = clip(point, GIST_MAX)
+        if point not in out:
+            out.append(point)
+    return out
+
+
+
+OPEN_QUESTION_MAX = 90
+
+
+def parse_open_question(item: Any, lines: Sequence[BufferedLine], rejected: list[str]) -> str | None:
+    """One question someone asked that nobody has answered yet, or None.
+    A leading speaker label must be one in the transcript (like gist)."""
+    if not isinstance(item, str):
+        return None
+    text = " ".join(item.split())
+    if not text:
+        return None
+    speakers = {l.speaker for l in lines}
+    m = _GIST_WHO.match(text)
+    if m and m.group(1).strip() not in speakers:
+        rejected.append(f"open_question:{text[:40]}")
+        return None
+    return clip(text, OPEN_QUESTION_MAX)
 
 
 _ECHO_WORDS = 5

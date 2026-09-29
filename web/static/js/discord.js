@@ -19,24 +19,25 @@ export function initDiscord(ctx) {
       chip.hidden = true;
       return;
     }
-    chip.hidden = false;
+    // Connected: the presence avatars say it; the chip only asks for attention.
+    chip.hidden = !!s.connected;
     chip.classList.toggle("ok", !!s.connected);
     chip.classList.toggle("bad", !s.connected && !s.connecting);
     if (s.connected) {
       const n = (s.members || []).length;
-      text.textContent = s.channel_name ? `Discord · ${s.channel_name}${n ? ` · ${n}` : ""}` : "Discord · not in voice";
-      chip.title = "Speaker names come from Discord.";
+      text.textContent = s.channel_name ? String(n || "") : "–";
+      chip.title = s.channel_name ? `Discord · ${s.channel_name}${n ? ` · ${n} people` : ""}` : "Discord · not in voice";
       chip.disabled = true;
     } else if (s.connecting) {
-      text.textContent = "Discord · approve in Discord…";
+      text.textContent = "…";
       chip.title = "Discord may be showing an Authorize 'Streamkit' dialog.";
       chip.disabled = true;
     } else {
-      text.textContent = "Discord · Connect";
+      text.textContent = "Connect";
       chip.title = s.last_error || "Connect for real speaker names on Discord calls.";
       chip.disabled = false;
     }
-    chip.setAttribute("aria-label", `${text.textContent}. ${chip.title}`);
+    chip.setAttribute("aria-label", chip.title);
     if (s.connected && !wasConnected) toast("Discord connected: speaker names now come from Discord.");
     wasConnected = !!s.connected;
   }
@@ -44,6 +45,7 @@ export function initDiscord(ctx) {
   async function refresh() {
     state = await transport.get("/api/discord/state");
     render();
+    ctx.store.emit("presence");
   }
 
   chip.addEventListener("click", async () => {
@@ -62,8 +64,10 @@ export function initDiscord(ctx) {
       if (topic === "discord.state") {
         state = data;
         render();
+        ctx.store.emit("presence");
       }
     },
     refresh,
+    state: () => state,
   };
 }

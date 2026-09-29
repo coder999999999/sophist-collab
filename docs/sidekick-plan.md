@@ -201,7 +201,9 @@ Rules carried over from `collab/llm.py` and kept as *code* checks, not
 prompt hopes: `quote` must appear in the buffer (`_quote_present`),
 `anchor_id` must be a real id, `triggers` capped at 2, `play` may be
 null and usually is. Observer gating stays: no user line in buffer ⇒
-`play` kinds `ask/point/counter/steelman/scaffold` are dropped.
+`play` kinds `point/steelman/scaffold` (built on the user's own words)
+are dropped. `ask` and `counter` stay, so a listener still gets
+something to jump in with (see `docs/stream-plan.md`, PR 6).
 
 Cadence: fire when ≥ `min_new_words` (default 25) arrived since the
 last call **or** a turn closed **or** 8 s passed with any new text.
@@ -408,13 +410,17 @@ provider selection a loud config error.
   present summary pill.
 - **Pinned tray.** Bottom-right `★ n`; tap → list overlay. Not a
   pane.
-- **Compact mode.** `?compact=1` (and a topbar toggle): hides
-  transcript, shows topic line + last 3 plays + action bar; sized
-  for a narrow always-on-top browser window
-  (`chrome --app=http://localhost:8765/?compact=1`) next to Discord,
-  or a phone on the LAN (`server.host: 0.0.0.0`).
+- **Stream first.** The default view is the headline strip + the
+  plays, newest first, with a tool bar (Catch me up · Help me respond
+  · Look up · Transcript). The transcript is behind the toggle (or
+  `?transcript=1`). Narrow widths (an always-on-top window
+  `chrome --app=http://localhost:8765/` next to Discord, or a phone on
+  the LAN with `server.host: 0.0.0.0`) get the same layout, tighter.
+  Superseded the earlier `?compact=1` overlay; see
+  `docs/stream-plan.md`.
 - **Empty / first-run.** Consent reminder → pick source → Start.
-  Then a calm "listening… topic in ~15 s" state, not a blank spine.
+  Then the headline says "listening… topic in ~15 s" and the stream
+  shows ghost cards where plays will land, not a blank spine.
 
 ### 5.3 Removed
 
@@ -445,9 +451,6 @@ Where the shipped UI differs from the text above, and why:
   session); the contract's `pin` vote only applies to plays.
 - **Auto-follow pauses while a line is selected**, so the action bar
   doesn't scroll away; the catch-up pill counts what arrives meanwhile.
-- **Compact overlay** hides Stop while live (hard to hit by accident in
-  a small window) and "Show transcript" toggles the transcript inside
-  compact rather than leaving compact.
 - **The "joined mid-call" catch-up nudge retires after 3 minutes** or
   once opened.
 - **Topic dividers after a reconnect:** only the latest topic's divider

@@ -35,14 +35,8 @@
     },
     {
       "name": "ui-demo",
-      "runtimeExecutable": "python",
-      "runtimeArgs": [
-        "-m",
-        "http.server",
-        "8771",
-        "--directory",
-        "web/static"
-      ],
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "http.server", "8771", "--directory", "web/static"],
       "port": 8771
     }
   ]
