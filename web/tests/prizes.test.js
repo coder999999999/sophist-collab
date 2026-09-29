@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prizePlan, prizeTip, confettiBits, PRIZE_ICONS } from "../static/js/logic/prizes.js";
+import { prizePlan, prizeTip, confettiBits, PRIZE_ICONS, PRIZE_SHOUTS } from "../static/js/logic/prizes.js";
 
 const P = (kind, key, value = 1, extra = {}) => ({ kind, key, speaker_label: key, display_name: key, is_user: false, value, seconds: null, quote: null, ...extra });
 
@@ -36,13 +36,18 @@ test("every live kind has an icon; last word does not", () => {
   assert.equal(PRIZE_ICONS.last_word, undefined);
 });
 
-test("confetti is a small burst within ~30px", () => {
+test("confetti is a 36-piece burst within ~90px", () => {
   let s = 0.1;
   const rand = () => (s = (s * 9301 + 0.49297) % 1);
-  const bits = confettiBits(12, rand);
-  assert.equal(bits.length, 12);
+  const bits = confettiBits(undefined, rand);
+  assert.equal(bits.length, 36);
   for (const b of bits) {
-    assert.ok(Math.hypot(b.x, b.y + 6) <= 31, JSON.stringify(b));
+    const d = Math.hypot(b.x, b.y + 20);
+    assert.ok(d >= 35 && d <= 91, JSON.stringify(b));
     assert.ok(b.color.startsWith("var(--"));
   }
+});
+
+test("every live prize has a short shout for the moment it's won", () => {
+  for (const k of Object.keys(PRIZE_ICONS)) assert.match(PRIZE_SHOUTS[k], /!$/, k);
 });

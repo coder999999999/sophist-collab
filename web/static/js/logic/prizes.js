@@ -16,6 +16,19 @@ export const PRIZE_ICONS = {
   actually: "quote",
 };
 
+// The label that floats up from the icon the moment a prize is won.
+export const PRIZE_SHOUTS = {
+  best_question: "Best question!",
+  most_words: "Most words!",
+  longest_turn: "Longest turn!",
+  topic_starter: "Topic starter!",
+  most_questions: "Most questions!",
+  sparked_lookups: "Lookup magnet!",
+  icebreaker: "Icebreaker!",
+  numbers: "Numbers person!",
+  actually: "Actually!",
+};
+
 // Running counts can still change hands, so they read "so far".
 const SO_FAR = new Set(["most_words", "most_questions", "topic_starter", "sparked_lookups", "numbers", "actually"]);
 
@@ -44,14 +57,14 @@ export function prizePlan(current, payload) {
 
 const COLORS = ["var(--accent)", "var(--spk-0)", "var(--spk-1)", "var(--spk-3)", "var(--spk-5)", "var(--text-2)"];
 
-// A tiny burst: n bits flung 12-30 px out, biased upward.
-export function confettiBits(n = 12, rand = Math.random) {
+// The burst: n bits flung 36-90 px out, biased upward (CSS adds a fall).
+export function confettiBits(n = 36, rand = Math.random) {
   return Array.from({ length: n }, (_, i) => {
     const a = rand() * Math.PI * 2;
-    const d = 12 + rand() * 18;
+    const d = 36 + rand() * 54;
     return {
       x: Math.round(Math.cos(a) * d),
-      y: Math.round(Math.sin(a) * d - 6),
+      y: Math.round(Math.sin(a) * d - 20),
       r: Math.round(rand() * 360),
       color: COLORS[i % COLORS.length],
     };
