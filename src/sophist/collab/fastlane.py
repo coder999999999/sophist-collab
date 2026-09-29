@@ -33,7 +33,7 @@ from .modes import (
     allowed_play_kinds,
 )
 from .gate import GateDecision
-from .plays import BufferedLine, FastRound, Play, Trigger, clip, fast_round_schema, parse_fast_round
+from .plays import SAY_MAX, BufferedLine, FastRound, Play, Trigger, clip, fast_round_schema, parse_fast_round
 from .providers import SettingsError
 from .state import ANON_USER_LABEL
 
@@ -69,7 +69,7 @@ gist: 2-3 points summing up the conversation so far, newest last, each under 14 
 open_question: a question someone asked in the transcript that nobody has answered yet, under 14 words, starting with the speaker label exactly as written ("Speaker B: is the lighting real or generated?"); null if none.
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
 triggers: 0-2 items from the NEW lines worth looking up: a specific named tool, product, company, person, project, acronym or ticket, or a checkable factual claim. Never generic phrases; [] if none. query = 1-6 search words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
-play: usually null. Only when one concrete thing would clearly help the user right now. text starts with "You could", under 180 characters; suggest, never script what to say. quote = the exact words it responds to. anchor_id = that line's id.
+play: usually null. Only when one concrete thing would clearly help the user right now. For ask, point, counter and steelman, text is a line the user could say out loud as-is: first person, in their voice, natural spoken English, under 25 words, no preamble like "You could". Address the other speaker by name where it fits. For fact and remind, text is the fact or the earlier line, under 180 characters. why = the reason this helps now, under 10 words ("he named the risk, not a number"); "" for fact and remind. quote = the exact words it responds to. anchor_id = that line's id.
 Copy quotes word for word. Never invent quotes, ids, facts or numbers."""
 
 
@@ -461,8 +461,8 @@ class FastLane:
                 Play(
                     id=self._state.next_play_id(),
                     kind=c.kind,
-                    title=clip(c.text, 90),
-                    body=c.text if len(c.text) > 90 else "",
+                    title=clip(c.text, SAY_MAX),
+                    body=c.why if c.why else (c.text if len(c.text) > SAY_MAX else ""),
                     quote=c.quote,
                     anchor_utterance_id=c.anchor_id,
                     source="model",

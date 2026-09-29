@@ -73,6 +73,9 @@ PRIORITY = (
     "actually",
     "last_word",
 )
+# Not shown as live prizes: "last word" is whoever just spoke, and the
+# picked-up line needs the model after Stop.
+LIVE_SKIP = frozenset({"last_word", "line_picked_up"})
 
 # Mirrors web/static/js/logic/transcript.js. Yes/no stay out: as an answer
 # they carry meaning.
@@ -543,28 +546,47 @@ class WrapTally:
     def _order(self) -> dict[str, int]:
         return {k: p.order for k, p in self._people.items()}
 
-    def _top(self, attr: str, minimum: int) -> _Moment | None:
+    def _top(self, attr: str, minimum: int, keep: str | None = None) -> _Moment | None:
+        """Highest count at or above `minimum`. Ties go to `keep` (the live
+        holder: you have to beat a prize to take it), else the earlier
+        speaker."""
         best: _Person | None = None
         for p in self._people.values():
             v = getattr(p, attr)
             if v >= minimum and (best is None or v > getattr(best, attr)):
                 best = p
+        held = self._people.get(keep) if keep else None
+        if best is not None and held is not None and getattr(held, attr) == getattr(best, attr):
+            best = held
         return _Moment(best.key, getattr(best, attr)) if best is not None else None
 
-    def _winners(self) -> dict[str, _Moment]:
+    def _winners(self, keep: dict[str, str] | None = None) -> dict[str, _Moment]:
+        k = keep or {}
         found: dict[str, _Moment | None] = {
             "best_question": self._best_q,
-            "most_words": self._top("words", MOST_WORDS_MIN),
+            "most_words": self._top("words", MOST_WORDS_MIN, k.get("most_words")),
             "longest_turn": self._longest_turn,
-            "topic_starter": self._top("topics_started", TOPIC_STARTER_MIN),
-            "most_questions": self._top("questions", MOST_QUESTIONS_MIN),
-            "sparked_lookups": self._top("lookups", SPARKED_LOOKUPS_MIN),
+            "topic_starter": self._top("topics_started", TOPIC_STARTER_MIN, k.get("topic_starter")),
+            "most_questions": self._top("questions", MOST_QUESTIONS_MIN, k.get("most_questions")),
+            "sparked_lookups": self._top("lookups", SPARKED_LOOKUPS_MIN, k.get("sparked_lookups")),
             "icebreaker": self._icebreaker,
-            "numbers": self._top("numbers", NUMBERS_MIN),
-            "actually": self._top("actually", ACTUALLY_MIN),
+            "numbers": self._top("numbers", NUMBERS_MIN, k.get("numbers")),
+            "actually": self._top("actually", ACTUALLY_MIN, k.get("actually")),
             "last_word": self._last_word,
         }
         return {k: m for k, m in found.items() if m is not None}
+
+    def live(self, holders: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        """Current prize holders while the call runs (no one-per-person rule,
+        no last word, no model pick). Read-only: safe to call after every
+        line. `key` matches the UI's beat speaker key; `holders` (kind →
+        key) keeps a prize with its holder on a tie."""
+        winners = self._winners(holders)
+        return [
+            {**self._highlight(kind, winners[kind]), "key": winners[kind].key}
+            for kind in PRIORITY
+            if kind in winners and kind not in LIVE_SKIP
+        ]
 
     def _who(self, key: str) -> dict[str, Any]:
         p = self._people[key]

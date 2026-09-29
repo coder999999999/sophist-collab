@@ -14,11 +14,11 @@ import { initPlays } from "./plays.js";
 import { initCatchup } from "./catchup.js";
 import { initAway } from "./away.js";
 import { initWrap } from "./wrap.js";
+import { initPrizes } from "./prizes.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
 import { initRecap } from "./recap.js";
-import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
 import { initDiscord } from "./discord.js";
 import { speakingName } from "./logic/presence.js";
@@ -41,10 +41,10 @@ async function main() {
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
-  ctx.drawer = initDrawer(ctx);
   ctx.catchup = initCatchup(ctx);
   initAway(ctx);
   ctx.wrap = initWrap(ctx);
+  ctx.prizes = initPrizes(ctx);
   ctx.capture = initCapture(ctx);
   ctx.settings = initSettings(ctx);
   ctx.discord = initDiscord(ctx);
@@ -101,7 +101,7 @@ async function main() {
 }
 
 async function fetchSnapshot(transport) {
-  const [state, utts, plays, topic, settings, ledger, goal, wrap] = await Promise.all([
+  const [state, utts, plays, topic, settings, ledger, goal, wrap, prizes] = await Promise.all([
     transport.get("/api/state"),
     transport.get("/api/collab/utterances?limit=300"),
     transport.get("/api/collab/plays?limit=50"),
@@ -110,6 +110,7 @@ async function fetchSnapshot(transport) {
     transport.get("/api/brain/ledger"),
     transport.get("/api/collab/goal"),
     transport.get("/api/collab/wrap"),
+    transport.get("/api/collab/prizes"),
   ]);
   const legacy = state?.collab || null;
   return {
@@ -120,6 +121,7 @@ async function fetchSnapshot(transport) {
     settings: settings && settings.fast ? settings : null,
     ledger: ledger && ledger.totals ? ledger : null,
     wrap: wrap && Array.isArray(wrap.highlights) ? wrap : null,
+    prizes: prizes && Array.isArray(prizes.prizes) ? prizes : null,
     goal: goal || (legacy ? { text: legacy.text || "", mode_override: legacy.mode_override ?? null, chattiness: legacy.chattiness || "normal" } : null),
   };
 }
@@ -177,11 +179,11 @@ function initKeyboard(ctx) {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;
     if (e.key === "Escape") {
-      if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
+      if (document.querySelector("dialog[open]")) return; // native modal handles Esc
       if (isPopoverOpen()) {
         closePopover();
-      } else if (ctx.drawer.isOpen()) {
-        ctx.drawer.close();
+      } else if (ctx.plays.closeOpen()) {
+        /* an in-place detail closed */
       } else if (ctx.catchup.isOpen()) {
         ctx.catchup.close({ restoreFocus: true });
       } else if (ctx.actions.hasSelection()) {
@@ -197,7 +199,7 @@ function initKeyboard(ctx) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-    if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
+    if (document.querySelector("dialog[open]") || isPopoverOpen()) return;
     let handled = true;
     switch (e.key) {
       case "j":

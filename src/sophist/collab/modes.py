@@ -55,8 +55,8 @@ MODE_PLAY_KINDS: dict[str, tuple[str, ...]] = {
 MODE_FRAGMENTS: dict[str, str] = {
     "unknown": "Not classified yet. Decide the register now from what the speakers are doing (ignore mic checks and one-word lines) and name the topic.",
     "casual": "Casual chat: banter, stories, nobody arguing a claim. Stay very quiet. At most a fact about a name someone dropped, or a reminder of something said earlier.",
-    "debate": "Debate: people disagree and argue claims, even loosely or between strangers. Useful: evidence for or against a specific claim, a weak spot in another speaker's claim (counter), a stronger version of the user's own point (steelman).",
-    "interview_candidate": "The user is being interviewed. Useful: a 2-3 part outline for answering the question just asked (scaffold, not a script), a question the user could ask them, a fact about the company or product mentioned.",
+    "debate": "Debate: people disagree and argue claims, even loosely or between strangers. Useful: evidence for or against a specific claim, a line that presses a weak spot in another speaker's claim (counter), a sharper way to say the user's own point (steelman).",
+    "interview_candidate": "The user is being interviewed. Useful: 2-3 openers for answering the question just asked (scaffold), a question the user could ask them, a fact about the company or product mentioned.",
     "interview_interviewer": "The user is interviewing someone. Useful: a follow-up question, an inconsistency with an earlier answer (remind), an area not yet covered.",
     "meeting": "Meeting. Useful: context on a name, ticket or term (fact), a decision or action item said earlier that matters now (remind), a clarifying question.",
     "support": "Support conversation. Useful: account facts from notes, the next step, a question that unblocks the issue.",
@@ -64,11 +64,11 @@ MODE_FRAGMENTS: dict[str, str] = {
 
 KIND_HELP = (
     "fact = a relevant fact the user may not know; "
-    "ask = a question the user could ask another speaker; "
-    "point = something the user could mention, grounded in what the user already said; "
-    "counter = a weak spot in another speaker's claim; "
-    "steelman = a stronger version of the user's own point; "
-    "scaffold = a 2-3 part outline for answering the question just asked; "
+    "ask = a question the user could say out loud to another speaker, word for word; "
+    "point = a line the user could say out loud, grounded in what the user already said; "
+    "counter = a line the user could say out loud that presses a weak spot in another speaker's claim; "
+    "steelman = a line the user could say out loud that puts their own point more strongly; "
+    "scaffold = 2-3 openers the user could say to answer the question just asked; "
     "remind = something said earlier that matters now"
 )
 

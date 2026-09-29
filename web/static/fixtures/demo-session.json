@@ -1006,8 +1006,8 @@
    "data": {
     "id": "p5",
     "kind": "point",
-    "title": "You could mention the retry fix answers the exact failure Bob is worried about",
-    "body": "Bob cited the webhook bug as the reason staging is untrustworthy. Your fix closed that ticket; saying so directly reframes his objection.",
+    "title": "Bob, the retry fix closed that exact webhook ticket, so staging is telling us more than it used to.",
+    "body": "his staging objection rests on a bug you fixed",
     "quote": "the retry path was the issue",
     "anchor_utterance_id": "u14",
     "source": "model",
@@ -1121,8 +1121,8 @@
    "data": {
     "id": "p6",
     "kind": "counter",
-    "title": "You could counter: dual-write takes no long locks, only the final swap does",
-    "body": "Alice said writes go through the shadow table the whole time. If that holds, lock contention is limited to the swap itself, which is the one step worth load-testing.",
+    "title": "Dual-write never holds a long lock, though. Only the final swap does, and that's the one step we could load-test.",
+    "body": "narrows his lock worry to one testable step",
     "quote": "staging doesn't show us lock contention under real load",
     "anchor_utterance_id": "u16",
     "source": "model",
@@ -1233,8 +1233,8 @@
    "data": {
     "id": "p7",
     "kind": "ask",
-    "title": "You could ask what error budget Bob would accept for a Friday flip",
-    "body": "Bob has named the risk but not a threshold. A number turns the disagreement into a plan.",
+    "title": "Bob, what error rate on Friday would you actually be comfortable with? Give me a number and we plan around it.",
+    "body": "he named the risk, not a threshold",
     "quote": "friday afternoon is also the worst possible time",
     "anchor_utterance_id": "u19",
     "source": "model",
@@ -1677,8 +1677,8 @@
    "data": {
     "id": "p11",
     "kind": "steelman",
-    "title": "Strongest version of your offer: the canary gets an owner with no extra handoff",
-    "body": "You are already primary on call Sep 19-21, so watching the canary adds no new person to the rotation, and the person watching can also flip the flag.",
+    "title": "I'm already primary on call that weekend, so the canary gets a watcher and a flag-flipper for free. No new handoff.",
+    "body": "turns your on-call into the plan's safety net",
     "quote": "I'm on call this weekend anyway",
     "anchor_utterance_id": "u27",
     "source": "model",
@@ -1807,8 +1807,8 @@
    "data": {
     "id": "p12",
     "kind": "scaffold",
-    "title": "Three things you could say to lock the plan: owner, stop rule, widen date",
-    "body": "1. You watch the canary Saturday; you're already on call.\n2. Stop rule: checkout errors over 0.5% for 5 minutes flips the flag back.\n3. Widen to 100% Monday only if the rule never fired.",
+    "title": "Three ways to lock the plan: owner, stop rule, widen date",
+    "body": "1. I'll watch the canary Saturday, I'm on call anyway.\n2. Stop rule: if checkout errors pass half a percent for five minutes, the flag goes back.\n3. We only widen to everyone Monday if that rule never fired.",
     "quote": "we'd wire the flag to the alert",
     "anchor_utterance_id": "u30",
     "source": "model",
@@ -2424,21 +2424,21 @@
     "u24": {
      "kind": "scaffold",
      "title": "Three things you could say about a 5% canary",
-     "body": "1. A 5% canary answers Bob's \"staging isn't realistic\" with real traffic.\n2. Keep the flag as the rollback path Alice already tested.\n3. Agree the error-rate threshold before Friday so the canary has a stop rule.",
+     "body": "1. Bob, a five percent canary is real traffic, which is exactly what staging can't give us.\n2. The flag stays as our rollback, and Alice already tested it.\n3. Let's agree the error threshold before Friday so the canary has a stop rule.",
      "source": "model",
      "latency_ms": 5130
     },
     "u19": {
      "kind": "scaffold",
      "title": "Three ways you could answer the Friday-afternoon concern",
-     "body": "1. You could offer Friday morning instead, so the first hour lands while everyone is in.\n2. You could point out you're on call this weekend regardless.\n3. You could ask Bob which day he'd pick, and what would make it safe.",
+     "body": "1. What if we go Friday morning instead, so the first hour lands while everyone is in?\n2. I'm on call this weekend regardless, so the watcher is already covered.\n3. Bob, which day would you pick, and what would make it feel safe?",
      "source": "model",
      "latency_ms": 4890
     },
     "u16": {
      "kind": "scaffold",
      "title": "Three things you could say about lock contention",
-     "body": "1. Dual-write avoids long locks; only the swap takes one.\n2. You could propose load-testing just the swap against a prod snapshot.\n3. You could ask Bob what result would convince him.",
+     "body": "1. Dual-write avoids long locks; only the swap takes one.\n2. We could load-test just the swap against a prod snapshot.\n3. Bob, what result would actually convince you?",
      "source": "model",
      "latency_ms": 5020
     }
@@ -2446,7 +2446,7 @@
    "default": {
     "kind": "scaffold",
     "title": "Three things you could say next",
-    "body": "1. You could restate the open question in one sentence so everyone agrees on it.\n2. You could name the one number that would settle it.\n3. You could suggest who checks that number and by when.",
+    "body": "1. Let me restate the open question in one sentence so we agree on it.\n2. There's one number that would settle this. Let's name it.\n3. Who checks that number, and by when?",
     "source": "model",
     "latency_ms": 4760
    }

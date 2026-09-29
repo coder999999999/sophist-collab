@@ -194,3 +194,73 @@ async def test_route_returns_latest_wrap_or_empty() -> None:
         await p.finish_wrap()
         body = (await c.get("/api/collab/wrap")).json()
         assert body["complete"] is True and body["highlights"]
+
+
+# ── Live prizes ──────────────────────────────────────────────────────────
+
+
+async def _prize_events(p: CollabPipeline, bus: EventBus, lines: list[tuple[str, str, float]]) -> list[dict[str, Any]]:
+    q = await bus.open_queue([Topics.COLLAB_PRIZES])
+    for i, (who, text, at) in enumerate(lines):
+        await p.ingest(payload(f"u{i + 1}", who, text, at))
+    return await _events(q)
+
+
+async def test_prize_is_published_when_won_and_when_it_changes_hands() -> None:
+    bus = EventBus()
+    p = make_pipeline(ScriptedProvider(), bus=bus)
+    lines = [("Sam", W50, i * 10) for i in range(10)]  # Sam reaches 500 words on line 10
+    lines += [("Jo", W50, 100 + i * 10) for i in range(11)]  # Jo reaches 550 on line 21
+    events = await _prize_events(p, bus, lines)
+    won = [e for e in events if e["changed"]]
+    assert [e["changed"] for e in won] == [["most_words"], ["most_words"]]
+    assert won[0]["utterance_id"] == "u10"
+    assert won[0]["prizes"][0]["key"] == "L_Sam" and won[0]["prizes"][0]["value"] == 500
+    assert won[1]["utterance_id"] == "u21" and won[1]["prizes"][0]["display_name"] == "Jo"
+    assert p.prizes_payload == events[-1]
+
+
+async def test_quiet_refresh_keeps_counts_current_without_confetti() -> None:
+    bus = EventBus()
+    p = make_pipeline(ScriptedProvider(), bus=bus)
+    lines = [("Sam", W50, i * 10) for i in range(10 + 15)]
+    events = await _prize_events(p, bus, lines)
+    assert len(events) == 2
+    assert events[1]["changed"] == [] and events[1]["prizes"][0]["value"] == 1250
+
+
+async def test_no_prizes_below_thresholds_and_no_last_word() -> None:
+    bus = EventBus()
+    p = make_pipeline(ScriptedProvider(), bus=bus)
+    events = await _prize_events(p, bus, [("Sam", "hi there", 0), ("Jo", "hello", 5)])
+    assert events == []
+    assert all(x["kind"] != "last_word" for x in p.wrap.live())
+
+
+async def test_start_clears_prizes_and_route_serves_them() -> None:
+    cfg = make_config()
+    bus = EventBus()
+    p = make_pipeline(ScriptedProvider(), bus=bus, config=cfg)
+    ctx = Context(config=cfg, bus=bus)
+    ctx.collab_pipeline = p
+    app = FastAPI()
+    app.include_router(build_api_router(ctx), prefix="/api")
+    await _prize_events(p, bus, [("Sam", W50, i * 10) for i in range(10)])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        body = (await c.get("/api/collab/prizes")).json()
+        assert body["prizes"][0]["kind"] == "most_words"
+        await p.start()
+        assert (await c.get("/api/collab/prizes")).json()["prizes"] == []
+    await p.close()
+
+
+async def test_a_tie_does_not_steal_a_prize() -> None:
+    bus = EventBus()
+    p = make_pipeline(ScriptedProvider(), bus=bus)
+    lines = [("Sam", W50, 0)]  # Sam appears first, so plain ties would favour Sam
+    lines += [("Jo", W50, 10 + i * 10) for i in range(10)]  # Jo takes it at 500
+    lines += [("Sam", W50, 110 + i * 10) for i in range(9)]  # Sam ties at 500: stays with Jo
+    lines += [("Sam", W50, 200)]  # Sam passes: moves
+    events = await _prize_events(p, bus, lines)
+    moves = [(e["utterance_id"], e["prizes"][0]["key"]) for e in events if e["changed"]]
+    assert moves == [("u11", "L_Jo"), ("u21", "L_Sam")]

@@ -233,6 +233,13 @@ async def test_explain_without_results_errors_instead_of_paraphrasing() -> None:
     assert provider.calls == []  # never asked the model to make something up
 
 
+async def test_respond_prompt_asks_for_lines_the_user_could_say() -> None:
+    from sophist.collab.deeplane import _RESPOND_SYSTEM
+
+    assert "could actually say" in _RESPOND_SYSTEM
+    assert "Ideas, not a script" not in _RESPOND_SYSTEM
+
+
 async def test_chattiness_scales_trigger_budget() -> None:
     provider = ScriptedProvider()
     provider.default = {"passage": 0, "title": "", "body": ""}
