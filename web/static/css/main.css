@@ -496,6 +496,19 @@ a:hover { color: var(--accent-hover); }
 .start-btn .live-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .start-btn.is-live .live-dot { display: inline-block; animation: pulse 1.6s ease-in-out infinite; }
 
+.presence { display: flex; align-items: center; gap: 10px; }
+.avatars { display: flex; }
+.avatar {
+  width: 28px; height: 28px; margin-left: -6px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600; background: var(--sunk); color: var(--text-2);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.avatar:first-child { margin-left: 0; }
+.avatar.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.presence-more { font-size: 14px; color: var(--text-3); }
+@media (max-width: 600px) { .presence-more { display: none; } }
+
 /* ── Composer ────────────────────────────────────────────────────────────── */
 
 .footer { flex-shrink: 0; background: var(--bg); padding: 12px var(--gutter) calc(20px + env(safe-area-inset-bottom)); }
