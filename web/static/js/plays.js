@@ -219,17 +219,17 @@ export function initPlays(ctx) {
       if (isNew) announce(play);
       return;
     }
-    const stick = conv.shouldStick();
-    if (isNew) store.sealBeatOf(play.anchor_utterance_id);
-    const prev = playBeat.get(play.id);
-    const beatId = attach(play);
-    syncPlay(play.id);
-    if (prev && prev !== beatId) renderBeat(prev);
-    if (beatId) renderBeat(beatId);
-    if (!isNew) return;
-    announce(play);
-    if (stick) conv.scrollToBottom();
-    else if (play.origin === "tap") mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    conv.schedule(() => {
+      if (isNew) store.sealBeatOf(play.anchor_utterance_id);
+      const prev = playBeat.get(play.id);
+      const beatId = attach(play);
+      syncPlay(play.id);
+      if (prev && prev !== beatId) renderBeat(prev);
+      if (beatId) renderBeat(beatId);
+      if (!isNew) return;
+      announce(play);
+      if (play.origin === "tap" && !conv.isAtBottom()) mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
   });
 
   const resyncAll = () => {

@@ -14,3 +14,13 @@ export function isBackchannel(text) {
   const words = String(text || "").toLowerCase().replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/).filter(Boolean);
   return words.length > 0 && words.length <= 3 && words.every((w) => FILLER.has(w));
 }
+
+export const PARTIAL_JOIN_MS = 20000;
+
+export function partialPlacement({ stream, isUser, speaking, last, now }) {
+  if (!last || last.closed) return "pending";
+  if (last.source !== stream || last.isUser !== !!isUser) return "pending";
+  if (!Number.isFinite(last.lastTs) || now - last.lastTs > PARTIAL_JOIN_MS) return "pending";
+  if (speaking && speaking !== last.name) return "pending";
+  return "append";
+}

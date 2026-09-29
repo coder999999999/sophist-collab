@@ -1,10 +1,10 @@
 // Topbar: cost·latency meter (+ ledger popover), cloud warning chip, live
 // dot, Start/Stop — plus the mode chip (+ override popover), which lives in
-// the headline strip but is wired here.
+// the recap block but is wired here.
 
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast, tsMs } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
-import { MODE_HINT, MODE_LABEL, effectiveMode } from "./modes.js";
+import { MODE_HINT, MODE_LABEL, MODE_WORDS, effectiveMode } from "./modes.js";
 
 export function initTopbar(ctx) {
   const { store, transport } = ctx;
@@ -21,8 +21,7 @@ export function initTopbar(ctx) {
   function renderMode() {
     const m = effectiveMode(store);
     const label = MODE_LABEL[m.mode] || m.mode;
-    modeLabel.textContent = label;
-    modeChip.style.setProperty("--conf", String(m.manual ? 1 : 0.35 + 0.65 * Math.max(0, Math.min(1, m.conf))));
+    modeLabel.textContent = MODE_WORDS[m.mode] || label;
     modeChip.setAttribute("aria-label", `Mode: ${label}${m.manual ? " (set by you)" : ""}. Change mode`);
     modeChip.title = `${label}${m.manual ? " · set by you" : ""}`;
     if (!modePop.hidden) syncModePop();

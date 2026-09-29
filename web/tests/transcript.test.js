@@ -13,3 +13,26 @@ test("real content, answers and long lines are not", () => {
     assert.equal(isBackchannel(t), false, t);
   }
 });
+
+import { partialPlacement, PARTIAL_JOIN_MS } from "../static/js/logic/transcript.js";
+
+const base = { stream: "loopback", isUser: false, speaking: null, now: 100_000 };
+const last = { source: "loopback", isUser: false, closed: false, lastTs: 95_000, name: "Alice" };
+
+test("a partial continues the newest open turn on the same stream", () => {
+  assert.equal(partialPlacement({ ...base, last }), "append");
+});
+
+test("otherwise it gets its own pending turn", () => {
+  assert.equal(partialPlacement({ ...base, last: null }), "pending");
+  assert.equal(partialPlacement({ ...base, last: { ...last, closed: true } }), "pending");
+  assert.equal(partialPlacement({ ...base, last: { ...last, source: "mic" } }), "pending");
+  assert.equal(partialPlacement({ ...base, isUser: true, last }), "pending");
+  assert.equal(partialPlacement({ ...base, last: { ...last, lastTs: base.now - PARTIAL_JOIN_MS - 1 } }), "pending");
+  assert.equal(partialPlacement({ ...base, last: { ...last, lastTs: NaN } }), "pending");
+});
+
+test("a different Discord speaker never continues someone else's turn", () => {
+  assert.equal(partialPlacement({ ...base, speaking: "Bob", last }), "pending");
+  assert.equal(partialPlacement({ ...base, speaking: "Alice", last }), "append");
+});

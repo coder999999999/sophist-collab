@@ -312,7 +312,7 @@ export function createStore() {
       beat.uttIds.push(u.id);
       beat.words += words;
     } else {
-      beat = { id: `b-${u.id}`, speaker: key, label: u.speaker_label, isUser: !!u.is_user, uttIds: [u.id], ts: u.timestamp, words, sealed: false };
+      beat = { id: `b-${u.id}`, speaker: key, label: u.speaker_label, isUser: !!u.is_user, source: u.source || "loopback", uttIds: [u.id], ts: u.timestamp, words, sealed: false };
       store.beats.push(beat);
       store.beatById.set(beat.id, beat);
       isNewBeat = true;
@@ -330,7 +330,7 @@ export function createStore() {
     if (i <= 0) return null;
     const u = store.uttById.get(uttId);
     const moved = beat.uttIds.splice(i);
-    const next = { id: `b-${uttId}`, speaker: beat.speaker, label: beat.label, isUser: beat.isUser, uttIds: moved, ts: u?.timestamp, words: beat.words, sealed: beat.sealed };
+    const next = { id: `b-${uttId}`, speaker: beat.speaker, label: beat.label, isUser: beat.isUser, source: beat.source, uttIds: moved, ts: u?.timestamp, words: beat.words, sealed: beat.sealed };
     store.beats.splice(store.beats.indexOf(beat) + 1, 0, next);
     store.beatById.set(next.id, next);
     for (const id of moved) store.uttToBeat.set(id, next);
