@@ -450,3 +450,14 @@ def test_stuck_speaker_does_not_win_later_chunks(client: DiscordRPCClient) -> No
     client._handle_speaking_stop({"user_id": "bob"})
     member = client.speaker_during(window_end_monotonic=1205.0, window_duration_seconds=6.0)
     assert member is not None and member.user_id == "bob"
+
+
+async def test_speaking_changes_publish_state(client: DiscordRPCClient, bus: EventBus) -> None:
+    _member(client, "u1")
+    q = await bus.open_queue([Topics.DISCORD_STATE])
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "SPEAKING_START", "data": {"user_id": "u1"}})
+    await client._dispatch_frame({"cmd": "DISPATCH", "evt": "SPEAKING_STOP", "data": {"user_id": "u1"}})
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert [next(m["speaking"] for m in e.payload["members"] if m["user_id"] == "u1") for e in events] == [True, False]
