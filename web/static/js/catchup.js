@@ -53,14 +53,14 @@ export function initCatchup(ctx) {
     const latest = store.utterances[store.utterances.length - 1];
     if (!latest) return;
     close();
-    if (ctx.isTranscript()) conv.jumpToLive();
+    conv.jumpToLive();
     ctx.actions.startAct({ action: "catch_up", anchorId: latest.id });
   });
 
   // ── Jump to live ──────────────────────────────────────────────────────────
 
   function renderJump() {
-    const show = ctx.isTranscript() && !conv.isAtBottom();
+    const show = !conv.isAtBottom();
     jump.hidden = !show;
     jumpText.textContent = unseen ? `${unseen} new` : "Live";
     jump.setAttribute("aria-label", unseen ? `${unseen} new lines. Jump to live` : "Jump to live");
@@ -102,8 +102,6 @@ export function initCatchup(ctx) {
     if (open) renderPanel();
     renderJump();
   });
-
-  store.on("view", renderJump);
 
   return { openPanel, close, isOpen: () => open };
 }

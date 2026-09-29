@@ -14,8 +14,6 @@ export function initTopbar(ctx) {
   const meter = $("meter");
   const ledgerPop = $("ledger-pop");
   const cloudChip = $("cloud-chip");
-  const live = $("live");
-  const liveLabel = $("live-label");
   const startBtn = $("start-btn");
 
   // ── Mode ──────────────────────────────────────────────────────────────────
@@ -156,33 +154,15 @@ export function initTopbar(ctx) {
   // ── Live + Start/Stop ─────────────────────────────────────────────────────
 
   function renderLive() {
-    let state = store.isListening ? "live" : "stopped";
-    if (store.connection === "closed") state = "reconnecting";
-    live.dataset.state = state;
-    live.title = state === "live" ? "Listening" : state === "reconnecting" ? "Reconnecting to Sophist…" : "Not listening";
-    renderClock();
+    const reconnecting = store.connection === "closed";
     const busy = ctx.capture?.isBusy?.() || false;
-    startBtn.textContent = store.isListening ? "Stop" : "Start";
-    startBtn.classList.toggle("btn-primary", !store.isListening);
-    startBtn.disabled = busy || store.connection === "closed";
-    startBtn.setAttribute("aria-label", store.isListening ? "Stop listening" : "Start listening");
+    $("start-label").textContent = reconnecting ? "Reconnecting…" : store.isListening ? "Stop" : "Start";
+    startBtn.classList.toggle("is-live", store.isListening && !reconnecting);
+    startBtn.disabled = busy || reconnecting;
+    startBtn.setAttribute("aria-label", reconnecting ? "Reconnecting to Sophist" : store.isListening ? "Stop listening" : "Start listening");
     document.body.classList.toggle("is-live", store.isListening);
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
-
-  // Elapsed time while live; "reconnecting" is the only state spelled out.
-  function renderClock() {
-    const state = live.dataset.state;
-    if (state === "reconnecting") { liveLabel.textContent = "reconnecting"; return; }
-    const start = tsMs(store.capture?.started_at);
-    if (state !== "live" || Number.isNaN(start)) { liveLabel.textContent = ""; return; }
-    const s = Math.max(0, Math.floor((transport.now() - start) / 1000));
-    const hh = Math.floor(s / 3600);
-    const mm = Math.floor((s % 3600) / 60);
-    const ss = String(s % 60).padStart(2, "0");
-    liveLabel.textContent = hh ? `${hh}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
-  }
-  setInterval(renderClock, 1000);
 
   // ── Wiring ────────────────────────────────────────────────────────────────
 

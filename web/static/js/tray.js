@@ -1,4 +1,4 @@
-// Pinned tray: footer "★ N pinned" → a native <dialog> list. Pins persist in
+// Pinned tray: Settings → Pinned opens a native <dialog> list. Pins persist in
 // localStorage per capture session (see store.js).
 
 import { $, h, icon, fmtClock, isUrl, shortDomain, shortPath } from "./dom.js";
@@ -7,17 +7,8 @@ import { KIND_LABEL } from "./plays.js";
 export function initTray(ctx) {
   const { store, conv } = ctx;
   const dlg = $("tray");
-  const btn = $("pins-btn");
-  const count = $("pins-count");
   const list = $("tray-list");
   const empty = $("tray-empty");
-
-  function renderCount() {
-    const n = store.pins.length;
-    count.textContent = String(n);
-    btn.hidden = n === 0;
-    btn.setAttribute("aria-label", `${n} pinned. Open pinned items`);
-  }
 
   function render() {
     const items = [...store.pins].reverse();
@@ -52,22 +43,18 @@ export function initTray(ctx) {
       return;
     }
     const target = p.anchor_utterance_id && document.querySelector(`.utt[data-uid="${CSS.escape(p.anchor_utterance_id)}"]`);
-    if (!ctx.isTranscript()) ctx.setTranscript(true);
     if (target) requestAnimationFrame(() => conv.flash(target));
   }
 
-  btn.addEventListener("click", () => {
+  function open() {
     render();
     dlg.showModal();
-  });
+  }
   $("tray-close").addEventListener("click", () => dlg.close());
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) dlg.close();
   });
 
-  store.on("pins", () => {
-    renderCount();
-    if (dlg.open) render();
-  });
-  renderCount();
+  store.on("pins", () => { if (dlg.open) render(); });
+  return { open };
 }

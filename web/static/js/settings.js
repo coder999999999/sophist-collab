@@ -5,6 +5,7 @@
 import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
+import { toggleDevConsole } from "./dev-console.js?v=9";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
@@ -143,10 +144,10 @@ export function initSettings(ctx) {
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Models" }),
         el.modelsBody, el.modelsMissing),
-      h("p", { class: "pop-foot" },
-        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box"),
-        " · ",
-        h("span", { text: "Dev console: Ctrl+`" })));
+      h("div", { class: "pop-foot set-foot" },
+        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); ctx.tray.open(); } }, "Pinned"),
+        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); toggleDevConsole(); } }, "Dev console"),
+        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box")));
     built = true;
   }
 
