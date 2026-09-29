@@ -99,7 +99,6 @@ export function initDrawer(ctx) {
     const who = anchor ? store.speakerName(anchor) : "";
     const show = h("button", { class: "ghost dr-show", type: "button" }, "Show in transcript");
     show.addEventListener("click", () => {
-      if (!ctx.isTranscript()) ctx.setTranscript(true);
       const el = ctx.plays.elementOf(play.id)
         || document.querySelector(`.utt[data-uid="${CSS.escape(play.anchor_utterance_id || "")}"]`);
       if (el) requestAnimationFrame(() => ctx.conv.flash(el));
