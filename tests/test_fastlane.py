@@ -106,13 +106,36 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
     (ev,) = await _drain(q)
     topic = ev.payload
     assert set(topic) == {
-        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup",
-        "anchor_utterance_id", "latency_ms", "ts",
+        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist", "open_question",
+        "speakers", "anchor_utterance_id", "latency_ms", "ts",
     }
+    assert topic["speakers"] == {"Speaker A": "L_Alice", "Speaker B": "L_Bob"}
     assert topic["mode"] == "meeting" and topic["mode_source"] == "auto"
     assert topic["catchup"] == ['Speaker A: "tested rollback on staging"']
     assert topic["anchor_utterance_id"] == "u2"
     assert p.topic == topic
+
+
+async def test_gist_keeps_known_speakers_and_grounded_points() -> None:
+    provider = ScriptedProvider(
+        replies=[
+            fast_reply(
+                gist=[
+                    "Speaker A: rollback was tested on staging",
+                    "Speaker Q: invented person weighs in on rollback",
+                    "Speaker B: quantum pineapples solve everything",
+                    "Speaker B: staging traffic is not realistic",
+                ],
+            )
+        ]
+    )
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    # Only three points are read; the unknown speaker and the ungrounded point go.
+    assert ev.payload["gist"] == ["Speaker A: rollback was tested on staging"]
 
 
 async def test_fabricated_quote_play_is_rejected() -> None:
@@ -180,23 +203,45 @@ async def test_valid_play_published_with_exact_span_and_rebound_anchor() -> None
     assert len(play["title"]) <= 90
 
 
-async def test_observer_mode_drops_participant_plays() -> None:
-    ask = {"kind": "ask", "text": "You could ask how long rollback takes", "quote": "tested rollback on staging", "anchor_id": "u1"}
+async def test_observer_mode_drops_plays_that_need_the_users_words() -> None:
+    point = {"kind": "point", "text": "You could mention your retry fix", "quote": "tested rollback on staging", "anchor_id": "u1"}
     fact = {"kind": "fact", "text": "Rollback was tested on staging only", "quote": "tested rollback on staging", "anchor_id": "u1"}
-    provider = ScriptedProvider(replies=[fast_reply(play=ask), fast_reply(play=fact)])
+    provider = ScriptedProvider(replies=[fast_reply(play=point), fast_reply(play=fact)])
     clock = FakeClock()
     p = make_pipeline(provider, clock=clock)
     p.fast._mode = "meeting"
     await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))  # nobody is the user
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is None
-    assert any("kind_not_allowed:ask" in r for r in parsed.rejected)
-    assert "The user has not spoken" in provider.calls[0]["user"]
-    assert "ask" not in provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert any("kind_not_allowed:point" in r for r in parsed.rejected)
+    assert "The user has not spoken yet" in provider.calls[0]["user"]
+    allowed = provider.calls[0]["user"].split("PLAY KINDS ALLOWED:")[1].split(".")[0]
+    assert "point" not in allowed and "ask" in allowed
 
     await _feed(p, utt("u3", "Alice", LONG + " " + LONG))
     parsed = await p.fast.run_round()
     assert parsed is not None and parsed.play is not None and parsed.play.kind == "fact"
+
+
+async def test_observer_in_debate_still_gets_ask_and_counter() -> None:
+    from sophist.collab.modes import allowed_play_kinds
+
+    assert set(allowed_play_kinds("debate", observer=True)) == {"fact", "counter", "ask"}
+    assert set(allowed_play_kinds("debate", observer=False)) == {"fact", "counter", "steelman", "point", "ask"}
+    assert allowed_play_kinds("interview_candidate", observer=True) == ("ask", "fact")
+
+    counter = {
+        "kind": "counter",
+        "text": "You could counter: staging passing says nothing about prod load",
+        "quote": "tested rollback on staging",
+        "anchor_id": "u1",
+    }
+    provider = ScriptedProvider(replies=[fast_reply(mode="debate", play=counter)])
+    p = make_pipeline(provider)
+    await p.goal_store.update(mode_override="debate")
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", LONG))
+    parsed = await p.fast.run_round()
+    assert parsed is not None and parsed.play is not None and parsed.play.kind == "counter"
 
 
 async def test_mode_override_respected() -> None:
@@ -355,3 +400,26 @@ def test_topic_grounding_rejects_echoed_prompt_example() -> None:
     assert not topic_grounded("Whether to ship the Atlas migration this sprint", lines)
     assert topic_grounded("Luigi's opinion on a Dutch company being bought", lines)
     assert topic_grounded("What is this", lines)  # no content words: nothing to check
+
+
+async def test_open_question_published_capped_and_grounded() -> None:
+    long_q = "Speaker B: is staging traffic realistic enough to trust the rollback timing we measured last week?"
+    provider = ScriptedProvider(replies=[fast_reply(open_question=long_q)])
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+    await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+    await p.fast.run_round()
+    (ev,) = await _drain(q)
+    oq = ev.payload["open_question"]
+    assert oq is not None and len(oq) <= 90 and oq.startswith("Speaker B: is staging traffic")
+
+
+async def test_open_question_dropped_when_ungrounded_or_not_text() -> None:
+    for bad in ["Speaker A: do quantum pineapples dream?", 42, "", None]:
+        provider = ScriptedProvider(replies=[fast_reply(open_question=bad)])
+        p = make_pipeline(provider)
+        q = await p._bus.open_queue([Topics.COLLAB_TOPIC])
+        await _feed(p, utt("u1", "Alice", LONG), utt("u2", "Bob", "staging traffic isn't realistic though"))
+        await p.fast.run_round()
+        (ev,) = await _drain(q)
+        assert ev.payload["open_question"] is None, bad

@@ -1,5 +1,5 @@
-// Capture control, audio device prefs, recording consent, and the calm
-// first-run / "listening…" states that replace an empty conversation.
+// Capture control, audio device prefs, recording consent, and the first-run
+// card shown before the first line arrives.
 
 import { $, h, storageGet, storageSet, toast } from "./dom.js";
 
@@ -72,7 +72,6 @@ export function resolveMic(raw, devices) {
 export function initCapture(ctx) {
   const { store, transport } = ctx;
   const firstrun = $("firstrun");
-  const listening = $("listening");
   const consent = $("fr-consent");
   const frLoop = $("fr-loop");
   const frMic = $("fr-mic");
@@ -113,7 +112,6 @@ export function initCapture(ctx) {
     const showFirst = empty && !live;
     if (showFirst && firstrun.hidden) requestAnimationFrame(() => { $("scroller").scrollTop = 0; });
     firstrun.hidden = !showFirst;
-    listening.hidden = !(empty && live);
     consent.checked = hasConsent();
     frStart.disabled = busy || !consent.checked;
     frStart.textContent = busy ? "Starting…" : "Start listening";

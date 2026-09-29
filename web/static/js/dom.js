@@ -35,7 +35,6 @@ const PATHS = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   external: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>',
-  compact: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="11" width="7" height="7" rx="1"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   terminal: '<path d="M4 17l6-5-6-5"/><path d="M12 19h8"/>',
   arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',

@@ -67,9 +67,11 @@ class CollabGoalUpdate(BaseModel):
 
 
 class BrainAct(BaseModel):
-    action: Literal["lookup", "fact_check", "respond", "explain", "catch_up"]
+    action: Literal["lookup", "fact_check", "respond", "explain", "catch_up", "followup"]
     anchor_utterance_id: str | None = None
     text: str | None = None
+    # followup only: the card the question is about.
+    play_id: str | None = None
 
 
 class PlayFeedback(BaseModel):
@@ -144,9 +146,12 @@ def build_api_router(ctx: Context) -> APIRouter:
     @router.post("/brain/act", status_code=202)
     async def brain_act(body: BrainAct) -> dict:
         p = _pipeline()
-        if body.action != "catch_up" and not body.anchor_utterance_id and not (body.text or "").strip():
+        if body.action == "followup":
+            if not body.play_id or not (body.text or "").strip():
+                raise HTTPException(400, "Open a card and type a question first.")
+        elif body.action != "catch_up" and not body.anchor_utterance_id and not (body.text or "").strip():
             raise HTTPException(400, "Tap a line or select some text first.")
-        request_id = p.act(body.action, body.anchor_utterance_id, body.text)
+        request_id = p.act(body.action, body.anchor_utterance_id, body.text, play_id=body.play_id)
         return {"request_id": request_id}
 
     @router.post("/collab/feedback", status_code=204)

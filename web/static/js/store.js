@@ -8,6 +8,9 @@
 import { storageGet, storageSet, tsMs } from "./dom.js";
 
 const PIN_PREFIX = "sophist:pins:";
+// A beat is one paragraph. Past this many words the next line starts a new
+// paragraph (same speaker, no name repeated), so long monologues stay readable.
+const PARAGRAPH_WORDS = 60;
 const SESSION_KEY = "sophist:session";
 
 function laneBlank() {
@@ -35,6 +38,7 @@ export function createStore() {
     // brain
     plays: new Map(),
     playOrder: [],
+    children: new Map(), // parent play id → [answer play ids], oldest first
     topic: null,
     acts: new Map(),
     ledger: { calls: 0, cost: 0, lanes: { fast: laneBlank(), deep: laneBlank() }, recent: [] },
@@ -46,6 +50,7 @@ export function createStore() {
     devices: null,
     connection: "connecting",
     loadedMidSession: false,
+    joinedAfter: null, // {uttId, ts}: the last line before this page opened mid-call
     sessionKey: null,
     rebuilding: true,
 
@@ -83,6 +88,7 @@ export function createStore() {
       store.uttToBeat = new Map();
       store.plays = new Map();
       store.playOrder = [];
+      store.children = new Map();
       store.acts = new Map();
 
       const utts = snap.utterances || [];
@@ -95,12 +101,30 @@ export function createStore() {
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
 
-      for (const u of utts) addUtterance(u);
-      for (const p of snap.plays || []) addPlay(p);
+      // "Joined late" only counts for a fresh page load, not for a WS blip.
+      if (snap.initial) {
+        store.loadedMidSession = store.isListening && utts.length > 0;
+        store.joinedAfter = store.loadedMidSession
+          ? { uttId: utts[utts.length - 1].id, ts: new Date().toISOString() }
+          : null;
+      }
+
+      // Interleave by time so a card closes the paragraph it landed in, the
+      // same way it did live.
+      const plays = [...(snap.plays || [])].sort((a, b) => (tsMs(a.ts) || 0) - (tsMs(b.ts) || 0));
+      let pi = 0;
+      for (const u of utts) {
+        const ut = tsMs(u.timestamp);
+        while (pi < plays.length && !Number.isNaN(ut) && tsMs(plays[pi].ts) <= ut) {
+          if (!plays[pi].parent_id) store.sealBeatOf(plays[pi].anchor_utterance_id);
+          addPlay(plays[pi++]);
+        }
+        addUtterance(u);
+      }
+      while (pi < plays.length) addPlay(plays[pi++]);
+      if (store.joinedAfter && !store.uttById.has(store.joinedAfter.uttId)) store.joinedAfter = null;
       loadLedger(snap.ledger);
 
-      // "Joined late" only counts for a fresh page load, not for a WS blip.
-      if (snap.initial) store.loadedMidSession = store.isListening && utts.length > 0;
       resolveSession();
       store.emit("reset");
     },
@@ -165,8 +189,15 @@ export function createStore() {
           break;
         }
         case "speaker.merged": {
-          for (const u of store.utterances) if (u.speaker_label === d.src_label) u.speaker_label = d.dst_label;
-          for (const b of store.beats) if (b.speaker === d.src_label) b.speaker = d.dst_label;
+          for (const u of store.utterances) {
+            if (u.speaker_label !== d.src_label) continue;
+            u.speaker_label = d.dst_label;
+            if (d.dst_display) u.display_name = d.dst_display;
+          }
+          for (const b of store.beats) {
+            if (b.speaker === d.src_label) b.speaker = d.dst_label;
+            if (b.label === d.src_label) b.label = d.dst_label;
+          }
           store.emit("speaker", d);
           break;
         }
@@ -204,6 +235,54 @@ export function createStore() {
       return null;
     },
 
+    // Close the paragraph holding this utterance (or the latest one) so the
+    // next line starts below whatever was just attached to it. Without this,
+    // a card or a "Looking up…" line under a long monologue sits at the
+    // bottom while new words land above it, and the transcript looks frozen.
+    sealBeatOf(uttId) {
+      const last = store.beats[store.beats.length - 1];
+      const beat = (uttId && store.uttToBeat.get(uttId)) || last;
+      if (beat && beat === last) beat.sealed = true;
+    },
+
+    // The brain only ever sees "Speaker A" / "You"; the topic payload maps
+    // each pseudonym back to a speaker_label so quotes can show real names.
+    resolveSpeaker(who) {
+      const w = String(who || "").trim();
+      if (!w) return "";
+      if (w === "You") return "You";
+      const label = store.topic?.speakers?.[w];
+      if (!label) return w;
+      for (let i = store.utterances.length - 1; i >= 0; i--) {
+        const u = store.utterances[i];
+        if (u.speaker_label === label) return store.speakerName(u);
+      }
+      return w;
+    },
+
+    // Latest summary points as [{who, text}], names resolved.
+    gistPoints() {
+      const raw = Array.isArray(store.topic?.gist) ? store.topic.gist.filter(Boolean) : [];
+      return raw.map((s) => {
+        const m = /^([^:]{1,24}):\s*(.+)$/.exec(s);
+        return m ? { who: store.resolveSpeaker(m[1]), text: m[2] } : { who: "", text: s };
+      });
+    },
+
+    // Latest recap quotes as [{who, quote}], names resolved.
+    catchupQuotes() {
+      const raw = Array.isArray(store.topic?.catchup) ? store.topic.catchup.filter(Boolean) : [];
+      return raw.map((s) => {
+        const m = /^(.*?):\s*["“](.*)["”]\s*$/.exec(s);
+        if (m) return { who: store.resolveSpeaker(m[1]), quote: m[2] };
+        return { who: "", quote: String(s).replace(/^["“]|["”]$/g, "") };
+      });
+    },
+
+    childrenOf(playId) {
+      return (store.children.get(playId) || []).map((id) => store.plays.get(id)).filter(Boolean);
+    },
+
     // ── Pins ──────────────────────────────────────────────────────────────
     isPinned(id) {
       return store.pins.some((p) => p.id === id);
@@ -232,11 +311,15 @@ export function createStore() {
     const last = store.beats[store.beats.length - 1];
     let beat;
     let isNewBeat = false;
-    if (last && last.speaker === key && !store.breaks.has(u.id)) {
+    const words = String(u.text || "").split(/\s+/).filter(Boolean).length;
+    const lastUttId = last ? last.uttIds[last.uttIds.length - 1] : null;
+    if (last && last.speaker === key && !last.sealed && last.words < PARAGRAPH_WORDS
+        && !store.breaks.has(u.id) && lastUttId !== store.joinedAfter?.uttId) {
       beat = last;
       beat.uttIds.push(u.id);
+      beat.words += words;
     } else {
-      beat = { id: `b-${u.id}`, speaker: key, label: u.speaker_label, isUser: !!u.is_user, uttIds: [u.id], ts: u.timestamp };
+      beat = { id: `b-${u.id}`, speaker: key, label: u.speaker_label, isUser: !!u.is_user, source: u.source || "loopback", uttIds: [u.id], ts: u.timestamp, words, sealed: false };
       store.beats.push(beat);
       store.beatById.set(beat.id, beat);
       isNewBeat = true;
@@ -254,7 +337,7 @@ export function createStore() {
     if (i <= 0) return null;
     const u = store.uttById.get(uttId);
     const moved = beat.uttIds.splice(i);
-    const next = { id: `b-${uttId}`, speaker: beat.speaker, label: beat.label, isUser: beat.isUser, uttIds: moved, ts: u?.timestamp };
+    const next = { id: `b-${uttId}`, speaker: beat.speaker, label: beat.label, isUser: beat.isUser, source: beat.source, uttIds: moved, ts: u?.timestamp, words: beat.words, sealed: beat.sealed };
     store.beats.splice(store.beats.indexOf(beat) + 1, 0, next);
     store.beatById.set(next.id, next);
     for (const id of moved) store.uttToBeat.set(id, next);
@@ -262,11 +345,18 @@ export function createStore() {
   }
 
   function addPlay(p) {
-    if (!store.plays.has(p.id)) store.playOrder.push(p.id);
+    const isNew = !store.plays.has(p.id);
+    if (isNew) store.playOrder.push(p.id);
     store.plays.set(p.id, p);
+    if (isNew && p.parent_id) {
+      if (!store.children.has(p.parent_id)) store.children.set(p.parent_id, []);
+      store.children.get(p.parent_id).push(p.id);
+    }
     if (store.playOrder.length > 400) {
       const drop = store.playOrder.shift();
+      const gone = store.plays.get(drop);
       store.plays.delete(drop);
+      if (gone?.parent_id) store.children.set(gone.parent_id, (store.children.get(gone.parent_id) || []).filter((id) => id !== drop));
     }
   }
 
@@ -331,6 +421,7 @@ export function createStore() {
   }
 
   function startNewSession(key) {
+    store.joinedAfter = null;
     setSession(key);
   }
 
