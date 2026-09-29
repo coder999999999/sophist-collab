@@ -55,3 +55,25 @@ test("one card open: the newest fresh, undismissed one", () => {
   assert.equal(pickExpanded([{ id: "x", ts: now - 400_000, dismissed: false }], now, 300_000), null);
   assert.equal(pickExpanded([], now, 300_000), null);
 });
+
+import { shouldAutoFold, nextCard } from "../static/js/logic/callouts.js";
+
+test("only an auto-opened card folds itself when it goes stale", () => {
+  assert.equal(shouldAutoFold({ id: "a", stale: true, userOpened: false }), true);
+  assert.equal(shouldAutoFold({ id: "a", stale: true, userOpened: true }), false);
+  assert.equal(shouldAutoFold({ id: "a", stale: false, userOpened: false }), false);
+  assert.equal(shouldAutoFold({ id: null, stale: true, userOpened: false }), false);
+});
+
+test("Another steps to the next older card of the same look, wrapping, skipping dismissed", () => {
+  const cards = [
+    { id: "s1", look: "suggest", dismissed: false },
+    { id: "a1", look: "angle", dismissed: false },
+    { id: "s2", look: "suggest", dismissed: true },
+    { id: "s3", look: "suggest", dismissed: false },
+  ];
+  assert.equal(nextCard(cards, "s3"), "s1");
+  assert.equal(nextCard(cards, "s1"), "s3");
+  assert.equal(nextCard(cards, "a1"), null);
+  assert.equal(nextCard(cards, "zz"), null);
+});

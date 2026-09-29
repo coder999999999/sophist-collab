@@ -56,3 +56,19 @@ export function pickExpanded(cards, now, staleMs) {
   }
   return null;
 }
+
+// The 15 s stale sweep only folds a card the app opened, never one you did.
+export function shouldAutoFold({ id, stale, userOpened }) {
+  return !!id && stale && !userOpened;
+}
+
+// "Another": the next older card of the same look, wrapping to the newest.
+export function nextCard(cards, currentId) {
+  const cur = cards.find((c) => c.id === currentId);
+  if (!cur) return null;
+  const same = cards.filter((c) => c.look === cur.look && !c.dismissed && c.id !== currentId);
+  if (!same.length) return null;
+  const i = cards.indexOf(cur);
+  const older = same.filter((c) => cards.indexOf(c) < i);
+  return (older.length ? older[older.length - 1] : same[same.length - 1]).id;
+}

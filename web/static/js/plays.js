@@ -5,7 +5,7 @@
 // through a throttled aria-live region.
 
 import { $, h, toast, tsMs } from "./dom.js";
-import { calloutLook, findTerm, pickExpanded } from "./logic/callouts.js";
+import { calloutLook, findTerm, pickExpanded, shouldAutoFold, nextCard } from "./logic/callouts.js";
 import { buildCallout } from "./callouts.js";
 
 export const KIND_LABEL = {
@@ -28,6 +28,7 @@ export function initPlays(ctx) {
   const termButtons = new Map(); // play id → the dotted term button in the line
   const moreBtns = new Map(); // beat id → "+N earlier" button
   let expandedCard = null;
+  let userOpened = false; // the open card was opened by a tap, not auto-picked
 
   const isCard = (play) => !!play && !play.parent_id;
 
@@ -67,22 +68,42 @@ export function initPlays(ctx) {
   function cardList() {
     return store.playOrder.map((id) => store.plays.get(id))
       .filter((p) => p && CARD_LOOKS.has(calloutLook(p)))
-      .map((p) => ({ id: p.id, ts: tsMs(p.ts), dismissed: store.ui.dismissed.has(p.id) }));
+      .map((p) => ({ id: p.id, ts: tsMs(p.ts), look: calloutLook(p), dismissed: store.ui.dismissed.has(p.id) }));
   }
 
-  function setExpanded(id) {
-    expandedCard = id;
-    for (const [pid, v] of mainViews) if (CARD_LOOKS.has(v.look)) v.setExpanded(pid === id);
+  // Folding and unfolding changes heights inside the scroller, so it goes
+  // through the writer to keep the reader's line still.
+  function setExpanded(id, { byUser = false } = {}) {
+    conv.mutate(() => {
+      expandedCard = id;
+      userOpened = byUser && id != null;
+      for (const [pid, v] of mainViews) if (CARD_LOOKS.has(v.look)) v.setExpanded(pid === id);
+    });
+  }
+
+  function autoExpand() {
+    setExpanded(pickExpanded(cardList(), transport.now(), STALE_MS));
   }
 
   function toggleCard(id) {
-    setExpanded(expandedCard === id ? null : id);
+    setExpanded(expandedCard === id ? null : id, { byUser: true });
+  }
+
+  function anotherCard(id) {
+    const next = nextCard(cardList(), id);
+    if (!next) {
+      toast("No other suggestions yet", { timeout: 2500 });
+      return;
+    }
+    setExpanded(next, { byUser: true });
+    const el = mainViews.get(next)?.root;
+    if (el) conv.flash(el);
   }
 
   function viewFor(play) {
     let v = mainViews.get(play.id);
     if (!v) {
-      v = buildCallout(play, calloutLook(play), ctx, { expanded: play.id === expandedCard, onToggle: toggleCard });
+      v = buildCallout(play, calloutLook(play), ctx, { expanded: play.id === expandedCard, onToggle: toggleCard, onAnother: anotherCard });
       mainViews.set(play.id, v);
     }
     return v;
@@ -180,7 +201,7 @@ export function initPlays(ctx) {
   function dismiss(id) {
     const beatId = playBeat.get(id);
     store.ui.dismissed.add(id);
-    if (expandedCard === id) setExpanded(pickExpanded(cardList(), transport.now(), STALE_MS));
+    if (expandedCard === id) autoExpand();
     if (beatId) conv.mutate(() => renderBeat(beatId));
     toast("Dismissed", {
       timeout: 8000,
@@ -225,6 +246,7 @@ export function initPlays(ctx) {
     termButtons.clear();
     moreBtns.clear();
     expandedCard = pickExpanded(cardList(), transport.now(), STALE_MS);
+    userOpened = false;
     for (const id of store.playOrder) {
       const play = store.plays.get(id);
       if (isCard(play)) attach(play);
@@ -237,15 +259,17 @@ export function initPlays(ctx) {
       if (isNew) announce(play);
       return;
     }
+    // Seal now, not at the next frame: a line that arrives before then must
+    // start below the card, or the card sits where new speech lands.
+    if (isNew) store.sealBeatOf(play.anchor_utterance_id);
     conv.schedule(() => {
-      if (isNew) store.sealBeatOf(play.anchor_utterance_id);
       const prev = playBeat.get(play.id);
       const beatId = attach(play);
       if (!isNew) mainViews.delete(play.id);
       if (prev && prev !== beatId) renderBeat(prev);
       if (beatId) renderBeat(beatId);
       if (!isNew) return;
-      if (CARD_LOOKS.has(calloutLook(play))) setExpanded(pickExpanded(cardList(), transport.now(), STALE_MS));
+      if (CARD_LOOKS.has(calloutLook(play)) && !userOpened) autoExpand();
       announce(play);
       if (play.origin === "tap" && !conv.isAtBottom()) mainViews.get(play.id)?.root.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
@@ -275,7 +299,7 @@ export function initPlays(ctx) {
   }));
 
   setInterval(() => {
-    if (expandedCard && isStale(store.plays.get(expandedCard))) setExpanded(null);
+    if (shouldAutoFold({ id: expandedCard, stale: isStale(store.plays.get(expandedCard)), userOpened })) setExpanded(null);
   }, 15000);
 
   return {

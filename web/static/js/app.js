@@ -154,7 +154,7 @@ function initToolbar(ctx) {
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 // Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
-// j/k or ↑/↓ move through callouts, Enter opens one, / focuses the box,
+// j/k move through callouts, Enter opens one, / focuses the box,
 // c = Catch me up, r = Help me chime in. Never while typing.
 
 function initKeyboard(ctx) {
@@ -196,10 +196,10 @@ function initKeyboard(ctx) {
     if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
     let handled = true;
     switch (e.key) {
-      case "j": case "ArrowDown":
+      case "j":
         handled = moveCard(1);
         break;
-      case "k": case "ArrowUp":
+      case "k":
         handled = moveCard(-1);
         break;
       case "/":
