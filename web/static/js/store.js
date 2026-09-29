@@ -50,6 +50,7 @@ export function createStore() {
     devices: null,
     connection: "connecting",
     loadedMidSession: false,
+    joinedAfter: null, // {uttId, ts}: the last line before this page opened mid-call
     sessionKey: null,
     rebuilding: true,
 
@@ -100,6 +101,14 @@ export function createStore() {
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
 
+      // "Joined late" only counts for a fresh page load, not for a WS blip.
+      if (snap.initial) {
+        store.loadedMidSession = store.isListening && utts.length > 0;
+        store.joinedAfter = store.loadedMidSession
+          ? { uttId: utts[utts.length - 1].id, ts: new Date().toISOString() }
+          : null;
+      }
+
       // Interleave by time so a card closes the paragraph it landed in, the
       // same way it did live.
       const plays = [...(snap.plays || [])].sort((a, b) => (tsMs(a.ts) || 0) - (tsMs(b.ts) || 0));
@@ -113,10 +122,9 @@ export function createStore() {
         addUtterance(u);
       }
       while (pi < plays.length) addPlay(plays[pi++]);
+      if (store.joinedAfter && !store.uttById.has(store.joinedAfter.uttId)) store.joinedAfter = null;
       loadLedger(snap.ledger);
 
-      // "Joined late" only counts for a fresh page load, not for a WS blip.
-      if (snap.initial) store.loadedMidSession = store.isListening && utts.length > 0;
       resolveSession();
       store.emit("reset");
     },
@@ -297,7 +305,9 @@ export function createStore() {
     let beat;
     let isNewBeat = false;
     const words = String(u.text || "").split(/\s+/).filter(Boolean).length;
-    if (last && last.speaker === key && !last.sealed && last.words < PARAGRAPH_WORDS && !store.breaks.has(u.id)) {
+    const lastUttId = last ? last.uttIds[last.uttIds.length - 1] : null;
+    if (last && last.speaker === key && !last.sealed && last.words < PARAGRAPH_WORDS
+        && !store.breaks.has(u.id) && lastUttId !== store.joinedAfter?.uttId) {
       beat = last;
       beat.uttIds.push(u.id);
       beat.words += words;
@@ -404,6 +414,7 @@ export function createStore() {
   }
 
   function startNewSession(key) {
+    store.joinedAfter = null;
     setSession(key);
   }
 

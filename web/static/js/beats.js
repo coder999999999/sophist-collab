@@ -2,6 +2,7 @@
 // Incremental DOM only; a full render happens on reset (reconnect).
 
 import { $, h, fmtClock } from "./dom.js";
+import { isBackchannel, SETTLE_AFTER } from "./logic/transcript.js";
 
 const BOTTOM_SLOP = 80;
 
@@ -11,6 +12,7 @@ export function initConversation(ctx) {
   const spine = $("spine");
   const parts = new Map(); // beat id → { el, head, name, sr, time, text, plays, work }
   const dividers = new Map(); // anchor utterance id → element
+  const beatEls = [];
   const bottomListeners = [];
   let atBottom = true;
   let scrollQueued = false;
@@ -68,18 +70,19 @@ export function initConversation(ctx) {
     requestAnimationFrame(step);
   }
 
-  function buildDivider(t) {
-    return h("div", { class: "divider", role: "separator", "aria-label": `New topic: ${t.topic}`, dataset: { anchor: t.anchor_utterance_id } },
-      h("span", { class: "divider-label", text: "topic" }),
-      h("span", { class: "divider-text", text: t.topic }),
-      h("span", { class: "divider-line", "aria-hidden": "true" }),
-      h("span", { class: "divider-time", text: fmtClock(t.ts) }));
+  function uttSpan(u) {
+    return h("span", { class: "utt", dataset: { uid: u.id }, title: fmtClock(u.timestamp, true), text: u.text });
   }
 
   function appendUtt(p, u) {
     if (!u) return;
     if (p.text.childNodes.length) p.text.append(" ");
-    p.text.append(h("span", { class: "utt", dataset: { uid: u.id }, title: fmtClock(u.timestamp, true), text: u.text }));
+    p.text.append(uttSpan(u));
+  }
+
+  function markBackchannel(beat, p) {
+    const only = beat.uttIds.length === 1 ? store.uttById.get(beat.uttIds[0]) : null;
+    p.el.classList.toggle("bc", !!only && isBackchannel(only.text));
   }
 
   function buildBeat(beat) {
@@ -88,17 +91,35 @@ export function initConversation(ctx) {
     const el = h("article", { class: beat.isUser ? "beat user" : "beat", dataset: { beatId: beat.id, spk: beat.speaker } });
     el.style.setProperty("--spk", store.speakerColor(beat.label, beat.isUser));
     const nameEl = h("span", { class: "name", text: name });
-    const head = h("div", { class: "beat-head", "aria-hidden": "true" }, h("span", { class: "dot" }), nameEl);
+    const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp) });
+    const who = h("div", { class: "beat-who", "aria-hidden": "true" }, nameEl, time, h("span", { class: "beat-status", text: "talking" }));
     const sr = h("span", { class: "sr-only", text: `${name}: ` });
-    const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp, true) });
     const text = h("p", { class: "beat-text", tabindex: "0", "aria-describedby": "beat-hint" });
     const plays = h("div", { class: "beat-plays" });
     const work = h("div", { class: "beat-work" });
-    el.append(head, time, sr, text, plays, work);
-    const p = { el, head, name: nameEl, sr, time, text, plays, work };
+    el.append(who, h("div", { class: "beat-body" }, sr, text, plays, work));
+    const p = { el, head: who, name: nameEl, sr, time, text, plays, work };
     parts.set(beat.id, p);
     for (const id of beat.uttIds) appendUtt(p, store.uttById.get(id));
+    markBackchannel(beat, p);
     return p;
+  }
+
+  function trackBeat(el) {
+    beatEls.push(el);
+    if (beatEls.length > SETTLE_AFTER) beatEls[beatEls.length - 1 - SETTLE_AFTER].classList.add("settled");
+  }
+
+  function buildSep(text, extra = {}) {
+    return h("div", { class: "sep", role: "separator", ...extra }, h("span", { class: "sep-text", text }));
+  }
+
+  function buildDivider(t) {
+    return buildSep(`${t.topic} · ${fmtClock(t.ts)}`, { "aria-label": `New topic: ${t.topic}`, dataset: { anchor: t.anchor_utterance_id } });
+  }
+
+  function buildJoined(j) {
+    return buildSep(`You joined at ${fmtClock(j.ts)}`, { dataset: { joined: "1" } });
   }
 
   function refreshHead(beatId) {
@@ -106,15 +127,16 @@ export function initConversation(ctx) {
     const beat = store.beatById.get(beatId);
     if (!p || !beat) return;
     const prev = p.el.previousElementSibling;
-    const continues = prev && prev.classList.contains("beat") && prev.dataset.spk === beat.speaker;
-    p.head.hidden = beat.isUser || continues;
+    p.el.classList.toggle("cont", !!prev && prev.classList.contains("beat") && prev.dataset.spk === beat.speaker);
   }
 
   function renderAll() {
     parts.clear();
     dividers.clear();
+    beatEls.length = 0;
     const frag = document.createDocumentFragment();
     let prevKey = null;
+    const joined = store.joinedAfter;
     for (const beat of store.beats) {
       const p = buildBeat(beat);
       const brk = store.breaks.get(beat.uttIds[0]);
@@ -124,10 +146,16 @@ export function initConversation(ctx) {
         frag.append(d);
         prevKey = null;
       }
-      p.head.hidden = beat.isUser || prevKey === beat.speaker;
+      p.el.classList.toggle("cont", prevKey === beat.speaker);
       prevKey = beat.speaker;
       frag.append(p.el);
+      beatEls.push(p.el);
+      if (joined && beat.uttIds.includes(joined.uttId)) {
+        frag.append(buildJoined(joined));
+        prevKey = null;
+      }
     }
+    for (const el of beatEls.slice(0, -SETTLE_AFTER)) el.classList.add("settled");
     spine.replaceChildren(frag);
     setAtBottom(true);
     scrollToBottom();
@@ -163,9 +191,11 @@ export function initConversation(ctx) {
         spine.append(d);
       }
       spine.append(p.el);
+      trackBeat(p.el);
       refreshHead(beat.id);
     } else {
       appendUtt(parts.get(beat.id), utt);
+      markBackchannel(beat, parts.get(beat.id));
     }
     if (stick) scrollToBottom();
   });
@@ -182,6 +212,8 @@ export function initConversation(ctx) {
     }
     const p = buildBeat(to);
     src.el.after(p.el);
+    trackBeat(p.el);
+    markBackchannel(from, src);
     refreshHead(to.id);
   });
 
