@@ -1,7 +1,7 @@
 // Plays as callouts under the beat that holds anchor_utterance_id
 // (logic/callouts.js decides the look). Short facts become dotted terms in
-// the line; at most one "you could" / "another angle" card is open; the
-// drawer (js/drawer.js) is the dig-in surface. New plays are announced
+// the line; at most one "say it" card is open; every callout opens its
+// detail (sources, follow-ups, ask box) in place. New plays are announced
 // through a throttled aria-live region.
 
 import { $, h, toast, tsMs } from "./dom.js";
@@ -186,14 +186,40 @@ export function initPlays(ctx) {
   }
 
   function isStale(play) {
-    if (!play || play.origin === "tap" || store.isPinned(play.id) || ctx.drawer?.isOpen(play.id)) return false;
+    if (!play || play.origin === "tap" || store.isPinned(play.id) || mainViews.get(play.id)?.isDetailOpen()) return false;
     const t = tsMs(play.ts);
     return !Number.isNaN(t) && transport.now() - t > STALE_MS;
   }
 
-  // The drawer marks the card it shows.
-  function syncPlay(id) {
-    mainViews.get(id)?.root.classList.toggle("active", !!ctx.drawer?.isOpen(id));
+  // Scroll to a play's callout, open it and flash it (the pinned tray).
+  function reveal(id) {
+    const play = store.plays.get(id);
+    if (!play) return false;
+    const beatId = playBeat.get(id);
+    if (beatId) {
+      store.ui.showAllBeats.add(beatId);
+      if (calloutLook(play) === "term") store.ui.revealed.add(id);
+      conv.mutate(() => renderBeat(beatId));
+    }
+    const v = mainViews.get(id);
+    if (!v) return false;
+    if (CARD_LOOKS.has(v.look)) setExpanded(id, { byUser: true });
+    v.openDetail?.();
+    v.root.scrollIntoView({ block: "center", behavior: "smooth" });
+    requestAnimationFrame(() => conv.flash(v.root));
+    return true;
+  }
+
+  // Esc: close whichever detail is open. True when something closed.
+  function closeOpen() {
+    let closed = false;
+    for (const v of mainViews.values()) {
+      if (v.isDetailOpen?.()) {
+        v.closeDetail();
+        closed = true;
+      }
+    }
+    return closed;
   }
 
   // ── Dismiss ───────────────────────────────────────────────────────────────
@@ -254,8 +280,20 @@ export function initPlays(ctx) {
     for (const beatId of beatPlays.keys()) renderBeat(beatId);
   });
 
+  store.on("speaker", () => {
+    // Names in labels and quotes: rebuild views lazily on next render.
+    for (const [id, v] of mainViews) {
+      if (v.look === "quiet" || v.look === "away") continue;
+      const beatId = playBeat.get(id);
+      mainViews.delete(id);
+      if (beatId) conv.schedule(() => renderBeat(beatId));
+    }
+  });
+
   store.on("play", ({ play, isNew }) => {
     if (!isCard(play)) {
+      // An answer: thread it under its card, in place.
+      mainViews.get(play.parent_id)?.refresh?.();
       if (isNew) announce(play);
       return;
     }
@@ -298,13 +336,21 @@ export function initPlays(ctx) {
     renderBeat(to.id);
   }));
 
+  store.on("act", (a) => {
+    for (const v of mainViews.values()) v.onAct?.(a);
+  });
+  store.on("pins", () => {
+    for (const v of mainViews.values()) v.refreshVotes?.();
+  });
+
   setInterval(() => {
     if (shouldAutoFold({ id: expandedCard, stale: isStale(store.plays.get(expandedCard)), userOpened })) setExpanded(null);
   }, 15000);
 
   return {
-    syncPlay,
     dismiss,
+    reveal,
+    closeOpen,
     // The callout (or term) for a play in the conversation, if rendered.
     elementOf: (id) => mainViews.get(id)?.root || termButtons.get(id) || null,
   };

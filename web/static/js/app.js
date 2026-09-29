@@ -19,7 +19,6 @@ import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
 import { initRecap } from "./recap.js";
-import { initDrawer } from "./drawer.js";
 import { initTray } from "./tray.js";
 import { initDiscord } from "./discord.js";
 import { speakingName } from "./logic/presence.js";
@@ -42,7 +41,6 @@ async function main() {
   ctx.conv = initConversation(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
-  ctx.drawer = initDrawer(ctx);
   ctx.catchup = initCatchup(ctx);
   initAway(ctx);
   ctx.wrap = initWrap(ctx);
@@ -181,11 +179,11 @@ function initKeyboard(ctx) {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;
     if (e.key === "Escape") {
-      if (document.querySelector("dialog[open]:not(.drawer)")) return; // native modal handles Esc
+      if (document.querySelector("dialog[open]")) return; // native modal handles Esc
       if (isPopoverOpen()) {
         closePopover();
-      } else if (ctx.drawer.isOpen()) {
-        ctx.drawer.close();
+      } else if (ctx.plays.closeOpen()) {
+        /* an in-place detail closed */
       } else if (ctx.catchup.isOpen()) {
         ctx.catchup.close({ restoreFocus: true });
       } else if (ctx.actions.hasSelection()) {
@@ -201,7 +199,7 @@ function initKeyboard(ctx) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-    if (document.querySelector("dialog[open]:not(.drawer)") || isPopoverOpen()) return;
+    if (document.querySelector("dialog[open]") || isPopoverOpen()) return;
     let handled = true;
     switch (e.key) {
       case "j":

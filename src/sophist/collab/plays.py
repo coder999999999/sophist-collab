@@ -19,6 +19,10 @@ from typing import Any
 from .modes import FAST_PLAY_KINDS, MODES
 
 TITLE_MAX = 90
+# A fast-lane line the user could say out loud; it is the card's title
+# and must survive whole, so it gets more room than a deep-lane headline.
+SAY_MAX = 160
+WHY_MAX = 80
 FAST_TEXT_MAX = 180
 QUOTE_MAX = 100
 
@@ -100,6 +104,9 @@ class PlayCandidate:
     text: str
     quote: str
     anchor_id: str
+    # One short reason the line helps right now ("he named the risk, not
+    # a number"). Empty for facts and reminders.
+    why: str = ""
 
 
 @dataclass(slots=True)
@@ -240,10 +247,11 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
         "properties": {
             "kind": {"type": "string", "enum": list(FAST_PLAY_KINDS)},
             "text": {"type": "string"},
+            "why": {"type": "string"},
             "quote": {"type": "string"},
             "anchor_id": {"type": "string"},
         },
-        "required": ["kind", "text", "quote", "anchor_id"],
+        "required": ["kind", "text", "why", "quote", "anchor_id"],
         "additionalProperties": False,
     }
     return {
@@ -461,4 +469,5 @@ def _validate_play(
     aq = _anchor_and_quote(item, lines, ids, "play")
     if isinstance(aq, str):
         return aq
-    return PlayCandidate(kind=kind, text=text, quote=aq[1], anchor_id=aq[0])
+    why = clip(str(item.get("why") or ""), WHY_MAX)
+    return PlayCandidate(kind=kind, text=text, quote=aq[1], anchor_id=aq[0], why=why)

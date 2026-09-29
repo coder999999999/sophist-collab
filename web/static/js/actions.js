@@ -202,7 +202,7 @@ export function initActions(ctx) {
   }
 
   // Returns the request id, or null when the backend refused. `quiet` skips
-  // the progress lines (the drawer shows its own for follow-ups).
+  // the progress lines (a callout shows its own for follow-ups).
   async function startAct({ action, anchorId = null, text = null, beatId = null, playId = null, quiet = false }) {
     const body = { action, anchor_utterance_id: anchorId, text: text || null };
     if (playId) body.play_id = playId;
@@ -246,7 +246,7 @@ export function initActions(ctx) {
   }
 
   function renderAct(a) {
-    if (a.action === "followup") return; // the drawer owns follow-up progress
+    if (a.action === "followup") return; // the callout owns follow-up progress
     let line = lines.get(a.request_id);
     if (!line) {
       const home = homes.get(a.request_id) || store.beatOfUtterance(a.anchor_utterance_id)?.id || store.beats[store.beats.length - 1]?.id;
