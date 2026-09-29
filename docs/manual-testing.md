@@ -137,48 +137,58 @@ machine where someone is on a call.
 6. A 5-person call: when the 4th label appears, one `error` event warns about
    the 4-speaker cap and suggests `backend: pyannote`.
 
-## Sidekick UI (stream, headline, drawer, tool bar)
+## Hangout view (recap, transcript, callouts, presence)
 
 Most of this runs without hardware: open
-`http://localhost:8765/?demo=1&join=1` (scripted call, loops) or serve
-`web/static` with `python -m http.server 8771 --directory web/static`.
-Then repeat 5–8 on a real call.
+`http://localhost:8765/?demo=1&join=1` (scripted call, loops; add
+`&discord=1` for scripted Discord presence) or serve `web/static` with
+`uv run python -m http.server 8771 --directory web/static`. Logic tests:
+`node --test "web/tests/*.test.js"`. Then repeat 7-10 on a real call,
+**never while the user is on a call they care about** (GPU load).
 
-1. **Headline.** Mode chip + emoji tile match the detected register
-   (☕ casual, 🥊 debate, 📋 meeting, …); the topic slides when it changes
-   and the tile pulses on a topic break; the ticker of catch-up quotes
-   scrolls only when it overflows, pauses on hover, and is a wrapped list
-   with "reduce motion" on. Pinning a mode from the chip recolors the
-   strip and the play kind labels.
-2. **Stream.** Before the first play, ghost cards; then cards newest
-   first, kinds the mode emphasizes in the mode color, the rest dim. A
-   tapped ("you asked") card lands at the top and opens.
-3. **Tool bar.** Catch me up opens the recap at the top; Help me respond
-   drafts against the last line someone else said; typing in Look up +
-   Enter yields a fact card at the top; Transcript toggles the spine and
-   back (state survives reload; `?transcript=1` forces it).
-4. **Drawer.** Tap a card: full body, quote with speaker, "Show in
-   transcript" flashes the line, source link, Pin / Useful / Not useful /
-   Dismiss. Ask a question in the box: a status line while it runs, then
-   the answer threads under the card and the card shows "1 answer" — the
-   answer never appears as its own card. Esc closes and focus returns to
-   the card. Tapping another card swaps the drawer.
-5. **Keyboard.** With nothing focused: `j`/`k` (or ↑/↓) move through
-   cards, Enter opens, `/` focuses Look up, `c`, `r`, `t` press the
-   buttons, Esc unwinds (drawer → catch-up → selection → blur). None of
-   these fire while typing in a field.
-6. **Phone (375 px).** No horizontal scroll; the topbar is one row (cloud
-   and Discord chips collapse to icons); the tool bar wraps with Look up
-   on its own row; the drawer is full width.
-7. **Live brain (real call, Ollama or cloud).** Within a minute of real
-   talk the chip leaves "detecting"; auto fact/check cards appear in any
-   mode (lookups are not mode-gated) at about the `lookup_budget_per_minute`
-   rate, more on chatty, fewer on quiet; no card ever quotes another card;
-   a tapped Explain on a made-up term errors ("Nothing found for …")
-   instead of paraphrasing the transcript.
-8. **Reconnect.** Kill and restart `sophist start` mid-call with the tab
-   open: the stream, headline and pins come back from the snapshot; an
-   open drawer closes if its card is gone.
+1. **Recap.** "Mode · N min · updated …", a serif topic, up to three
+   bullets with real names (never "Speaker A"), and "Still open · …" only
+   when the topic carries an open question. Hide recap survives a reload;
+   under 700 px tall it starts collapsed. The mode name opens the mode
+   popover.
+2. **Transcript.** Names in a right-aligned column in each speaker's
+   color with HH:MM under them; a continuing turn hides the name; filler
+   lines ("mm-hmm", "yeah") are small and gray. Opening mid-call shows one
+   "You joined at HH:MM" separator after the last line you missed; "Join
+   mid-call" twice still shows exactly one.
+3. **Live words.** Gray text with a clay caret at the end of the
+   speaker's paragraph (name shows "talking"); the final line replaces it
+   in place with no jump. A different speaker's words get their own
+   pending turn. Stop clears any gray text. The newest line sits well
+   above the composer.
+4. **Reading back.** Scroll up while the call runs: the line under your
+   eyes does not move for 30 s; "N new · Live" appears and returns you to
+   the end. After two minutes off the end (or with the tab hidden), a
+   "You missed N minutes" row offers Catch up.
+5. **Callouts.** Short facts are dotted terms: tap for the gloss, tap
+   again to hide. Longer facts are gray one-line rows that open the
+   drawer. "You could ask …" / "Another angle" cards: only the newest is
+   open, older ones fold to one line (tap to reopen); Copy, Dig in and
+   Dismiss (with Undo) work. Reminders read as a sentence with an
+   "at HH:MM" link that flashes the earlier line. A catch-up shows as a
+   sunk row with Read.
+6. **Drawer, keyboard, phone.** Dig in opens the drawer (quote, sources,
+   follow-up box; Esc closes). With nothing focused, `j`/`k` move through
+   callouts and terms, `/` focuses the box, `c` and `r` press Catch me up
+   and Help me chime in. At 375 px: no horizontal scroll, the composer
+   wraps its buttons under the input. Settings → Appearance switches
+   System / Light / Dark instantly and survives a reload.
+7. **Presence (Discord call).** Avatars for the channel, the speaker
+   gets the clay ring and moves first, "+N listening" for the rest; a new
+   speaker's pending turn shows their name, not "…". The Discord chip
+   only shows when it needs attention.
+8. **Live brain.** Within ~15 s of real talk the recap fills; a question
+   nobody answered shows under "Still open".
+9. **Snappiness.** In a visible window, DevTools Performance for 20 s of
+   live talk: no transcript frame over 16 ms, no layout shift on existing
+   lines when a final replaces live words.
+10. **Reconnect.** Kill and restart `sophist start` mid-call with the tab
+    open: transcript, recap and pins come back; no stray live text.
 
 ## Discord bot (server-side) integration
 

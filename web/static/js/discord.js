@@ -19,7 +19,8 @@ export function initDiscord(ctx) {
       chip.hidden = true;
       return;
     }
-    chip.hidden = false;
+    // Connected: the presence avatars say it; the chip only asks for attention.
+    chip.hidden = !!s.connected;
     chip.classList.toggle("ok", !!s.connected);
     chip.classList.toggle("bad", !s.connected && !s.connecting);
     if (s.connected) {
@@ -44,6 +45,7 @@ export function initDiscord(ctx) {
   async function refresh() {
     state = await transport.get("/api/discord/state");
     render();
+    ctx.store.emit("presence");
   }
 
   chip.addEventListener("click", async () => {
@@ -62,8 +64,10 @@ export function initDiscord(ctx) {
       if (topic === "discord.state") {
         state = data;
         render();
+        ctx.store.emit("presence");
       }
     },
     refresh,
+    state: () => state,
   };
 }

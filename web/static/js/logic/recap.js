@@ -14,7 +14,9 @@ export function recapModel(topic, resolveWho) {
   const gist = Array.isArray(t.gist) ? t.gist.filter((g) => typeof g === "string" && g.trim()) : [];
   const bullets = gist.map((g) => {
     const m = WHO.exec(g);
-    return m ? { who: resolveWho(m[1].trim()) || m[1].trim(), text: m[2] } : { who: "", text: g };
+    return m
+      ? { who: resolveWho(m[1].trim()) || m[1].trim(), text: resolvePseudonyms(m[2], resolveWho) }
+      : { who: "", text: resolvePseudonyms(g, resolveWho) };
   });
   const oq = typeof t.open_question === "string" && t.open_question.trim() ? resolvePseudonyms(t.open_question.trim(), resolveWho) : null;
   return { topic: t.topic || "", bullets, openQuestion: oq };

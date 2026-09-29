@@ -189,8 +189,15 @@ export function createStore() {
           break;
         }
         case "speaker.merged": {
-          for (const u of store.utterances) if (u.speaker_label === d.src_label) u.speaker_label = d.dst_label;
-          for (const b of store.beats) if (b.speaker === d.src_label) b.speaker = d.dst_label;
+          for (const u of store.utterances) {
+            if (u.speaker_label !== d.src_label) continue;
+            u.speaker_label = d.dst_label;
+            if (d.dst_display) u.display_name = d.dst_display;
+          }
+          for (const b of store.beats) {
+            if (b.speaker === d.src_label) b.speaker = d.dst_label;
+            if (b.label === d.src_label) b.label = d.dst_label;
+          }
           store.emit("speaker", d);
           break;
         }
