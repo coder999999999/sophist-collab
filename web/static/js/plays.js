@@ -230,8 +230,8 @@ export function initPlays(ctx) {
       const region = $("live-region");
       if (region && last) {
         region.textContent = q.length === 1
-          ? `New note: ${last.title}`
-          : `${q.length} new notes. Latest: ${last.title}`;
+          ? `New note: ${store.resolveText(last.title)}`
+          : `${q.length} new notes. Latest: ${store.resolveText(last.title)}`;
       }
     }, Math.max(400, lastAt + ANNOUNCE_GAP_MS - Date.now()));
   }

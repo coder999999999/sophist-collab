@@ -54,8 +54,10 @@ Published by the fast lane every round that produced output.
  "body":"Longer text shown when expanded (may be empty).","quote":"the stripe webhook bug","anchor_utterance_id":"u8",
  "source":"notes|web|wikipedia|model","url":"https://… or local path or null","verdict":"supports|contradicts|unclear|null",
  "origin":"auto|tap","request_id":"r3 or null","lane":"fast|deep","provider":"ollama","model":"qwen2.5:14b-instruct-q4_K_M",
- "latency_ms":4800,"cost_usd":0.0,"parent_id":"p9 or null","ts":"…"}
+ "latency_ms":4800,"cost_usd":0.0,"parent_id":"p9 or null",
+ "speakers":{"Speaker A":"Discord_123"},"ts":"…"}
 ```
+- `title` and `body` may name speakers by pseudonym ("Speaker A"); `speakers` is the same pseudonym → `speaker_label` map as on `collab.topic`, so the UI can show real names.
 - `title` ≤ 90 chars, one line. `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
 - For `catchup` kind, `body` is newline-separated bullets and `anchor_utterance_id` is the latest utterance.
 - For `answer` kind (a `followup` action), `parent_id` is the card the question was about, `title` is the question and `body` is the answer (first line is the headline). The UI threads it under its parent instead of showing it in the stream.

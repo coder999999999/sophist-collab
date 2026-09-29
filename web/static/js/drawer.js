@@ -159,10 +159,10 @@ export function initDrawer(ctx) {
   function renderThread(play) {
     const answers = store.childrenOf(play.id);
     const items = answers.map((a) => {
-      const lines = String(a.body || "").split("\n").map((l) => l.trim()).filter(Boolean);
+      const lines = store.resolveText(a.body).split("\n").map((l) => l.trim()).filter(Boolean);
       const [head, ...rest] = lines;
       return h("div", { class: "thread-item" },
-        h("p", { class: "thread-q" }, icon("chevronDown", 12), h("span", { text: a.title })),
+        h("p", { class: "thread-q" }, icon("chevronDown", 12), h("span", { text: store.resolveText(a.title) })),
         h("div", { class: "thread-a" },
           head ? h("p", { class: "thread-a-head", text: head }) : null,
           rest.length ? h("ul", { class: "play-lines" }, rest.map((l) => h("li", { text: l }))) : null,
@@ -184,12 +184,12 @@ export function initDrawer(ctx) {
       return;
     }
     kindEl.textContent = KIND_LABEL[play.kind] || play.kind || "play";
-    titleEl.textContent = play.title || "";
+    titleEl.textContent = store.resolveText(play.title);
     const nodes = [];
     if (play.kind === "check" && play.verdict && VERDICT_LABEL[play.verdict]) {
       nodes.push(h("span", { class: `verdict verdict-${play.verdict}` }, VERDICT_LABEL[play.verdict]));
     }
-    nodes.push(bodyLines(play.body));
+    nodes.push(bodyLines(store.resolveText(play.body)));
     nodes.push(quoteBlock(play));
     const src = SOURCE_LABEL[play.source] || play.source || "";
     nodes.push(h("div", { class: "play-foot" },

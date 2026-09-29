@@ -6,6 +6,7 @@
 // capture, speaker, error, connection, pins, devices, ui
 
 import { storageGet, storageSet, tsMs } from "./dom.js";
+import { resolvePseudonyms } from "./logic/recap.js";
 
 const PIN_PREFIX = "sophist:pins:";
 // A beat is one paragraph. Past this many words the next line starts a new
@@ -33,6 +34,12 @@ export function createStore() {
     beatById: new Map(),
     uttToBeat: new Map(),
     speakerIndex: new Map(),
+    // speaker_label → latest display name. Outlives the utterance ring, so a
+    // quiet speaker keeps their name in the recap and on cards.
+    names: new Map(),
+    // Brain pseudonym ("Speaker A") → speaker_label, merged from every topic
+    // and play; reset when a new capture session starts (the server resets too).
+    pseudonyms: new Map(),
     breaks: new Map(), // anchor utterance id → topic payload with beat_break
 
     // brain
@@ -99,6 +106,7 @@ export function createStore() {
       if (snap.goal) store.goal = { ...store.goal, ...snap.goal };
       store.settings = snap.settings || store.settings;
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
+      mergePseudonyms(snap.topic?.speakers);
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
 
       // "Joined late" only counts for a fresh page load, not for a WS blip.
@@ -141,6 +149,7 @@ export function createStore() {
         case "collab.topic": {
           if (!d.topic) return;
           store.topic = d;
+          mergePseudonyms(d.speakers);
           if (d.beat_break && d.anchor_utterance_id && !store.breaks.has(d.anchor_utterance_id)) {
             store.breaks.set(d.anchor_utterance_id, d);
             const split = splitBeatAt(d.anchor_utterance_id);
@@ -185,6 +194,7 @@ export function createStore() {
         }
         case "speaker.renamed": {
           for (const u of store.utterances) if (u.speaker_label === d.speaker_label) u.display_name = d.display_name;
+          if (d.speaker_label && d.display_name) store.names.set(d.speaker_label, d.display_name);
           store.emit("speaker", d);
           break;
         }
@@ -194,6 +204,7 @@ export function createStore() {
             u.speaker_label = d.dst_label;
             if (d.dst_display) u.display_name = d.dst_display;
           }
+          if (d.dst_label && d.dst_display) store.names.set(d.dst_label, d.dst_display);
           for (const b of store.beats) {
             if (b.speaker === d.src_label) b.speaker = d.dst_label;
             if (b.label === d.src_label) b.label = d.dst_label;
@@ -251,13 +262,14 @@ export function createStore() {
       const w = String(who || "").trim();
       if (!w) return "";
       if (w === "You") return "You";
-      const label = store.topic?.speakers?.[w];
+      const label = store.pseudonyms.get(w) || store.topic?.speakers?.[w];
       if (!label) return w;
-      for (let i = store.utterances.length - 1; i >= 0; i--) {
-        const u = store.utterances[i];
-        if (u.speaker_label === label) return store.speakerName(u);
-      }
-      return w;
+      return store.names.get(label) || w;
+    },
+
+    // Any text from the brain, with "Speaker A" swapped for the real name.
+    resolveText(text) {
+      return resolvePseudonyms(text, (w) => store.resolveSpeaker(w));
     },
 
     // Latest summary points as [{who, text}], names resolved.
@@ -304,8 +316,14 @@ export function createStore() {
     return u.is_user ? "__user__" : (u.speaker_label || u.display_name || "unknown");
   }
 
+  function mergePseudonyms(speakers) {
+    if (!speakers || typeof speakers !== "object") return;
+    for (const [pseudonym, label] of Object.entries(speakers)) if (label) store.pseudonyms.set(pseudonym, label);
+  }
+
   function addUtterance(u) {
     store.utterances.push(u);
+    if (!u.is_user && u.speaker_label && u.display_name) store.names.set(u.speaker_label, u.display_name);
     store.uttById.set(u.id, u);
     const key = speakerKey(u);
     const last = store.beats[store.beats.length - 1];
@@ -345,6 +363,7 @@ export function createStore() {
   }
 
   function addPlay(p) {
+    mergePseudonyms(p.speakers);
     const isNew = !store.plays.has(p.id);
     if (isNew) store.playOrder.push(p.id);
     store.plays.set(p.id, p);
@@ -422,6 +441,7 @@ export function createStore() {
 
   function startNewSession(key) {
     store.joinedAfter = null;
+    store.pseudonyms.clear();
     setSession(key);
   }
 

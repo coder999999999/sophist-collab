@@ -17,10 +17,10 @@ export function initTray(ctx) {
       const isPlay = p.type === "play";
       const head = h("div", { class: "pin-head" },
         h("span", { class: "play-kind", text: isPlay ? KIND_LABEL[p.kind] || p.kind : "line" }),
-        h("span", { class: "pin-title", text: isPlay ? p.title : p.speaker || "Line" }),
+        h("span", { class: "pin-title", text: isPlay ? store.resolveText(p.title) : p.speaker || "Line" }),
         h("span", { class: "pin-time", text: fmtClock(p.ts) }));
       const body = isPlay
-        ? (p.body ? h("p", { class: "pin-body", text: p.body }) : null)
+        ? (p.body ? h("p", { class: "pin-body", text: store.resolveText(p.body) }) : null)
         : h("p", { class: "pin-body" }, h("q", { text: p.text }));
       const show = h("button", { class: "ghost", type: "button" }, "Show in conversation");
       show.addEventListener("click", () => reveal(p));
