@@ -1,6 +1,10 @@
-"""Web search LookupSource — DuckDuckGo HTML.
+"""Web search LookupSource — Brave Search API, else DuckDuckGo HTML.
 
-DDG's html.duckduckgo.com endpoint is the lowest-friction zero-config
+When BRAVE_SEARCH_API_KEY is set (process env or `setx`), searches go to
+the Brave Search API and each result's snippets become the passage body;
+no page fetch, so it's fast. Free tier: https://brave.com/search/api/.
+
+Without a key it falls back to the DDG scrape below. DDG's html.duckduckgo.com endpoint is the lowest-friction zero-config
 search backend. It's a scrape, which means it's fragile by design, so
 this source fails soft: any parse/network issue returns [] and logs.
 
@@ -20,6 +24,9 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
+import html
+import re
+
 import httpx
 import structlog
 from bs4 import BeautifulSoup
@@ -29,6 +36,9 @@ from .base import LookupSource, Passage
 logger = structlog.get_logger(__name__)
 
 _SERP = "https://html.duckduckgo.com/html/"
+_BRAVE = "https://api.search.brave.com/res/v1/web/search"
+BRAVE_KEY_ENV = "BRAVE_SEARCH_API_KEY"
+_TAG = re.compile(r"<[^>]+>")
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -38,17 +48,34 @@ _UA = (
 class WebSource(LookupSource):
     name = "web"
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        env: dict[str, str] | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._env = env
         self._client = httpx.AsyncClient(
             timeout=10.0,
             headers={"User-Agent": _UA},
             follow_redirects=True,
+            transport=transport,
         )
+
+    def _brave_key(self) -> str:
+        if self._env is not None:  # tests inject an explicit env
+            return self._env.get(BRAVE_KEY_ENV, "").strip()
+        from ..._winenv import getenv_fresh
+
+        return getenv_fresh(BRAVE_KEY_ENV)
 
     async def query(self, text: str, k: int = 3) -> list[Passage]:
         text = text.strip()
         if not text:
             return []
+        key = self._brave_key()
+        if key:
+            return await self._brave(text, k, key)
         hits = await self._serp(text, limit=max(k, 3))
         if not hits:
             return []
@@ -66,6 +93,36 @@ class WebSource(LookupSource):
                     source=self.name,
                 )
             )
+        return out
+
+    async def _brave(self, q: str, k: int, key: str) -> list[Passage]:
+        try:
+            r = await self._client.get(
+                _BRAVE,
+                params={"q": q, "count": str(max(k, 3)), "country": "us", "search_lang": "en"},
+                headers={"Accept": "application/json", "X-Subscription-Token": key},
+            )
+            r.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            code = e.response.status_code
+            hint = f"check {BRAVE_KEY_ENV}" if code in (401, 403) else "rate limited" if code == 429 else "HTTP error"
+            logger.warning("collab.web.brave_failed", query=q, status=code, hint=hint)
+            return []
+        except httpx.HTTPError:
+            logger.warning("collab.web.brave_failed", query=q)
+            return []
+        results = ((r.json().get("web") or {}).get("results")) or []
+        out: list[Passage] = []
+        for row in results:
+            url = str(row.get("url") or "").strip()
+            title = _plain(str(row.get("title") or ""))
+            if not url or not title:
+                continue
+            snippets = [str(row.get("description") or "")] + [str(x) for x in row.get("extra_snippets") or []]
+            body = " ".join(_plain(x) for x in snippets if x.strip()) or title
+            out.append(Passage(title=title, body=body[:600], url_or_path=url, source=self.name))
+            if len(out) >= k:
+                break
         return out
 
     async def _serp(self, q: str, limit: int) -> list[tuple[str, str]]:
@@ -116,6 +173,11 @@ class WebSource(LookupSource):
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+
+def _plain(text: str) -> str:
+    """Brave wraps matches in <strong> and escapes entities; flatten both."""
+    return " ".join(html.unescape(_TAG.sub("", text)).split())
 
 
 def _unwrap_redirect(href: str) -> str:
