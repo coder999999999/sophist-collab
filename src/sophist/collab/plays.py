@@ -23,6 +23,11 @@ TITLE_MAX = 90
 # and must survive whole, so it gets more room than a deep-lane headline.
 SAY_MAX = 160
 WHY_MAX = 80
+# The fast lane's running "room notes": who these people are and what
+# keeps coming up. Fed back into the next round so a reference from ten
+# minutes ago still means something. Kept short so it never crowds the
+# transcript.
+NOTES_MAX = 280
 FAST_TEXT_MAX = 180
 QUOTE_MAX = 100
 
@@ -121,6 +126,8 @@ class FastRound:
     rejected: list[str] = field(default_factory=list)
     gist: list[str] = field(default_factory=list)
     open_question: str | None = None
+    # Rolling room notes (see NOTES_MAX). Empty when the model wrote none.
+    notes: str = ""
 
 
 # ── Quote matching ─────────────────────────────────────────────────────────
@@ -266,8 +273,11 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
             "open_question": {"anyOf": [{"type": "string"}, {"type": "null"}]},
             "triggers": {"type": "array", "items": trigger, "maxItems": 2},
             "play": {"anyOf": [play, {"type": "null"}]},
+            "notes": {"type": "string"},
         },
-        "required": ["topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play"],
+        "required": [
+            "topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play", "notes"
+        ],
         "additionalProperties": False,
     }
 
@@ -346,7 +356,18 @@ def parse_fast_round(
         rejected=rejected,
         gist=gist,
         open_question=open_question,
+        notes=parse_notes(raw.get("notes")),
     )
+
+
+def parse_notes(raw: Any) -> str:
+    """One short paragraph of room notes, whitespace-collapsed and clipped.
+    Not grounded against the transcript on purpose: the notes are where the
+    model keeps what it knows about a name (a show, a product) alongside
+    what was said about it."""
+    if not isinstance(raw, str):
+        return ""
+    return clip(" ".join(raw.split()), NOTES_MAX)
 
 
 GIST_MAX = 110

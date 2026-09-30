@@ -173,7 +173,19 @@ transcript.utterance / transcript.partial
 
 Input: last ~40 lines (ids + speaker + text), current mode + topic,
 goal text, user speaker name, recent play titles (to avoid repeats),
-enabled sources.
+enabled sources, the bodies of the last few lookup cards (fact / check /
+explain / answer, so a question can build on what we already found
+out), and the lane's own *room notes* from the previous round.
+
+Room notes (added 2026-09-29): the model returns a `notes` string each
+round, under 280 characters, that it rewrites from the previous notes:
+who these people are to each other, what keeps coming up, and what it
+knows about names they dropped. It is internal to the lane (never on
+the wire), reset with the session, and kept when a round returns "".
+The prompt also tells the model to use world knowledge for anything
+named in the call; only quotes, ids and words attributed to a speaker
+must be verbatim. Without that, a question like "what is Hell's
+Kitchen?" was the safest thing a cloud model could write.
 
 Output (strict JSON; use Ollama `format: <schema>` and Anthropic
 `output_config.format` / OpenAI structured outputs):
