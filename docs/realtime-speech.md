@@ -81,17 +81,28 @@ per tick.
   re-typing. The final utterance skips agreement.
 - **Typing pace.** Agreed words keep the leading words already shown (case
   and punctuation aside), drop the ones that changed, and queue the rest,
-  spread over the observed interval between partials at 120-300 ms per
+  spread over the observed interval between partials at 250-450 ms per
   word, so the line moves at speaking speed rather than terminal speed.
-- **Settling.** When the final utterance arrives the words already on
-  screen stay, the remainder types in fast (about 300 ms), and if that
-  would take longer than half a second the final just lands.
-- **Whose line is it.** A partial carries no speaker. With a Discord roster
-  the live line continues the last turn only when exactly one member is
-  flagged speaking and it is that person; otherwise it opens a pending turn
-  under the speaking member's name (or "…"). Without a roster the old
-  recency rule applies (`partialPlacement` in `logic/transcript.js`).
-- `prefers-reduced-motion` turns the typing off. Only `transcript.partial`
+  A new partial never shows a word sooner than that spacing allows (it
+  used to reveal one at once, which read as a burst every tick). Each word
+  fades in over about 200 ms.
+- **Live strip (Settings → Appearance, on by default).** A partial carries
+  no speaker, and one loopback buffer can hold two people, so any guess
+  about whose turn it continues is sometimes wrong and gets rewritten when
+  the finals land split across two speakers (seen live 2026-09-29). With
+  the strip on, live words type into a row under the last turn marked
+  "live", with the Discord speaking member's name as a hint only. When the
+  final arrives the strip empties and the attributed line fades in above
+  it. The empty strip lingers 1.5 s so back-to-back lines don't blink.
+- **Strip off: settling.** When the final utterance arrives the words
+  already on screen stay, the remainder types in (about 600 ms), and if
+  that would take longer than 1.2 s the final just lands.
+- **Strip off: whose line is it.** With a Discord roster the live line
+  continues the last turn only when exactly one member is flagged speaking
+  and it is that person; otherwise it opens a pending turn under the
+  speaking member's name (or "…"). Without a roster the old recency rule
+  applies (`partialPlacement` in `logic/transcript.js`).
+- `prefers-reduced-motion` turns the typing and fades off. Only `transcript.partial`
   and `transcript.utterance` are involved; the brain still never sees a
   partial.
 
