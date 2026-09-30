@@ -73,7 +73,7 @@ FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Re
 Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: write every play in the TONE given below (it is either what you detected last round or what the user pinned); if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
 Use what you know. When someone names a show, game, product, company, place or public figure, assume you know it and bring that knowledge: a question should be the one an insider would ask, never "what is X" or "what's that about". Use ROOM NOTES and ALREADY LOOKED UP the same way. What must stay verbatim from the transcript is narrower: quotes, ids, and anything you attribute to a speaker.
 
-topic: one short sentence naming what is being discussed right now, built only from words in the transcript or their known spelling from ROOM NAMES (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
+topic: what the room is talking about right now, as a short title of 3-9 words, like a chapter heading: "Drug tests and how long weed shows up", "Training a local model on plant data", "Friday deadline for the Atlas migration". Build it from words in the transcript or their known spelling from ROOM NAMES. Name the subject, not who is talking: use a speaker label only when the subject is that person or their own project. Start with "Whether to" only when people are actually deciding something. Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = hanging out: banter, stories, plans made loosely, nobody arguing a claim (the default for friends talking, even when they touch on work). debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = someone is visibly running one: an agenda, going round the room, explicit action items or tickets; friends who drift into planning are still casual. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 tone: how the room is talking right now, from the NEW lines: straight = plain and earnest; playful = joking, teasing, riffing; dry = deadpan or sarcastic; sharp = pointed, arguing, blunt. Read it from how people speak, not from the subject (a joke about a deploy is playful).
@@ -500,9 +500,15 @@ class FastLane:
             picked = {g.line_id for g in decision.lookups}
             parsed.triggers = [t for t in parsed.triggers if t.anchor_id in picked]
         elif self._topic is not None and parsed.topic and parsed.topic != self._topic:
-            # The topic line moves only on a beat break, and at most once per
-            # min_topic_gap_seconds; otherwise every round rewords it.
+            # The topic line moves at most once per min_topic_gap_seconds, on a
+            # beat break or when the new line names a different subject. The
+            # model's beat_break alone is unreliable: on a 37-minute call it
+            # named a new subject with beat_break false in 63 of 284 rounds and
+            # the line sat stale for minutes. Rewordings stay put (same_subject
+            # below and here).
             gap_ok = self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds
+            if gap_ok and not parsed.beat_break and not same_subject(parsed.topic, self._topic):
+                parsed.beat_break = True
             if not (parsed.beat_break and gap_ok):
                 parsed.topic = self._topic
         if self._topic is None or (parsed.topic or self._topic) == self._topic:

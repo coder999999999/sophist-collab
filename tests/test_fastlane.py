@@ -573,6 +573,33 @@ async def test_reworded_topic_is_not_a_change_and_keeps_the_gap() -> None:
     ]
 
 
+async def test_new_subject_moves_the_topic_without_the_beat_break_flag() -> None:
+    # gpt-oss-120b on a 37-minute call: 63 of 284 rounds named a different
+    # subject with beat_break false, and the topic sat stale for minutes.
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(topic="Language between species"),
+        fast_reply(topic="Research versus theory"),  # new subject, inside the gap
+        fast_reply(topic="Research versus theory"),  # new subject, after the gap, no flag
+        fast_reply(topic="The research and theory debate"),  # reworded, no flag: no change
+    ]
+    clock = FakeClock()
+    p = make_pipeline(provider, clock=clock)
+    seen: list[tuple[str, bool]] = []
+    for i, words in enumerate(["language between species", "research theory", "research theory", "research theory debate"]):
+        await _feed(p, utt(f"u{i + 1}", "Alice", f"{words} {LONG}"))
+        r = await p.fast.run_round()
+        assert r is not None
+        seen.append((p.fast._topic or "", r.beat_break))
+        clock.advance(12 if i == 0 else 30)
+    assert seen == [
+        ("Language between species", False),
+        ("Language between species", False),
+        ("Research versus theory", True),
+        ("Research versus theory", False),
+    ]
+
+
 def test_same_subject() -> None:
     assert same_subject("M dashes in text corpora", "M dashes usage in literature")
     assert same_subject("live performance", "live performance")
