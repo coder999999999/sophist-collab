@@ -143,6 +143,11 @@ class OpenAICompatProvider:
             # the JSON isn't cut off. Billing is for tokens used, not the cap.
             body["reasoning"] = {"effort": "low", "exclude": True}
             max_tokens = max_tokens + _REASONING_HEADROOM_TOKENS
+        elif self.is_openrouter and model.lower().startswith("anthropic/"):
+            # Claude 5 thinks on its own (adaptive) and that thinking counts
+            # against max_tokens: at a 200-token cap Opus 5 spent 186 thinking
+            # and returned cut-off or empty JSON. Same headroom, no setting.
+            max_tokens = max_tokens + _REASONING_HEADROOM_TOKENS
         if q.max_completion_tokens:
             body["max_completion_tokens"] = max_tokens
         else:
