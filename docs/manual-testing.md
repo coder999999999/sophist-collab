@@ -61,6 +61,24 @@ or after touching the capture / orchestrator / speaker-registry code.
 9. Rename "You" via the dev console speakers tab. Confirm the new name
    appears on subsequent mic cards and survives until session end.
 
+## Listen to one app
+
+1. `sophist list-devices` shows an "Apps playing audio" table with
+   Discord marked as playing while you're in a call.
+2. Join a Discord call and play a YouTube video in a browser at the same
+   time. Set Call audio to "Discord · playing" and press Start.
+   Expect: call lines in the transcript, nothing from the video.
+3. Quit Discord fully (tray → Quit), reopen it, rejoin the call.
+   Expect: the transcript picks back up within a few seconds, no restart.
+4. Stop. Quit Discord. Press Start with Call audio still on Discord.
+   Expect: "Discord isn't running. Open it, or pick Everything you hear."
+5. End sophist.exe from Task Manager while listening. Expect: no
+   sophist-capture.exe left in Task Manager.
+6. On Windows 10 older than build 20348 (a VM is fine): the "Just one
+   app" group is missing, Settings → Audio says one-app capture needs
+   Windows 11, and a saved app choice starts on everything with an
+   `error` event (`source: "app_capture"`).
+
 ## Diarization (pyannote community-1 / 3.1)
 
 Needs `diarization.hf_token` and the gated model terms accepted (see the

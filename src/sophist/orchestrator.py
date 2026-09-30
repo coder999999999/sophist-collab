@@ -9,6 +9,7 @@ import numpy as np
 import structlog
 
 from .analysis.types import Utterance
+from .capture.app_capture import AppCaptureUnsupported
 from .capture.vad import VadChunk, VadSegmenter
 from .diarization.base import SpeakerSegment
 from .diarization.factory import uses_stable_labels
@@ -18,7 +19,7 @@ from .integrations.discord_rpc import discord_speaker_label
 from .transcription.partials import PartialGate, PartialStreamer
 
 if TYPE_CHECKING:
-    from .capture.windows import WasapiCapture
+    from .capture.base import FrameSource
     from .context import Context
 
 logger = structlog.get_logger(__name__)
@@ -59,11 +60,15 @@ class CaptureOrchestrator:
         self._sortformer_labels: set[str] = set()
         self._sortformer_cap_warned = False
         self._last_stable_label: str | None = None
+        # True from stop() until the next start(): a stream ending then is
+        # expected; ending any other time means the audio source died.
+        self._stopping = False
 
     async def start(
         self,
         loopback_device_index: int | None,
         mic_device_index: int | None,
+        app: str | None = None,
     ) -> None:
         # If already running, stop gracefully before restarting.
         if self._tasks and any(not t.done() for t in self._tasks):
@@ -71,6 +76,7 @@ class CaptureOrchestrator:
             await self.stop()
 
         ctx = self._ctx
+        self._stopping = False
 
         # Fresh capture session = fresh speaker table. The speakers from a
         # previous session are almost certainly different people, and keeping
@@ -117,13 +123,37 @@ class CaptureOrchestrator:
         mic_name = ""
         gate = PartialGate(self._other_gpu_work)
 
-        # Loopback stream (the existing path, unchanged behavior).
+        # Call stream: one app's audio when asked (and Windows can), else
+        # everything the output device plays. Either way it's the
+        # "loopback" stream downstream.
         if ctx.capture_loopback is None or ctx.vad_loopback is None:
             raise RuntimeError("Loopback capture not initialized.")
-        await ctx.capture_loopback.start(loopback_device_index)
+        loop_source: FrameSource | None = None
+        app_exe: str | None = None
+        if app:
+            if ctx.capture_app is None:
+                await self._app_fallback(
+                    "sophist-capture.exe is missing, so Sophist can't listen to just one app. "
+                    "Reinstall, or run scripts/build_app_capture.ps1."
+                )
+            else:
+                # AppCaptureError other than "unsupported" (e.g. "Discord
+                # isn't running") propagates: silently hearing everything
+                # is what the user picked an app to avoid.
+                try:
+                    started = await ctx.capture_app.start(app)
+                except AppCaptureUnsupported as e:
+                    await self._app_fallback(str(e))
+                else:
+                    loop_source = ctx.capture_app
+                    app_exe = started.exe
+                    loopback_name = started.name
+        if loop_source is None:
+            await ctx.capture_loopback.start(loopback_device_index)
+            loop_source = ctx.capture_loopback
         self._start_partials("loopback", ctx.vad_loopback, gate)
         self._tasks.append(asyncio.create_task(
-            self._stream_loop(ctx.capture_loopback, ctx.vad_loopback, "loopback")
+            self._stream_loop(loop_source, ctx.vad_loopback, "loopback")
         ))
 
         # Mic stream — optional. If the user didn't pick a device, leave it off.
@@ -151,11 +181,20 @@ class CaptureOrchestrator:
                 "loopback_device_name": loopback_name,
                 "mic_device_name": mic_name,
                 "mic_enabled": mic_device_index is not None,
+                "app": app_exe,
             },
         )
 
+    async def _app_fallback(self, reason: str) -> None:
+        logger.warning("orchestrator.app_capture_fallback", reason=reason)
+        await self._ctx.bus.publish(Topics.ERROR, {
+            "source": "app_capture",
+            "message": f"{reason} Listening to everything you hear instead.",
+        })
+
     async def stop(self) -> None:
         ctx = self._ctx
+        self._stopping = True
         if ctx.collab_pipeline is not None:
             await ctx.collab_pipeline.stop()
         if ctx.synthesizer is not None:
@@ -165,6 +204,8 @@ class CaptureOrchestrator:
             await ctx.turn_aggregator.stop()
         if ctx.capture_loopback is not None:
             await ctx.capture_loopback.stop()
+        if ctx.capture_app is not None:
+            await ctx.capture_app.stop()
         if ctx.capture_mic is not None:
             await ctx.capture_mic.stop()
         for t in self._partial_tasks:
@@ -195,7 +236,7 @@ class CaptureOrchestrator:
 
     async def _stream_loop(
         self,
-        capture: WasapiCapture,
+        capture: FrameSource,
         vad: VadSegmenter,
         source: Source,
     ) -> None:
@@ -207,6 +248,13 @@ class CaptureOrchestrator:
         try:
             async for chunk in vad.segment(capture.frames()):
                 self._spawn_chunk(chunk, source)
+            if not self._stopping:
+                logger.error("orchestrator.stream_ended", source=source)
+                name = "Call audio" if source == "loopback" else "Your mic"
+                await ctx.bus.publish(Topics.ERROR, {
+                    "source": "orchestrator",
+                    "message": f"{name} stopped unexpectedly. Press Stop, then Start to try again.",
+                })
         except asyncio.CancelledError:
             raise
         except Exception:

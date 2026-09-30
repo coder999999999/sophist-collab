@@ -33,3 +33,16 @@ jobs:
 
       - name: Run tests
         run: uv run pytest tests/ -q
+
+  app-capture-helper:
+    # Proves native/app_capture/app_capture.cpp still compiles. The committed
+    # exe in src/sophist/capture/bin/ is what users run.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Build sophist-capture.exe
+        run: powershell -ExecutionPolicy Bypass -File scripts/build_app_capture.ps1
+
+      - name: Smoke test
+        run: src/sophist/capture/bin/sophist-capture.exe list

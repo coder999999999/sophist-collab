@@ -111,8 +111,11 @@ mode doesn't permit. Speakers are the brain's pseudonyms.
 ### `brain.settings_changed`
 Same payload as `GET /api/brain/settings`.
 
+### `capture.state`
+Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.exe"`), else null. `device_name` is then the app's name (`"Discord"`).
+
 ### Existing and unchanged
-`capture.state`, `speaker.renamed`, `speaker.merged`, `speaker.confidence_update`, `error`, `discord.state`, `discord_bot.*`, dev-console topics.
+`speaker.renamed`, `speaker.merged`, `speaker.confidence_update`, `error`, `discord.state`, `discord_bot.*`, dev-console topics.
 
 ### Removed
 `collab.summary`, `collab.lookup`, `collab.suggestion`.
@@ -133,7 +136,9 @@ Same payload as `GET /api/brain/settings`.
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
 | `GET /api/brain/ledger` | | see below |
 | `GET /api/brain/gate?limit=50` | | `{"decisions":[brain.gate…]}`, oldest first, at most 100 |
-| `GET /api/devices`, `POST /api/capture/start`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
+| `GET /api/capture/apps` | | `{"supported":bool, "reason":str\|null, "apps":[{"exe","name","pid","active"}]}`: apps with an audio session now, playing first. `reason` says why one-app capture is off (old Windows, helper missing) |
+| `POST /api/capture/start` | existing, plus `"app":str\|null` (exe name) | existing; `400` with an actionable `detail` when that app isn't running. On Windows too old for it, starts on everything and publishes an `error` |
+| `GET /api/devices`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
 
 `GET /api/brain/settings`:
 ```json
