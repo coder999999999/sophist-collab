@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import structlog
-from scipy.signal import resample_poly
+from scipy.signal import resample_poly  # type: ignore[import-untyped]
 
 from .base import AudioFrame
 

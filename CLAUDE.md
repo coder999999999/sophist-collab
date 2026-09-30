@@ -86,6 +86,12 @@ explicit non-goal and point them at PRODUCT.md.
 - Two capture paths (inherited from v1, mutually exclusive per session):
   - WASAPI loopback (default) via `pyaudiowpatch`
   - Server-side Discord bot via `py-cord` (opt-in: `discord_bot.enabled`)
+  - WASAPI loopback can be narrowed to one app (process loopback, Windows
+    build 20348+) through `sophist-capture.exe`: C++ in
+    `native/app_capture/`, built by `scripts/build_app_capture.ps1`,
+    committed under `src/sophist/capture/bin/`, driven by
+    `capture/app_capture.py`. Spec:
+    `docs/superpowers/specs/2026-09-30-app-capture-design.md`.
 - Local Discord RPC integration (orthogonal to the bot) for pulling
   speaker IDs from the user's local Discord client
 - Audio capture: `pyaudiowpatch` (WASAPI loopback)
@@ -236,7 +242,7 @@ In order:
 
 Inherited from v1, still used:
 - `transcript.utterance` — `{id, speaker_label, display_name, text, ts}`
-- `capture.state` — `{state, device_name, source: "wasapi"|"bot"}`
+- `capture.state` — `{state, device_name, source: "wasapi"|"bot", app}` (`app`: exe name when listening to one app, else null)
 - `speaker.renamed` — `{speaker_label, display_name}`
 - `discord.state` — RPC integration snapshot
 - `discord_bot.state`, `discord_bot.audio_activity`, `discord_bot.post`

@@ -279,7 +279,7 @@ def build_api_router(ctx: Context) -> APIRouter:
         return {"devices": devices}
 
     @router.get("/capture/apps")
-    async def list_capture_apps() -> dict:
+    async def list_capture_apps() -> dict[str, Any]:
         """Apps with an audio session right now, for the "Call audio" picker."""
         if ctx.capture_app is None:
             return {"supported": False, "reason": "sophist-capture.exe is missing.", "apps": []}

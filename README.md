@@ -39,6 +39,19 @@ Nemotron / Sortformer in the speech stack. See
 [PRODUCT.md](PRODUCT.md) for the product vision and
 [CLAUDE.md](CLAUDE.md) for agent rules.
 
+## Hearing just the call
+
+Sophist can listen to one app instead of everything your PC plays, so a
+YouTube tab doesn't end up in the transcript. Pick the app under
+**Call audio** (first screen, or Settings → Audio). When Discord is open
+it's picked for you. This needs Windows 11 (or Windows 10 build 20348 or
+later); on older Windows Sophist says so and listens to everything.
+
+A small helper, `sophist-capture.exe`, does the per-app capture. It ships
+built in `src/sophist/capture/bin/`; rebuild it from
+`native/app_capture/` with `scripts/build_app_capture.ps1` (needs Visual
+Studio's C++ tools).
+
 ## Relationship to the original Sophist
 
 This is the **second product** in the Sophist family. The original
