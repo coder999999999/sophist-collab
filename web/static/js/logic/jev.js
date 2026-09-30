@@ -1,5 +1,5 @@
 // Jev gate feature switch (WP11): what the settings checkbox shows and
-// what an Apply sends. Pure, so web/tests/jev.test.js can cover it.
+// what a save sends. Pure, so web/tests/jev.test.js can cover it.
 
 // { shown, checked, disabled, note } for the checkbox. `consent` is the
 // consent checkbox as currently ticked in the form (may be unsaved).

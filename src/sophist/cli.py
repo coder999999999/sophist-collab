@@ -87,6 +87,7 @@ def start(config_path: str) -> None:
         sys.exit(1)
     except Exception as e:
         console.print(f"[red]✗ Invalid config:[/red] {e}")
+        _print_user_settings_hint(Path(config_path))
         sys.exit(1)
 
     from .performance import apply_process_limits
@@ -103,6 +104,7 @@ def start(config_path: str) -> None:
     if brain_errors:
         for err in brain_errors:
             console.print(f"[red]✗[/red] {err}")
+        _print_user_settings_hint(Path(config_path))
         sys.exit(1)
 
     ctx = Context.create(cfg)
@@ -114,6 +116,18 @@ def start(config_path: str) -> None:
     except RuntimeError as e:
         console.print(f"[red]✗[/red] {e}")
         sys.exit(1)
+
+
+def _print_user_settings_hint(config_path: Path) -> None:
+    """A value that fails may come from the Settings panel, not config.yaml."""
+    from .user_settings import settings_path_for
+
+    saved = settings_path_for(config_path)
+    if saved.exists():
+        console.print(
+            f"[dim]Choices made in the Settings panel are saved in {saved} and override "
+            f"config.yaml. Delete that file to go back to config.yaml as written.[/dim]"
+        )
 
 
 async def _run(ctx: Context) -> None:

@@ -30,6 +30,9 @@ secrets.json
 # User config contains the HF token. The example file is committed; the
 # real one with secrets is not.
 config/config.yaml
+# Written by the app when Settings change (overrides config.yaml).
+config/settings.yaml
+config/settings.yaml.tmp
 # Per-user persona history.
 config/persona_history.yaml
 # Per-user fallacy pattern overrides (users tune these for their domain).

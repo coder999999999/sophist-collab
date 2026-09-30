@@ -23,6 +23,7 @@ from .ollama import OllamaProvider
 from .openai_compat import OpenAICompatProvider
 
 if TYPE_CHECKING:
+    from ...user_settings import UserSettingsFile
     from ..jev import JevClient
 
 logger = structlog.get_logger(__name__)
@@ -76,11 +77,14 @@ class BrainSettings:
         providers: dict[str, LLMProvider],
         bus: EventBus | None = None,
         jev: JevClient | None = None,
+        persist: UserSettingsFile | None = None,
     ) -> None:
         self._cfg = cfg
         self._providers = providers
         self._bus = bus
         self._jev = jev
+        # Accepted changes are written here so they survive a restart.
+        self._persist = persist
         # WP11 feature switch: the Jev gate in front of the fast lane.
         self.jev_enabled = cfg.jev.enabled and jev is not None
         self.selections: dict[Lane, LaneSelection] = {
@@ -284,11 +288,16 @@ class BrainSettings:
             elif sel != self.selections[lane]:
                 await self._check_ollama_model(provider, sel.model)
 
-        changed = (
-            consent != self.cloud_transcript_consent
-            or jev_enabled != self.jev_enabled
-            or any(new[lane] != self.selections[lane] for lane in LANES)
-        )
+        # Only what changed is saved, so config.yaml still governs the rest.
+        saved: dict[str, Any] = {}
+        for lane in LANES:
+            if new[lane] != self.selections[lane]:
+                saved[lane] = new[lane].to_payload()
+        if consent != self.cloud_transcript_consent:
+            saved["cloud_transcript_consent"] = consent
+        if jev_enabled != self.jev_enabled:
+            saved["jev"] = {"enabled": jev_enabled}
+        changed = bool(saved)
         self.cloud_transcript_consent = consent
         self.jev_enabled = jev_enabled
         self.selections = new
@@ -303,6 +312,8 @@ class BrainSettings:
             )
             if self._bus is not None:
                 await self._bus.publish(Topics.BRAIN_SETTINGS_CHANGED, snap)
+            if self._persist is not None:
+                await self._persist.save({"brain": saved})
         return snap
 
     def _local_default(self, lane: Lane) -> LaneSelection:

@@ -19,6 +19,7 @@ from .modes import CHATTINESS, MODES, TONES
 
 if TYPE_CHECKING:
     from ..event_bus import EventBus
+    from ..user_settings import UserSettingsFile
 
 logger = structlog.get_logger(__name__)
 
@@ -50,17 +51,22 @@ class GoalStore:
     """Single source of truth for the active goal. Frozen snapshots;
     `update()` swaps the snapshot and publishes collab.goal_changed."""
 
-    def __init__(self, bus: EventBus | None, initial: Goal) -> None:
+    def __init__(self, bus: EventBus | None, initial: Goal, persist: UserSettingsFile | None = None) -> None:
         self._bus = bus
         self._current = initial
+        # Goal text and chattiness survive a restart; the mode and tone pins
+        # are about this conversation and start fresh.
+        self._persist = persist
 
     @property
     def current(self) -> Goal:
         return self._current
 
     @classmethod
-    def from_config(cls, bus: EventBus | None, cfg: CollabConfig) -> GoalStore:
-        return cls(bus, Goal(text=cfg.goal, chattiness=cfg.chattiness))
+    def from_config(
+        cls, bus: EventBus | None, cfg: CollabConfig, persist: UserSettingsFile | None = None
+    ) -> GoalStore:
+        return cls(bus, Goal(text=cfg.goal, chattiness=cfg.chattiness), persist)
 
     async def update(
         self,
@@ -83,9 +89,17 @@ class GoalStore:
             chattiness=self._current.chattiness if chattiness is None else chattiness,
             tone_override=self._current.tone_override if tone_override is _UNSET else tone_override,
         )
+        old = self._current
         self._current = new
         if self._bus is not None:
             await self._bus.publish(Topics.COLLAB_GOAL_CHANGED, new.to_payload())
+        saved: dict[str, Any] = {}
+        if new.text != old.text:
+            saved["goal"] = new.text
+        if new.chattiness != old.chattiness:
+            saved["chattiness"] = new.chattiness
+        if saved and self._persist is not None:
+            await self._persist.save({"collab": saved})
         logger.info(
             "collab.goal_updated",
             text_chars=len(new.text),

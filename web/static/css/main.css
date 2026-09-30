@@ -829,6 +829,7 @@ a:hover { color: var(--accent-hover); }
 .preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .preset:hover:not(:disabled) { border-color: var(--accent); }
 .preset:disabled { opacity: 0.55; cursor: not-allowed; }
+.preset[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--raised)); }
 .preset-label { font-size: 13px; font-weight: 600; }
 .preset-note { font-size: 11px; color: var(--dim); }
 @media (max-width: 480px) { .presets { grid-template-columns: minmax(0, 1fr); } }

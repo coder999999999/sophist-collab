@@ -432,7 +432,10 @@ def config_for_combo(cfg: Config, combo: Combo, *, goal: str, consent: bool) -> 
         }
     )
     collab = cfg.collab.model_copy(update={"goal": goal})
-    return cfg.model_copy(update={"brain": brain, "collab": collab})
+    out = cfg.model_copy(update={"brain": brain, "collab": collab})
+    # A replay must never write the user's saved Settings.
+    out._user_settings_path = None
+    return out
 
 
 # ── Taps ──────────────────────────────────────────────────────────────────

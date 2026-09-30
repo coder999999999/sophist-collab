@@ -25,6 +25,7 @@ import structlog
 from ..analysis.types import Utterance
 from ..config import Config
 from ..event_bus import Event, EventBus, Topics
+from ..user_settings import UserSettingsFile
 from .deeplane import ACTIONS, DeepLane
 from .fastlane import FastLane
 from .goal import Goal, GoalStore
@@ -69,14 +70,17 @@ class CollabPipeline:
         self._bus = bus
         self._http = httpx.AsyncClient()
         brain = ctx_config.brain
+        saved = ctx_config.user_settings_path
+        persist = UserSettingsFile(saved, bus) if saved is not None else None
         self.settings = BrainSettings(
             brain,
             providers if providers is not None else build_providers(brain, client=self._http),
             bus,
             jev=jev if jev is not None else JevClient(brain.jev, client=self._http),
+            persist=persist,
         )
         self.ledger = BrainLedger(bus)
-        self.goal_store = GoalStore.from_config(bus, ctx_config.collab)
+        self.goal_store = GoalStore.from_config(bus, ctx_config.collab, persist)
         self.state = BrainState(bus, user_display_name=ctx_config.capture.mic_display_name)
         self._sources: dict[str, LookupSource] = (
             sources if sources is not None else build_sources(ctx_config.collab)

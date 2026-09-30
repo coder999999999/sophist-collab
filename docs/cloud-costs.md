@@ -56,7 +56,8 @@ specific company regardless of ZDR status, not a prerequisite for cloud use.
 2. In PowerShell: `setx OPENROUTER_API_KEY "sk-or-..."`, then close and
    reopen the terminal you start Sophist from.
 3. `uv run sophist start` → gear → Models → pick **Cloud · fast & cheap**,
-   tick **Send transcript text to cloud models**, Apply.
+   tick **Send transcript text to cloud models**. It saves right away and
+   stays picked after a restart.
 
 `sophist doctor` shows whether the key is visible. OpenRouter reports the
 real billed cost per call; see it live with Settings → Show costs and speed.
