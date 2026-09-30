@@ -17,10 +17,15 @@ export function isBackchannel(text) {
 
 export const PARTIAL_JOIN_MS = 20000;
 
-export function partialPlacement({ stream, isUser, speaking, last, now }) {
+// `roster` is true when a Discord member list is available: then only an
+// unambiguous speaking flag may continue someone's turn, because a partial
+// carries no speaker of its own and a wrong guess puts words in the wrong
+// mouth. Without a roster the recency rule is all there is.
+export function partialPlacement({ stream, isUser, speaking, roster = false, last, now }) {
   if (!last || last.closed) return "pending";
   if (last.source !== stream || last.isUser !== !!isUser) return "pending";
   if (!Number.isFinite(last.lastTs) || now - last.lastTs > PARTIAL_JOIN_MS) return "pending";
   if (speaking && speaking !== last.name) return "pending";
+  if (roster && !isUser && !speaking) return "pending";
   return "append";
 }

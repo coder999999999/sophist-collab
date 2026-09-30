@@ -72,15 +72,34 @@ Streams:
 
 How the UI shows a partial (`web/static/js/logic/typing.js`, wired in
 `beats.js`): the live line is typed out word by word rather than replaced
-per tick. Each new partial keeps the leading words that still match (case
-and punctuation aside), drops the ones that changed, and queues the rest,
-paced to drain just before the next partial is due (35-110 ms per word,
-from the observed interval between partials). When the final utterance
-arrives it settles into the same spot: the words already on screen stay,
-the remainder types in fast (about 300 ms), and if that would take longer
-than half a second the final just lands. `prefers-reduced-motion` turns
-all of this off. Only `transcript.partial` and `transcript.utterance` are
-involved; the brain still never sees a partial.
+per tick.
+
+- **Local agreement.** Each partial re-decodes the whole buffer, so early
+  words flip-flop between ticks ("so it's fine" / "so it's not literally",
+  seen live 2026-09-29). A word is shown only once two consecutive partials
+  agree on it. That costs one tick of latency and removes nearly all the
+  re-typing. The final utterance skips agreement.
+- **Typing pace.** Agreed words keep the leading words already shown (case
+  and punctuation aside), drop the ones that changed, and queue the rest,
+  spread over the observed interval between partials at 120-300 ms per
+  word, so the line moves at speaking speed rather than terminal speed.
+- **Settling.** When the final utterance arrives the words already on
+  screen stay, the remainder types in fast (about 300 ms), and if that
+  would take longer than half a second the final just lands.
+- **Whose line is it.** A partial carries no speaker. With a Discord roster
+  the live line continues the last turn only when exactly one member is
+  flagged speaking and it is that person; otherwise it opens a pending turn
+  under the speaking member's name (or "…"). Without a roster the old
+  recency rule applies (`partialPlacement` in `logic/transcript.js`).
+- `prefers-reduced-motion` turns the typing off. Only `transcript.partial`
+  and `transcript.utterance` are involved; the brain still never sees a
+  partial.
+
+Diagnostics: the streamer logs `partials.first` once per speech run with
+`speech_s` (how long the talker had been going), `call_ms` and the ticks
+skipped for busier GPU work since the previous run. On the 2026-09-29 call
+(Parakeet v2, 400 ms interval): first partial at 0.7-1.0 s of speech,
+47-94 ms per call, no skips.
 
 What a partial costs:
 

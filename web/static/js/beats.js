@@ -113,8 +113,12 @@ export function initConversation(ctx) {
     return h("span", { class: "utt", dataset: { uid: u.id }, title: fmtClock(u.timestamp, true), text: u.text });
   }
 
+  function uttEl(p, id) {
+    return p.text.querySelector(`.utt[data-uid="${CSS.escape(id)}"]`);
+  }
+
   function appendUtt(p, u) {
-    if (!u) return;
+    if (!u || uttEl(p, u.id)) return;
     if (p.text.childNodes.length) p.text.append(" ");
     p.text.append(uttSpan(u));
   }
@@ -124,7 +128,11 @@ export function initConversation(ctx) {
     p.el.classList.toggle("bc", !!only && isBackchannel(only.text));
   }
 
-  function buildBeat(beat) {
+  // `onlyId`: render just that utterance. Live handlers are deferred a frame,
+  // and the store may already hold later utterances of the same beat (one
+  // chunk can yield several); each of those has its own handler queued, so
+  // rendering them here too would show them twice.
+  function buildBeat(beat, onlyId = null) {
     const first = store.uttById.get(beat.uttIds[0]);
     const name = store.speakerName(first);
     const el = h("article", { class: beat.isUser ? "beat user" : "beat", dataset: { beatId: beat.id, spk: beat.speaker } });
@@ -141,7 +149,10 @@ export function initConversation(ctx) {
     el.append(who, h("div", { class: "beat-body" }, sr, text, plays, work));
     const p = { el, head: who, name: nameEl, prizes, sr, time, text, plays, work };
     parts.set(beat.id, p);
-    for (const id of beat.uttIds) appendUtt(p, store.uttById.get(id));
+    for (const id of beat.uttIds) {
+      if (onlyId && id !== onlyId) continue;
+      appendUtt(p, store.uttById.get(id));
+    }
     markBackchannel(beat, p);
     return p;
   }
@@ -213,7 +224,7 @@ export function initConversation(ctx) {
   function settle(rec, span, text) {
     if (!rec || !span) return;
     stopTyping(rec.job);
-    const typer = retarget(rec.job.typer, text);
+    const typer = retarget(rec.job.typer, text, true);
     if (typer.shown === 0) return;
     const left = typer.target.length - typer.shown;
     if (left * wordDelay(left, SETTLE_BUDGET_MS) > SETTLE_MAX_MS) return;
@@ -270,6 +281,7 @@ export function initConversation(ctx) {
         stream,
         isUser: !!d.is_user,
         speaking: d.is_user ? null : speaking,
+        roster: !!ctx.rosterKnown?.(),
         now: transport.now(),
         last: lastBeat && parts.has(lastBeat.id) ? {
           source: lastBeat.source,
@@ -348,7 +360,7 @@ export function initConversation(ctx) {
     const rec = takePartial(utt.source || "loopback");
     if (isNewBeat) {
       dropPartial(rec);
-      const p = buildBeat(beat);
+      const p = buildBeat(beat, utt.id);
       if (store.breaks.has(utt.id)) {
         const d = buildDivider(store.breaks.get(utt.id));
         dividers.set(utt.id, d);
@@ -357,12 +369,12 @@ export function initConversation(ctx) {
       appendToSpine(p.el);
       trackBeat(p.el);
       refreshHead(beat.id);
-      settle(rec, p.text.querySelector(".utt"), utt.text);
+      settle(rec, uttEl(p, utt.id), utt.text);
       return;
     }
     const p = parts.get(beat.id);
     if (!p) return;
-    if (rec && rec.beatId === beat.id) {
+    if (rec && rec.beatId === beat.id && !uttEl(p, utt.id)) {
       const span = uttSpan(utt);
       rec.span.replaceWith(span);
       p.el.classList.remove("talking");

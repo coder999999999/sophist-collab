@@ -105,6 +105,7 @@ class PartialStreamer:
         self._pending_finals: set[int] = set()
         self.ticks_run = 0
         self.skipped_busy = 0
+        self._skips_at_first = 0  # skipped_busy when the last run's first partial went out
         self.partials_published = 0
         self.last_call_ms: float | None = None
 
@@ -145,6 +146,17 @@ class PartialStreamer:
         text = " ".join(s.text.strip() for s in segments).strip()
         if not text or text == self._last_text:
             return False
+        if self._live_gen != snap.generation:
+            # First live line of this speech run: how long the talker had been
+            # going, and how many ticks we skipped for busier GPU work first.
+            logger.info(
+                "partials.first",
+                stream=self.stream,
+                speech_s=round(snap.seconds, 2),
+                call_ms=round(self.last_call_ms or 0.0),
+                skipped_busy=self.skipped_busy - self._skips_at_first,
+            )
+            self._skips_at_first = self.skipped_busy
         self._live_gen = snap.generation
         self._last_text = text
         self.partials_published += 1

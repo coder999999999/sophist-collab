@@ -36,3 +36,11 @@ test("a different Discord speaker never continues someone else's turn", () => {
   assert.equal(partialPlacement({ ...base, speaking: "Bob", last }), "pending");
   assert.equal(partialPlacement({ ...base, speaking: "Alice", last }), "append");
 });
+
+test("with a Discord roster, only an unambiguous match continues a turn", () => {
+  // Nobody (or several people) flagged as speaking: we can't tell whose words these are.
+  assert.equal(partialPlacement({ ...base, roster: true, speaking: null, last }), "pending");
+  assert.equal(partialPlacement({ ...base, roster: true, speaking: "Alice", last }), "append");
+  // No roster (plain loopback, no RPC): the recency heuristic is all we have.
+  assert.equal(partialPlacement({ ...base, roster: false, speaking: null, last }), "append");
+});
