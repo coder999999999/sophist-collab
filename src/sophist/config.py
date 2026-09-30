@@ -7,7 +7,9 @@ from typing import Literal
 
 import structlog
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
+
+from .user_settings import deep_merge, flatten_keys, read_user_settings, settings_path_for
 
 logger = structlog.get_logger(__name__)
 
@@ -660,6 +662,14 @@ class Config(BaseModel):
     performance: PerformanceConfig = PerformanceConfig()
     logging: LoggingConfig = LoggingConfig()
 
+    # Where the Settings panel saves its changes (config/settings.yaml next
+    # to the loaded config). None for a Config built in code: nothing saves.
+    _user_settings_path: Path | None = PrivateAttr(default=None)
+
+    @property
+    def user_settings_path(self) -> Path | None:
+        return self._user_settings_path
+
 
 def load_config(path: str | Path = "config/config.yaml") -> Config:
     p = Path(path)
@@ -677,6 +687,13 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
     with p.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
     _warn_retired_keys(raw)
+    settings_path = settings_path_for(p)
+    saved = read_user_settings(settings_path)
+    if saved:
+        # Say so: an edit to config.yaml for one of these keys has no effect
+        # while the saved value is here.
+        logger.info("config.user_settings", path=str(settings_path), overrides=flatten_keys(saved))
+        raw = deep_merge(raw, saved)
     cfg = Config(**raw)
     # Back-compat for the pre-mic config field `capture.device_index`. If the
     # user hasn't set the new `loopback_device_index`, promote the old value
@@ -693,6 +710,7 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
                 "loopback_device_index": cfg.capture.device_index,
             }),
         })
+    cfg._user_settings_path = settings_path
     return cfg
 
 

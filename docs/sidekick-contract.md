@@ -140,6 +140,8 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `POST /api/capture/start` | existing, plus `"app":str\|null` (exe name) | existing; `400` with an actionable `detail` when that app isn't running. On Windows too old for it, starts on everything and publishes an `error` |
 | `GET /api/devices`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
 
+An accepted `PUT /api/brain/settings` (and a `PUT /api/collab/goal` that changes `text` or `chattiness`) is saved to `config/settings.yaml`, which `load_config` lays over `config/config.yaml` at the next start. Only the changed keys are written. `mode_override` and `tone_override` are per conversation and are not saved. If the write fails, the change still applies and an `error` event (`source: "settings"`) says it won't survive a restart.
+
 `GET /api/brain/settings`:
 ```json
 {"fast":{"provider":"ollama","model":"qwen2.5:3b-instruct"},

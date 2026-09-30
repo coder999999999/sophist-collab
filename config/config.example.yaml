@@ -2,6 +2,10 @@
 # Copy this to config.yaml and edit. The Hugging Face token is the only
 # required field; everything else has reasonable defaults for a Windows +
 # NVIDIA RTX setup.
+#
+# Changes made in the app's Settings panel (models, cloud consent, goal,
+# chattiness) are saved to config/settings.yaml next to this file and
+# override the values here. Delete settings.yaml to go back to this file.
 
 capture:
   # WASAPI loopback device index. null = whatever your current default
@@ -210,7 +214,8 @@ brain:
   #          topic line, conversation mode, what to look up, at most one play.
   #   deep — bigger model for lookups, fact-checks and anything you tap.
   # Both default to local Ollama. Provider + model per lane can also be
-  # switched live from the UI (in-memory; this file stays the default).
+  # switched live from the UI; that choice is saved to config/settings.yaml
+  # and wins over this file until you delete settings.yaml.
   fast:
     provider: ollama            # ollama | openai | openrouter
     model: "llama3.1:8b-instruct-q4_K_M"

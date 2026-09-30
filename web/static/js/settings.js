@@ -1,6 +1,8 @@
 // Settings popover (gear next to the mode chip): goal, chattiness, audio
 // source, and per-lane provider/model with the cloud consent checkbox.
 // Everything that used to need YAML for day-to-day use lives here.
+// Every control saves as soon as it changes; the server keeps goal,
+// chattiness and model choices in config/settings.yaml across restarts.
 
 import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
@@ -85,9 +87,12 @@ export function initSettings(ctx) {
         const prov = providerById(provider.value);
         fillModels(datalist, prov);
         if (prov && !prov.models?.includes(model.value)) model.value = prov.models?.[0] || "";
-        markDirty();
+        saveModels();
       });
       model.addEventListener("input", markDirty);
+      // Fires on a datalist pick, Enter, or leaving the field; not per key.
+      model.addEventListener("change", saveModels);
+      model.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); model.blur(); } });
       el.lanes[lane] = { provider, model, datalist };
       laneRows.push(h("div", { class: "lane-row" },
         h("div", { class: "lane-name" }, h("span", { text: label }), h("span", { class: "set-hint", text: hint })),
@@ -107,7 +112,7 @@ export function initSettings(ctx) {
     ];
     el.presets = h("div", { class: "presets", role: "group", "aria-label": "Model presets" });
     el.presetButtons = PRESETS.map((pr) => {
-      const b = h("button", { class: "preset", type: "button" },
+      const b = h("button", { class: "preset", type: "button", "aria-pressed": "false" },
         h("span", { class: "preset-label", text: pr.label }),
         h("span", { class: "preset-note", text: pr.note }));
       b.addEventListener("click", () => {
@@ -118,28 +123,22 @@ export function initSettings(ctx) {
           fillModels(row.datalist, providerById(prov));
           row.model.value = model;
         }
-        markDirty();
-        if (pr.id !== "local" && !el.consent.checked) {
-          el.consent.focus();
-          flash(el.modelStatus, "Tick “Send transcript text to cloud models”, then Apply.");
-        }
+        saveModels();
       });
       el.presets.append(b);
       return { pr, b };
     });
     el.reasons = h("ul", { class: "set-reasons" });
     el.consent = h("input", { type: "checkbox", id: "set-consent" });
-    el.consent.addEventListener("change", () => { markDirty(); fillJev(); });
+    el.consent.addEventListener("change", () => { fillJev(); saveModels(); });
     el.jev = h("input", { type: "checkbox", id: "set-jev" });
-    el.jev.addEventListener("change", markDirty);
+    el.jev.addEventListener("change", saveModels);
     el.jevNote = h("span", { class: "set-status" });
     el.jevRow = h("div", { class: "jev-row" },
       h("label", { class: "check", for: "set-jev" }, el.jev, h("span", { text: "Jev gate (TypeSafe, cloud)" })),
       h("p", { class: "set-hint", text: "A fast decision model checks each moment first; the fast lane only writes when something changed, is worth looking up, or is worth suggesting. Quieter and cheaper." }),
       el.jevNote);
     el.error = h("p", { class: "set-error", role: "alert", hidden: true });
-    el.apply = h("button", { class: "btn btn-primary", type: "button", disabled: true }, "Apply");
-    el.apply.addEventListener("click", applyModels);
     el.modelStatus = h("span", { class: "set-status", role: "status" });
     el.modelsBody = h("div", { class: "models-body" },
       el.presets, ...laneRows, el.reasons,
@@ -147,7 +146,9 @@ export function initSettings(ctx) {
       h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." }),
       el.jevRow,
       el.error,
-      h("div", { class: "set-actions" }, el.apply, el.modelStatus));
+      h("div", { class: "set-actions" },
+        h("span", { class: "set-hint", text: "Changes save right away and stay after a restart." }),
+        el.modelStatus));
     el.modelsMissing = h("p", { class: "set-hint", hidden: true, text: "Model settings need a newer Sophist backend (GET /api/brain/settings is missing). Edit config.yaml for now." });
 
     const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close settings" }, icon("x", 16));
@@ -191,9 +192,10 @@ export function initSettings(ctx) {
     datalist.replaceChildren(...(prov?.models || []).map((m) => h("option", { value: m })));
   }
 
+  // The form differs from the server: typing a model, a save in flight, or
+  // a cloud pick waiting for consent. Server pushes don't overwrite it.
   function markDirty() {
     dirty = true;
-    el.apply.disabled = false;
     el.modelStatus.textContent = "";
     el.error.hidden = true;
   }
@@ -239,13 +241,14 @@ export function initSettings(ctx) {
       const blocked = needs.find((p) => !p || !p.available);
       b.disabled = !!blocked;
       b.title = blocked ? (blocked.reason || `${pr.fast[0]} is not available`) : "";
+      const active = LANES.every(([lane]) => s[lane]?.provider === pr[lane][0] && s[lane]?.model === pr[lane][1]);
+      b.setAttribute("aria-pressed", String(active));
     }
     const unavailable = (s.providers || []).filter((p) => !p.available && p.reason);
     el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason)));
     el.reasons.hidden = unavailable.length === 0;
     el.consent.checked = !!s.cloud_transcript_consent;
     fillJev(true);
-    el.apply.disabled = true;
   }
 
   // `reset`: take the checkbox from the server state, not the form.
@@ -295,9 +298,16 @@ export function initSettings(ctx) {
     putGoal({ chattiness: v });
   }
 
-  async function applyModels() {
+  // Save whatever in the Models section differs from the server. One save
+  // at a time; a change made while one is in flight is sent right after.
+  let saving = false;
+  let again = false;
+
+  async function saveModels() {
     const s = store.settings;
     if (!s) return;
+    markDirty();
+    if (saving) { again = true; return; }
     const body = {};
     for (const [lane] of LANES) {
       const { provider, model } = el.lanes[lane];
@@ -312,22 +322,45 @@ export function initSettings(ctx) {
       fillModelsSection();
       return;
     }
-    el.apply.disabled = true;
+    // A cloud pick waits for the consent tick rather than failing: the form
+    // keeps the choice, and ticking the box saves both together.
+    const cloudPick = LANES.some(([lane]) => body[lane] && providerById(body[lane].provider)?.cloud);
+    if (cloudPick && !el.consent.checked) {
+      el.consent.focus({ preventScroll: false });
+      el.modelStatus.textContent = "Tick “Send transcript text to cloud models” to switch.";
+      return;
+    }
+    if (LANES.some(([lane]) => body[lane] && !body[lane].model)) {
+      el.modelStatus.textContent = "Type a model name to switch.";
+      return;
+    }
+    saving = true;
     el.modelStatus.textContent = "Saving…";
     try {
       const next = await transport.send("PUT", "/api/brain/settings", body);
-      dirty = false;
       if (next) {
         store.settings = next;
         store.emit("settings");
       }
-      fillModelsSection();
-      flash(el.modelStatus, "Saved");
+      if (!again) {
+        dirty = false;
+        fillModelsSection();
+        flash(el.modelStatus, "Saved");
+      }
     } catch (err) {
+      // Back to what's actually running, with the reason on screen.
+      again = false;
+      dirty = false;
+      fillModelsSection();
       el.modelStatus.textContent = "";
       el.error.textContent = err.status === 404 ? "This Sophist backend can't change models yet." : err.detail || err.message;
       el.error.hidden = false;
-      el.apply.disabled = false;
+    } finally {
+      saving = false;
+      if (again) {
+        again = false;
+        saveModels();
+      }
     }
   }
 
