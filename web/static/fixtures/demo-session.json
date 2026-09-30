@@ -182,7 +182,7 @@
     "quote": "we did, I'm primary this weekend",
     "anchor_utterance_id": "u04",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\team\\sync-2026-09-08.md",
+    "url": "C:\\Users\\you\\notes\\team\\sync-2026-09-08.md",
     "verdict": null,
     "origin": "auto",
     "request_id": null,
@@ -605,7 +605,7 @@
     "quote": "prod orders is a bit over two terabytes",
     "anchor_utterance_id": "u7",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\atlas\\capacity-2026-08.md",
+    "url": "C:\\Users\\you\\notes\\atlas\\capacity-2026-08.md",
     "verdict": null,
     "origin": "auto",
     "request_id": null,
@@ -687,7 +687,7 @@
     "quote": "that's fifty times the data",
     "anchor_utterance_id": "u9",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\atlas\\capacity-2026-08.md",
+    "url": "C:\\Users\\you\\notes\\atlas\\capacity-2026-08.md",
     "verdict": "supports",
     "origin": "auto",
     "request_id": null,
@@ -911,7 +911,7 @@
     "quote": "the stripe webhook bug",
     "anchor_utterance_id": "u13",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\incidents\\4421-webhook-retries.md",
+    "url": "C:\\Users\\you\\notes\\incidents\\4421-webhook-retries.md",
     "verdict": null,
     "origin": "auto",
     "request_id": null,
@@ -1408,7 +1408,7 @@
     "quote": "our baseline on checkout is around point two",
     "anchor_utterance_id": "u22",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\oncall\\checkout-slo.md",
+    "url": "C:\\Users\\you\\notes\\oncall\\checkout-slo.md",
     "verdict": "unclear",
     "origin": "auto",
     "request_id": null,
@@ -1998,7 +1998,7 @@
     "quote": "test the rollback against a prod snapshot thursday",
     "anchor_utterance_id": "u34",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\atlas\\gameday-2026-07-14.md",
+    "url": "C:\\Users\\you\\notes\\atlas\\gameday-2026-07-14.md",
     "verdict": null,
     "origin": "auto",
     "request_id": null,
@@ -2348,7 +2348,7 @@
      "title": "#4421 postmortem: staging replayed ~3% of prod webhook volume",
      "body": "The postmortem's contributing factors list \"staging load too low to trigger retry storms\". The fix shipped Sep 5.",
      "source": "notes",
-     "url": "C:\\Users\\user1\\notes\\incidents\\4421-webhook-retries.md",
+     "url": "C:\\Users\\you\\notes\\incidents\\4421-webhook-retries.md",
      "latency_ms": 4310
     },
     "u30": {
@@ -2356,7 +2356,7 @@
      "title": "Search used a flag wired to a Grafana alert with a 5-minute window",
      "body": "The search rollout (June) tied flag `search_v2` to the alert `search-5xx-high`: over 1% for 5 minutes set the flag to off. It fired once, in staging.",
      "source": "notes",
-     "url": "C:\\Users\\user1\\notes\\search\\rollout-2026-06.md",
+     "url": "C:\\Users\\you\\notes\\search\\rollout-2026-06.md",
      "latency_ms": 4020
     }
    },
@@ -2365,7 +2365,7 @@
     "title": "What your notes say about \"{snippet}\"",
     "body": "Two mentions in your notes, both in the Atlas design review (Aug 28). Neither adds a number beyond what was said on the call.",
     "source": "notes",
-    "url": "C:\\Users\\user1\\notes\\atlas\\design-review-2026-08-28.md",
+    "url": "C:\\Users\\you\\notes\\atlas\\design-review-2026-08-28.md",
     "latency_ms": 3980
    }
   },
@@ -2382,7 +2382,7 @@
      "title": "Contradicted: the staging swap held the lock for 2.4 s, not under a second",
      "body": "The dry-run log from yesterday records `ALTER TABLE ... RENAME` waiting 2.4 s on a metadata lock behind a long-running report query.",
      "source": "notes",
-     "url": "C:\\Users\\user1\\notes\\atlas\\dryrun-2026-09-15.log",
+     "url": "C:\\Users\\you\\notes\\atlas\\dryrun-2026-09-15.log",
      "latency_ms": 5480
     },
     "u2": {
@@ -2391,7 +2391,7 @@
      "title": "Supported: dry-run schema flip took 11 min 20 s",
      "body": "Dry-run log: flip started 16:02:10, finished 16:13:30.",
      "source": "notes",
-     "url": "C:\\Users\\user1\\notes\\atlas\\dryrun-2026-09-15.log",
+     "url": "C:\\Users\\you\\notes\\atlas\\dryrun-2026-09-15.log",
      "latency_ms": 4410
     },
     "u22": {
@@ -2400,7 +2400,7 @@
      "title": "Unclear: 0.21% over 30 days, but 0.38% the week of Aug 18",
      "body": "\"Around point two\" is right for a normal week; incident weeks run higher.",
      "source": "notes",
-     "url": "C:\\Users\\user1\\notes\\oncall\\checkout-slo.md",
+     "url": "C:\\Users\\you\\notes\\oncall\\checkout-slo.md",
      "latency_ms": 5020
     }
    },

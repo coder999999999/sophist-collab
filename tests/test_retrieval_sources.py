@@ -82,3 +82,60 @@ async def test_wikipedia_falls_back_to_fulltext() -> None:
     out = await src.query("kubernetes operator pattern", k=1)
     assert [p.title for p in out] == ["Kubernetes"]
     assert out[0].body == "An orchestration system."
+
+
+def _resolver(addrs: dict[str, list[str]]):
+    async def resolve(host: str, port: int) -> list[str]:
+        return addrs[host]
+
+    return resolve
+
+
+@pytest.mark.asyncio
+async def test_fetch_refuses_private_addresses() -> None:
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(str(request.url))
+        return httpx.Response(200, html="<p>secret</p>")
+
+    src = WebSource(
+        env={},
+        transport=httpx.MockTransport(handler),
+        resolve=_resolver({"router.lan": ["192.168.1.1"], "metadata": ["169.254.169.254"], "127.0.0.1": ["127.0.0.1"]}),
+    )
+    for url in ("http://router.lan/", "http://metadata/latest", "http://127.0.0.1:8765/api/logs", "file:///c:/x"):
+        assert await src._fetch_body(url) is None
+    assert hits == []
+
+
+@pytest.mark.asyncio
+async def test_fetch_checks_every_redirect_hop() -> None:
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(request.url.host)
+        return httpx.Response(302, headers={"location": "http://127.0.0.1:8765/api/logs"})
+
+    src = WebSource(
+        env={},
+        transport=httpx.MockTransport(handler),
+        resolve=_resolver({"public.example": ["93.184.216.34"], "127.0.0.1": ["127.0.0.1"]}),
+    )
+    assert await src._fetch_body("https://public.example/page") is None
+    assert hits == ["public.example"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_caps_body_size() -> None:
+    from sophist.collab.retrieval import web
+
+    big = "<p>" + "a" * (web._MAX_BODY_BYTES * 2) + "</p>"
+    src = WebSource(
+        env={},
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, html=big)),
+        resolve=_resolver({"public.example": ["93.184.216.34"]}),
+    )
+    body = await src._fetch_body("https://public.example/")
+    assert body is not None
+    assert len(body) <= web._MAX_BODY_BYTES

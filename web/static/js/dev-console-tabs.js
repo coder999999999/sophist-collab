@@ -5,6 +5,8 @@
 // `routeDevConsoleEvent(topic, data)` for every event. Tabs that need
 // live data register a handler with `addEventHandler(topic, fn)`.
 
+import { apiFetch } from "./api.js";
+
 const eventHandlers = new Map();  // topic → array of handlers
 
 export function routeDevConsoleEvent(topic, data) {
@@ -241,13 +243,13 @@ function renderLLM() {
 
     let statusLine;
     if (row.status === "skipped") {
-      statusLine = `<span class="llm-status">SKIPPED · ${row.skip_reason} · budget ${row.budget_used}/${row.budget_max}</span>`;
+      statusLine = `<span class="llm-status">SKIPPED · ${escapeHtml(row.skip_reason)} · budget ${row.budget_used}/${row.budget_max}</span>`;
     } else if (row.status === "error") {
       statusLine = `<span class="llm-status">ERROR · ${escapeHtml(row.error || "unknown")} · ${dur}</span>`;
     } else if (row.status === "pending") {
       statusLine = `<span class="llm-status">PENDING…</span>`;
     } else {
-      statusLine = `<span class="llm-status">${tokens} · ${dur} <button class="devconsole-btn-inline" data-action="view-prompt" data-uid="${uid}">prompt</button></span>`;
+      statusLine = `<span class="llm-status">${tokens} · ${dur} <button class="devconsole-btn-inline" data-action="view-prompt" data-uid="${escapeHtml(uid)}">prompt</button></span>`;
     }
 
     div.innerHTML = `
@@ -419,7 +421,7 @@ function renderSpeakers(rows) {
     const tone = dominantTone(s.toneCounts || {}) || "—";
     const canMerge = flagged && row.stable_label !== "Speaker_USER" && otherLabels.length > 1;
     const mergeBtn = canMerge
-      ? ` <button class="devconsole-btn-inline" data-action="merge" data-label="${row.stable_label}" title="Fold this speaker into another">merge ↗</button>`
+      ? ` <button class="devconsole-btn-inline" data-action="merge" data-label="${escapeHtml(row.stable_label)}" title="Fold this speaker into another">merge ↗</button>`
       : "";
 
     // The Conf column merges the bar + warn flag; the numeric similarity
@@ -428,8 +430,8 @@ function renderSpeakers(rows) {
     // (both count speaker events, just from different vantage points).
     tr.innerHTML = `
       <td class="speaker-avatar-cell"></td>
-      <td class="speaker-label">${row.stable_label}</td>
-      <td><input class="devconsole-input speaker-name" data-label="${row.stable_label}" value="${escapeHtml(row.display_name || "")}" placeholder="rename…" /></td>
+      <td class="speaker-label">${escapeHtml(row.stable_label)}</td>
+      <td><input class="devconsole-input speaker-name" data-label="${escapeHtml(row.stable_label)}" value="${escapeHtml(row.display_name || "")}" placeholder="rename…" /></td>
       <td class="speaker-bar" title="cosine similarity to centroid: ${sim.toFixed(3)} · segments: ${segments}${flagged ? " (flagged: low confidence or few segments)" : ""}">${bar}${flagged ? " ⚠" : ""}${mergeBtn}</td>
       <td>${utts}</td>
       <td>${falls}</td>
@@ -471,7 +473,7 @@ async function promptMergeSpeaker(srcLabel, allLabels) {
     return;
   }
   try {
-    const r = await fetch("/api/speakers/merge", {
+    const r = await apiFetch("/api/speakers/merge", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ src_label: srcLabel, dst_label: target }),
@@ -488,7 +490,7 @@ async function promptMergeSpeaker(srcLabel, allLabels) {
 async function renameSpeaker(label, newName) {
   if (!newName.trim()) return;
   try {
-    await fetch("/api/speakers/rename", {
+    await apiFetch("/api/speakers/rename", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ speaker_label: label, display_name: newName.trim() }),

@@ -91,6 +91,8 @@ def make_live_pcm_sink(router: AudioRouter) -> Any:
 async def join_voice_channel(
     bot: Any,
     channel_id: int,
+    *,
+    guild_id: int = 0,
 ) -> Any:
     """Connect to a voice channel by snowflake ID. Returns the VoiceClient.
 
@@ -113,6 +115,11 @@ async def join_voice_channel(
         raise ValueError(
             f"Channel {channel_id} ({getattr(channel, 'name', '?')}) is not "
             f"a voice channel."
+        )
+    if guild_id and getattr(getattr(channel, "guild", None), "id", None) != guild_id:
+        raise ValueError(
+            f"Channel {channel_id} ({getattr(channel, 'name', '?')}) is not in "
+            f"the configured guild (discord_bot.guild_id={guild_id})."
         )
     # Don't reconnect if already in this channel — return the existing client.
     existing = channel.guild.voice_client

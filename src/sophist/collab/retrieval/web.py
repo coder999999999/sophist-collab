@@ -22,10 +22,12 @@ readability-lxml would be worth it if the body quality bites.
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
+import asyncio
 import html
+import ipaddress
 import re
+from collections.abc import Awaitable, Callable
+from urllib.parse import urlparse
 
 import httpx
 import structlog
@@ -43,6 +45,18 @@ _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 )
+# Result pages are fetched with these limits; search results and their
+# redirects are attacker-influenced, so none may point at this machine or
+# the LAN (see _public_url).
+_MAX_BODY_BYTES = 2_000_000
+_MAX_REDIRECTS = 5
+
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+
+async def _resolve(host: str, port: int) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+    return [str(info[4][0]) for info in infos]
 
 
 class WebSource(LookupSource):
@@ -53,8 +67,10 @@ class WebSource(LookupSource):
         *,
         env: dict[str, str] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        resolve: Resolver = _resolve,
     ) -> None:
         self._env = env
+        self._resolve = resolve
         self._client = httpx.AsyncClient(
             timeout=10.0,
             headers={"User-Agent": _UA},
@@ -154,17 +170,50 @@ class WebSource(LookupSource):
                 break
         return results
 
-    async def _fetch_body(self, url: str) -> str | None:
+    async def _public_url(self, url: str) -> bool:
+        """http(s) and every address the host resolves to is public."""
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
         try:
-            r = await self._client.get(url)
-            r.raise_for_status()
-        except httpx.HTTPError:
-            logger.info("collab.web.fetch_failed", url=url)
+            addrs = await self._resolve(parsed.hostname, port)
+        except OSError:
+            return False
+        try:
+            return bool(addrs) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+        except ValueError:
+            return False
+
+    async def _fetch_body(self, url: str) -> str | None:
+        text: str | None = None
+        for _ in range(_MAX_REDIRECTS + 1):
+            if not await self._public_url(url):
+                logger.info("collab.web.fetch_blocked", url=url)
+                return None
+            try:
+                async with self._client.stream("GET", url, follow_redirects=False) as r:
+                    if r.is_redirect:
+                        url = str(r.url.join(r.headers.get("location", "")))
+                        continue
+                    r.raise_for_status()
+                    if "html" not in r.headers.get("content-type", ""):
+                        return None
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in r.aiter_bytes():
+                        chunks.append(chunk)
+                        size += len(chunk)
+                        if size >= _MAX_BODY_BYTES:
+                            break
+                    text = b"".join(chunks)[:_MAX_BODY_BYTES].decode(r.charset_encoding or "utf-8", errors="replace")
+            except httpx.HTTPError:
+                logger.info("collab.web.fetch_failed", url=url)
+                return None
+            break
+        if text is None:
             return None
-        ctype = r.headers.get("content-type", "")
-        if "html" not in ctype:
-            return None
-        soup = BeautifulSoup(r.text, "html.parser")
+        soup = BeautifulSoup(text, "html.parser")
         for bad in soup(["script", "style", "nav", "header", "footer", "aside"]):
             bad.decompose()
         paragraphs = [p.get_text(" ", strip=True) for p in soup.find_all("p")]

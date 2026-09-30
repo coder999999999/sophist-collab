@@ -22,7 +22,7 @@ dependencies = [
     # VAD
     "silero-vad>=5.1.0",
     # Web server
-    "fastapi>=0.115.0",
+    "fastapi>=0.136.1",  # strict JSON content-type by default (CSRF)
     "uvicorn[standard]>=0.32.0",
     "websockets>=13.0",
     # ML stack — CUDA build of torch is selected via the index URL below

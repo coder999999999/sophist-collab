@@ -31,7 +31,7 @@ This is the **second product** in the Sophist family. The original
 Sophist is a logical-fallacy detector built for debates —
 adversarial, persona-driven, every utterance gets a fallacy/counter-
 argument card. It lives in a separate repo at
-`C:\Users\user1\Documents\source\sophist\`.
+`..\sophist\` (a sibling checkout).
 
 The two products **share infrastructure** (audio capture, speech-to-
 text, speaker diarization, Discord bot integration, Ollama wrapper)
