@@ -1,5 +1,5 @@
-// Pinned tray: Settings → Pinned opens a native <dialog> list. Pins persist in
-// localStorage per capture session (see store.js).
+// Pinned tray: the star button in the top bar opens a native <dialog> list.
+// Pins persist in localStorage per capture session (see store.js).
 
 import { $, h, icon, fmtClock, isUrl, shortDomain, shortPath } from "./dom.js";
 import { KIND_LABEL } from "./plays.js";
@@ -47,6 +47,7 @@ export function initTray(ctx) {
     render();
     dlg.showModal();
   }
+  $("pinned-btn").addEventListener("click", open);
   $("tray-close").addEventListener("click", () => dlg.close());
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) dlg.close();

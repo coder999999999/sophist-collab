@@ -196,7 +196,7 @@ Most of this runs without hardware: open
    sources, follow-up box; Esc closes it). With nothing focused, `j`/`k` move through
    callouts and terms, `/` focuses the box, `c` and `r` press Catch me up
    and Help me chime in. At 375 px: no horizontal scroll, the composer
-   wraps its buttons under the input. Settings → Appearance switches
+   wraps its buttons under the input. Settings → Display switches
    System / Light / Dark instantly and survives a reload.
 7. **Presence (Discord call).** Avatars for the channel, the speaker
    gets the clay ring and moves first, "+N listening" for the rest; a new

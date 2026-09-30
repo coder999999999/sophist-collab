@@ -1,10 +1,11 @@
-// Settings popover (gear next to the mode chip): goal, chattiness, audio
-// source, and per-lane provider/model with the cloud consent checkbox.
-// Everything that used to need YAML for day-to-day use lives here.
-// Every control saves as soon as it changes; the server keeps goal,
-// chattiness and model choices in config/settings.yaml across restarts.
+// Settings dialog (gear in the top bar). A section list on the left
+// (Conversation, Audio, Models, Display, Advanced) and one section at a
+// time on the right. Every control saves as soon as it changes: goal,
+// chattiness and model choices go to the server, which keeps them in
+// config/settings.yaml across restarts; audio and display choices are
+// kept in this browser.
 
-import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
+import { $, h, icon, closePopover, isPopoverOpen, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillCallAudio, fillDeviceSelect } from "./capture.js";
 import { parseCallAudio } from "./logic/apps.js";
@@ -13,69 +14,105 @@ import { WRAP_KEY } from "./logic/wrap.js";
 import { COSTS_KEY, applyCosts } from "./logic/costs.js";
 import { LIVE_STRIP_KEY } from "./logic/transcript.js";
 import { jevPatch, jevSwitch } from "./logic/jev.js";
+import { SECTIONS, SECTION_KEY, normalizeSection, sectionForKey } from "./logic/settings-nav.js";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
   ["deep", "Deep lane", "Look-ups, fact-checks, and anything you tap."],
 ];
 
+const CHATTINESS = [
+  ["quiet", "Quiet"],
+  ["normal", "Normal"],
+  ["chatty", "Chatty"],
+];
+
 export function initSettings(ctx) {
   const { store, transport } = ctx;
-  const pop = $("settings-pop");
+  const dlg = $("settings-dlg");
   const gear = $("settings-btn");
   let built = false;
   let dirty = false;
+  let current = normalizeSection(storageGet(SECTION_KEY));
   const el = {};
+  const tabs = {};
+  const panels = {};
+
+  // ── Building blocks ───────────────────────────────────────────────────────
+  // One pattern per kind of control, so every section reads the same way.
+
+  // A field with its label above: text inputs, selects, segmented groups.
+  function field(label, control, { forId, labelId, hint, optional, status } = {}) {
+    const head = forId
+      ? h("label", { class: "set-label", for: forId }, label, optional ? h("span", { class: "set-opt", text: " optional" }) : null)
+      : h("span", { class: "set-label", id: labelId, text: label });
+    return h("div", { class: "set-field-block" }, head, control,
+      hint || status ? h("div", { class: "set-row" }, h("span", { class: "set-hint", text: hint || "" }), status) : null);
+  }
+
+  // An on/off setting: label and one-line description, switch on the right.
+  function toggle(id, label, hint, onChange) {
+    const input = h("input", { type: "checkbox", role: "switch", class: "switch", id });
+    input.addEventListener("change", () => onChange(input.checked));
+    const item = h("div", { class: "set-item" },
+      h("div", { class: "set-item-text" },
+        h("label", { class: "set-item-label", for: id, text: label }),
+        hint ? h("p", { class: "set-hint", text: hint }) : null),
+      input);
+    return { input, item };
+  }
+
+  // A row with a label and description, and a button or link on the right.
+  function actionItem(label, hint, control) {
+    return h("div", { class: "set-item" },
+      h("div", { class: "set-item-text" },
+        h("span", { class: "set-item-label", text: label }),
+        typeof hint === "string" ? h("p", { class: "set-hint", text: hint }) : hint),
+      control);
+  }
+
+  function segmented(name, options, labelId, onChange) {
+    const group = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": labelId });
+    const inputs = {};
+    for (const [value, label] of options) {
+      const input = h("input", { type: "radio", name, value, id: `${name}-${value}` });
+      input.addEventListener("change", () => onChange(value));
+      inputs[value] = input;
+      group.append(input, h("label", { for: `${name}-${value}`, text: label }));
+    }
+    return { group, inputs };
+  }
+
+  function panel(id, intro, ...children) {
+    const sec = SECTIONS.find((s) => s.id === id);
+    const p = h("section", { class: "set-panel", id: `set-panel-${id}`, role: "tabpanel", "aria-labelledby": `set-tab-${id}`, hidden: true },
+      h("h3", { class: "set-panel-title", text: sec.label }),
+      intro ? h("p", { class: "set-hint set-intro", text: intro }) : null,
+      ...children);
+    panels[id] = p;
+    return p;
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   function build() {
+    // Conversation
     el.goal = h("input", { id: "set-goal", type: "text", maxlength: "200", autocomplete: "off", placeholder: "e.g. Get a safe plan for the migration agreed" });
     el.goalStatus = h("span", { class: "set-status", role: "status" });
     el.goal.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveGoal(); } });
     el.goal.addEventListener("change", saveGoal);
+    el.chatStatus = h("span", { class: "set-status", role: "status" });
+    const chat = segmented("chattiness", CHATTINESS, "set-chat-label", saveChattiness);
+    el.chat = chat.inputs;
 
-    const seg = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "set-chat-label" });
-    el.chat = {};
-    for (const v of ["quiet", "normal", "chatty"]) {
-      const input = h("input", { type: "radio", name: "chattiness", value: v, id: `chat-${v}` });
-      input.addEventListener("change", () => saveChattiness(v));
-      el.chat[v] = input;
-      seg.append(input, h("label", { for: `chat-${v}`, text: v }));
-    }
-
-    const themeSeg = h("div", { class: "segmented", role: "radiogroup", "aria-labelledby": "set-theme-label" });
-    el.theme = {};
-    for (const [v, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
-      const input = h("input", { type: "radio", name: "theme", value: v, id: `theme-${v}` });
-      input.addEventListener("change", () => {
-        storageSet(THEME_KEY, v);
-        applyTheme(v);
-      });
-      el.theme[v] = input;
-      themeSeg.append(input, h("label", { for: `theme-${v}`, text: label }));
-    }
-
-    el.wrap = h("input", { type: "checkbox", id: "set-wrap" });
-    el.wrap.addEventListener("change", () => {
-      storageSet(WRAP_KEY, el.wrap.checked);
-      ctx.wrap?.refresh();
-      ctx.prizes?.refresh();
-    });
-
-    el.costs = h("input", { type: "checkbox", id: "set-costs" });
-    el.costs.addEventListener("change", () => {
-      storageSet(COSTS_KEY, el.costs.checked);
-      applyCosts(el.costs.checked);
-    });
-    // Read when the next live line starts; no refresh needed.
-    el.strip = h("input", { type: "checkbox", id: "set-strip" });
-    el.strip.addEventListener("change", () => storageSet(LIVE_STRIP_KEY, el.strip.checked));
-
+    // Audio
     el.loop = h("select", { id: "set-loop" });
     el.mic = h("select", { id: "set-mic" });
     el.loop.addEventListener("change", () => ctx.capture.setPrefs(parseCallAudio(el.loop.value)));
     el.mic.addEventListener("change", () => ctx.capture.setPrefs({ mic: el.mic.value === "" ? "none" : Number(el.mic.value) }));
     el.audioHint = h("p", { class: "set-hint" });
 
+    // Models
     el.lanes = {};
     const laneRows = [];
     for (const [lane, label, hint] of LANES) {
@@ -95,7 +132,7 @@ export function initSettings(ctx) {
       model.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); model.blur(); } });
       el.lanes[lane] = { provider, model, datalist };
       laneRows.push(h("div", { class: "lane-row" },
-        h("div", { class: "lane-name" }, h("span", { text: label }), h("span", { class: "set-hint", text: hint })),
+        h("div", { class: "lane-name" }, h("span", { class: "set-label", text: label }), h("span", { class: "set-hint", text: hint })),
         h("div", { class: "lane-controls" }, provider, model, datalist)));
     }
     // One-tap presets. Per-hour costs are measured from recorded calls
@@ -129,59 +166,113 @@ export function initSettings(ctx) {
       return { pr, b };
     });
     el.reasons = h("ul", { class: "set-reasons" });
+    // Consent stays a checkbox: it's a statement you agree to, not a mode.
     el.consent = h("input", { type: "checkbox", id: "set-consent" });
     el.consent.addEventListener("change", () => { fillJev(); saveModels(); });
-    el.jev = h("input", { type: "checkbox", id: "set-jev" });
-    el.jev.addEventListener("change", saveModels);
-    el.jevNote = h("span", { class: "set-status" });
-    el.jevRow = h("div", { class: "jev-row" },
-      h("label", { class: "check", for: "set-jev" }, el.jev, h("span", { text: "Jev gate (TypeSafe, cloud)" })),
-      h("p", { class: "set-hint", text: "A fast decision model checks each moment first; the fast lane only writes when something changed, is worth looking up, or is worth suggesting. Quieter and cheaper." }),
-      el.jevNote);
+    const jev = toggle("set-jev", "Jev gate (TypeSafe, cloud)",
+      "A fast decision model checks each moment first; the fast lane only writes when something changed, is worth looking up, or is worth suggesting. Quieter and cheaper.",
+      () => saveModels());
+    el.jev = jev.input;
+    el.jevNote = h("span", { class: "set-status set-status-note" });
+    el.jevRow = h("div", { class: "jev-row" }, jev.item, el.jevNote);
     el.error = h("p", { class: "set-error", role: "alert", hidden: true });
     el.modelStatus = h("span", { class: "set-status", role: "status" });
     el.modelsBody = h("div", { class: "models-body" },
       el.presets, ...laneRows, el.reasons,
-      h("label", { class: "check", for: "set-consent" }, el.consent, h("span", { text: "Send transcript text to cloud models" })),
-      h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." }),
+      h("div", { class: "set-consent" },
+        h("label", { class: "check", for: "set-consent" }, el.consent, h("span", { text: "Send transcript text to cloud models" })),
+        h("p", { class: "set-hint", text: "Audio never leaves this PC. With a cloud model on a lane, the recent transcript text is sent to that provider." })),
       el.jevRow,
       el.error,
-      h("div", { class: "set-actions" },
-        h("span", { class: "set-hint", text: "Changes save right away and stay after a restart." }),
-        el.modelStatus));
+      h("div", { class: "set-actions" }, el.modelStatus));
     el.modelsMissing = h("p", { class: "set-hint", hidden: true, text: "Model settings need a newer Sophist backend (GET /api/brain/settings is missing). Edit config.yaml for now." });
 
-    const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close settings" }, icon("x", 16));
-    close.addEventListener("click", () => togglePopover(pop, gear));
+    // Display
+    const theme = segmented("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], "set-theme-label", (v) => {
+      storageSet(THEME_KEY, v);
+      applyTheme(v);
+    });
+    el.theme = theme.inputs;
+    const wrap = toggle("set-wrap", "Prizes and highlights", "Small prizes during the call and highlights at the end.", (on) => {
+      storageSet(WRAP_KEY, on);
+      ctx.wrap?.refresh();
+      ctx.prizes?.refresh();
+    });
+    // Read when the next live line starts; no refresh needed.
+    const strip = toggle("set-strip", "Live words in a strip", "Type words as they're heard in a strip at the bottom, not inside someone's turn.",
+      (on) => storageSet(LIVE_STRIP_KEY, on));
+    const costs = toggle("set-costs", "Show costs and speed", "What each model call costs and how long it takes.", (on) => {
+      storageSet(COSTS_KEY, on);
+      applyCosts(on);
+    });
+    el.wrap = wrap.input;
+    el.strip = strip.input;
+    el.costs = costs.input;
 
-    pop.replaceChildren(
-      h("div", { class: "pop-head" }, h("h2", { class: "pop-title", id: "settings-title", text: "Settings" }), close),
-      h("section", { class: "set-sec" },
-        h("label", { class: "set-label", for: "set-goal" }, "Goal ", h("span", { class: "set-opt", text: "optional" })),
-        el.goal,
-        h("div", { class: "set-row" }, h("span", { class: "set-hint", text: "One line. Plays lean toward it." }), el.goalStatus)),
-      h("section", { class: "set-sec" },
-        h("span", { class: "set-label", id: "set-chat-label", text: "Chattiness" }),
-        seg),
-      h("section", { class: "set-sec" },
-        h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
-        themeSeg,
-        h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Prizes during the call and highlights at the end" })),
-        h("label", { class: "check", for: "set-strip" }, el.strip, h("span", { text: "Type live words in a strip at the bottom, not in someone's turn" })),
-        h("label", { class: "check", for: "set-costs" }, el.costs, h("span", { text: "Show costs and speed" }))),
-      h("section", { class: "set-sec" },
-        h("span", { class: "set-label", text: "Audio" }),
-        h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
-        h("label", { class: "set-field", for: "set-mic" }, h("span", { text: "Your microphone" })), el.mic,
+    // Advanced
+    const devBtn = h("button", { class: "btn btn-quiet", type: "button" }, "Open");
+    devBtn.addEventListener("click", () => { dlg.close(); toggleDevConsole(); });
+    const stackLink = h("a", { class: "btn btn-quiet", href: "stack.html", target: "_blank", rel: "noopener" }, "Open", icon("external", 12));
+    const where = h("p", { class: "set-hint" },
+      "Conversation and model settings: ", h("code", { text: "config\\settings.yaml" }),
+      " on this PC. It overrides ", h("code", { text: "config.yaml" }),
+      "; delete it to go back. Audio and display: this browser.");
+
+    // Frame
+    const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close settings" }, icon("x", 16));
+    close.addEventListener("click", () => dlg.close());
+
+    const nav = h("nav", { class: "settings-nav", role: "tablist", "aria-label": "Settings sections", "aria-orientation": "vertical" });
+    for (const s of SECTIONS) {
+      const t = h("button", { class: "settings-tab", type: "button", role: "tab", id: `set-tab-${s.id}`, "aria-controls": `set-panel-${s.id}`, "aria-selected": "false", tabindex: "-1", text: s.label });
+      t.addEventListener("click", () => show(s.id));
+      tabs[s.id] = t;
+      nav.append(t);
+    }
+    nav.addEventListener("keydown", (e) => {
+      const next = sectionForKey(current, e.key);
+      if (!next) return;
+      e.preventDefault();
+      show(next);
+      tabs[next].focus();
+    });
+
+    const body = h("div", { class: "settings-panels" },
+      panel("conversation", "What Sophist keeps in mind. Saved on this PC and kept after a restart.",
+        field("Goal", el.goal, { forId: "set-goal", optional: true, hint: "One line. Plays lean toward it.", status: el.goalStatus }),
+        field("Chattiness", chat.group, { labelId: "set-chat-label", hint: "How often plays show up.", status: el.chatStatus }),
+        h("p", { class: "set-hint", text: "Mode and tone are per conversation: tap the words at the top of the recap to pin one." })),
+      panel("audio", "What Sophist listens to. Kept in this browser.",
+        field("What you hear", el.loop, { forId: "set-loop" }),
+        field("Your microphone", el.mic, { forId: "set-mic" }),
         el.audioHint),
-      h("section", { class: "set-sec" },
-        h("span", { class: "set-label", text: "Models" }),
+      panel("models", "Which models write the recap, plays and look-ups. Saved on this PC and kept after a restart.",
         el.modelsBody, el.modelsMissing),
-      h("div", { class: "pop-foot set-foot" },
-        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); ctx.tray.open(); } }, "Pinned"),
-        h("button", { class: "btn btn-quiet", type: "button", onClick: () => { togglePopover(pop, gear); toggleDevConsole(); } }, "Dev console"),
-        h("a", { href: "stack.html", target: "_blank", rel: "noopener" }, "What's in the box")));
+      panel("display", "How the conversation looks. Kept in this browser.",
+        field("Theme", theme.group, { labelId: "set-theme-label" }),
+        h("div", { class: "set-items" }, wrap.item, strip.item, costs.item)),
+      panel("advanced", null,
+        h("div", { class: "set-items" },
+          actionItem("Dev console", "Pipeline, speakers, model calls, gate decisions, logs and the running config. Ctrl+` toggles it.", devBtn),
+          actionItem("What's in the box", "The speech, diarization and model stack Sophist runs on.", stackLink),
+          actionItem("Where settings are kept", where, null))));
+
+    dlg.replaceChildren(
+      h("div", { class: "pop-head settings-head" }, h("h2", { class: "pop-title", id: "settings-title", text: "Settings" }), close),
+      h("div", { class: "settings-body" }, nav, body));
     built = true;
+  }
+
+  function show(id) {
+    current = normalizeSection(id);
+    storageSet(SECTION_KEY, current);
+    for (const s of SECTIONS) {
+      const on = s.id === current;
+      tabs[s.id].setAttribute("aria-selected", String(on));
+      tabs[s.id].tabIndex = on ? 0 : -1;
+      panels[s.id].hidden = !on;
+    }
+    panels[current].parentElement.scrollTop = 0;
   }
 
   function providerById(id) {
@@ -295,7 +386,7 @@ export function initSettings(ctx) {
 
   function saveChattiness(v) {
     if (v === store.goal?.chattiness) return;
-    putGoal({ chattiness: v });
+    putGoal({ chattiness: v }, el.chatStatus);
   }
 
   // Save whatever in the Models section differs from the server. One save
@@ -366,26 +457,34 @@ export function initSettings(ctx) {
 
   // ── Open / wiring ─────────────────────────────────────────────────────────
 
-  function open(anchor = gear) {
+  // `section` opens straight to one part ("models" from the cloud chip).
+  function open(section) {
     if (!built) build();
+    if (isPopoverOpen()) closePopover({ returnFocus: false });
     dirty = false;
     el.error.hidden = true;
     fillAll();
     if (store.devices === null) ctx.capture.loadDevices();
-    openPopover(pop, gear);
-    if (anchor !== gear) el.lanes.fast.provider.focus({ preventScroll: true });
+    show(section || current);
+    if (!dlg.open) dlg.showModal();
+    gear.setAttribute("aria-expanded", "true");
+    if (section === "models") el.lanes.fast.provider.focus({ preventScroll: true });
+    else tabs[current].focus();
   }
 
   gear.addEventListener("click", () => {
-    if (pop.hidden) open();
-    else togglePopover(pop, gear);
+    if (dlg.open) dlg.close();
+    else open();
   });
+  dlg.addEventListener("close", () => gear.setAttribute("aria-expanded", "false"));
+  // A click on the backdrop (outside the dialog box) closes it.
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 
   store.on("goal", () => { if (built) fillGoal(); });
   store.on("devices", () => { if (built) fillAudio(); });
   store.on("capture", () => { if (built) fillAudio(); });
   store.on("settings", () => { if (built) fillModelsSection(); });
-  store.on("reset", () => { if (built && !pop.hidden) fillAll(); });
+  store.on("reset", () => { if (built && dlg.open) fillAll(); });
 
   return { open };
 }
