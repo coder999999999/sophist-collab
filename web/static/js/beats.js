@@ -5,6 +5,7 @@
 
 import { $, h, fmtClock, tsMs } from "./dom.js";
 import { isBackchannel, partialPlacement, SETTLE_AFTER } from "./logic/transcript.js";
+import { advance, createTyper, retarget, shownText, wordDelay } from "./logic/typing.js";
 
 const END_SLOP = 80;
 const REVERSED = true; // column-reverse scroller (docs/superpowers/plans/2026-09-29-hangout-view.md, Task 10.1)
@@ -15,8 +16,13 @@ export function initConversation(ctx) {
   const spine = $("spine");
   const parts = new Map();
   const dividers = new Map();
-  const partials = new Map(); // stream → { beatId, gap, span, textEl, pendingEl }
+  const partials = new Map(); // stream → { beatId, gap, span, textEl, pendingEl, job, lastAt }
   const beatEls = [];
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const DEFAULT_TICK_MS = 600; // until we've seen how often partials arrive
+  const SETTLE_BUDGET_MS = 300; // fast-type a final's remaining words in about this
+  const SETTLE_MAX_MS = 500; // beyond this the final just lands
+  const settling = new Set(); // typing jobs revealing a final into its span
   const bottomListeners = [];
   let atEnd = true;
   let queue = [];
@@ -171,10 +177,57 @@ export function initConversation(ctx) {
     p.el.classList.toggle("cont", !!prev && prev.classList.contains("beat") && !prev.classList.contains("pending") && prev.dataset.spk === beat.speaker);
   }
 
+  // ── Typing ──────────────────────────────────────────────────────────────
+  // A job reveals a typer's queued words into one element, one word per
+  // timer tick, spending about `budget` ms on the queue. Writes go through
+  // schedule() like every other DOM change.
+
+  function stopTyping(job) {
+    if (!job?.timer) return;
+    clearTimeout(job.timer);
+    job.timer = 0;
+  }
+
+  function keepTyping(job) {
+    stopTyping(job);
+    const { typer, el } = job;
+    if (reduceMotion.matches) {
+      while (advance(typer)) { /* all at once */ }
+      el.textContent = shownText(typer);
+      job.onDone?.();
+      return;
+    }
+    const step = () => {
+      job.timer = 0;
+      if (!advance(typer)) { job.onDone?.(); return; }
+      schedule(() => { el.textContent = shownText(typer); });
+      const left = typer.target.length - typer.shown;
+      if (left > 0) job.timer = setTimeout(step, wordDelay(left, job.budget));
+      else job.onDone?.();
+    };
+    step();
+  }
+
+  // The final utterance lands where its partial was typing: keep the words
+  // already on screen and quickly type the rest, so the swap doesn't blink.
+  function settle(rec, span, text) {
+    if (!rec || !span) return;
+    stopTyping(rec.job);
+    const typer = retarget(rec.job.typer, text);
+    if (typer.shown === 0) return;
+    const left = typer.target.length - typer.shown;
+    if (left * wordDelay(left, SETTLE_BUDGET_MS) > SETTLE_MAX_MS) return;
+    span.textContent = shownText(typer);
+    const job = { typer, el: span, budget: SETTLE_BUDGET_MS, timer: 0, onDone: () => settling.delete(job) };
+    settling.add(job);
+    keepTyping(job);
+  }
+
   // ── Partials ────────────────────────────────────────────────────────────
 
   function dropPartial(rec) {
     if (!rec) return;
+    stopTyping(rec.job);
     if (rec.pendingEl) {
       rec.pendingEl.remove();
       return;
@@ -199,10 +252,17 @@ export function initConversation(ctx) {
         dropPartial(takePartial(stream));
         return;
       }
+      const now = performance.now();
       if (rec) {
-        rec.textEl.textContent = text;
+        // Pace the reveal to how often this stream's partials arrive.
+        const dt = now - rec.lastAt;
+        rec.lastAt = now;
+        if (dt > 0) rec.job.budget = Math.min(1500, Math.max(250, (rec.job.budget + dt) / 2));
+        retarget(rec.job.typer, text);
+        keepTyping(rec.job);
         return;
       }
+      const job = { typer: retarget(createTyper(), text), el: null, budget: DEFAULT_TICK_MS, timer: 0 };
       const lastBeat = store.beats[store.beats.length - 1] || null;
       const lastUtt = lastBeat ? store.uttById.get(lastBeat.uttIds[lastBeat.uttIds.length - 1]) : null;
       const speaking = ctx.speakingName?.() || null;
@@ -219,22 +279,24 @@ export function initConversation(ctx) {
           name: store.speakerName(lastUtt),
         } : null,
       });
-      const textEl = h("span", { class: "partial-text", text });
+      const textEl = h("span", { class: "partial-text" });
+      job.el = textEl;
       const span = h("span", { class: "partial", "aria-hidden": "true" }, textEl, h("span", { class: "caret" }));
       if (where === "append") {
         const p = parts.get(lastBeat.id);
         const gap = document.createTextNode(" ");
         p.text.append(gap, span);
         p.el.classList.add("talking");
-        partials.set(stream, { beatId: lastBeat.id, gap, span, textEl, pendingEl: null });
-        return;
+        partials.set(stream, { beatId: lastBeat.id, gap, span, textEl, pendingEl: null, job, lastAt: now });
+      } else {
+        const name = d.is_user ? "You" : speaking || "…";
+        const el = h("article", { class: d.is_user ? "beat pending talking user" : "beat pending talking", "aria-hidden": "true" },
+          h("div", { class: "beat-who" }, h("span", { class: "name", text: name }), h("span", { class: "beat-status", text: "talking" })),
+          h("div", { class: "beat-body" }, h("p", { class: "beat-text" }, span)));
+        spine.append(el);
+        partials.set(stream, { beatId: null, gap: null, span, textEl, pendingEl: el, job, lastAt: now });
       }
-      const name = d.is_user ? "You" : speaking || "…";
-      const el = h("article", { class: d.is_user ? "beat pending talking user" : "beat pending talking", "aria-hidden": "true" },
-        h("div", { class: "beat-who" }, h("span", { class: "name", text: name }), h("span", { class: "beat-status", text: "talking" })),
-        h("div", { class: "beat-body" }, h("p", { class: "beat-text" }, span)));
-      spine.append(el);
-      partials.set(stream, { beatId: null, gap: null, span, textEl, pendingEl: el });
+      keepTyping(job);
     });
   }
 
@@ -246,7 +308,10 @@ export function initConversation(ctx) {
     queue = [];
     parts.clear();
     dividers.clear();
+    for (const rec of partials.values()) stopTyping(rec.job);
     partials.clear();
+    for (const job of settling) stopTyping(job);
+    settling.clear();
     beatEls.length = 0;
     const frag = document.createDocumentFragment();
     let prevKey = null;
@@ -292,16 +357,20 @@ export function initConversation(ctx) {
       appendToSpine(p.el);
       trackBeat(p.el);
       refreshHead(beat.id);
+      settle(rec, p.text.querySelector(".utt"), utt.text);
       return;
     }
     const p = parts.get(beat.id);
     if (!p) return;
     if (rec && rec.beatId === beat.id) {
-      rec.span.replaceWith(uttSpan(utt));
+      const span = uttSpan(utt);
+      rec.span.replaceWith(span);
       p.el.classList.remove("talking");
+      settle(rec, span, utt.text);
     } else {
       dropPartial(rec);
       appendUtt(p, utt);
+      settle(rec, p.text.lastElementChild, utt.text);
     }
     markBackchannel(beat, p);
   }));
