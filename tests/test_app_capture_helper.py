@@ -58,7 +58,12 @@ def test_silent_target_still_streams_real_time() -> None:
     )
     try:
         assert proc.stdout is not None
-        header = json.loads(proc.stdout.readline())
+        line = proc.stdout.readline()
+        if not line and proc.wait(timeout=10) == 4:
+            # CI runners have no audio endpoint, so Windows refuses the
+            # capture. That's the documented exit, not a helper bug.
+            pytest.skip("Windows refused process-loopback here (no audio endpoint?)")
+        header = json.loads(line)
         assert header["format"] == "s16"
         bytes_per_s = header["rate"] * header["channels"] * 2
         t0 = time.monotonic()
