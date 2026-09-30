@@ -235,12 +235,18 @@ class AppCapture:
         self._start_time = 0.0
 
     async def _exec(self, *args: str) -> asyncio.subprocess.Process:
-        return await asyncio.create_subprocess_exec(
-            *self._helper, *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        try:
+            return await asyncio.create_subprocess_exec(
+                *self._helper, *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError as e:
+            raise AppCaptureError(
+                f"Windows couldn't run sophist-capture.exe ({e.strerror or e}). Check that your "
+                "antivirus hasn't quarantined it, or reinstall Sophist."
+            ) from e
 
     async def list_apps(self) -> AppList:
         proc = await self._exec("list")
@@ -344,6 +350,9 @@ class AppCapture:
                 raise
             except AppCaptureError as e:
                 logger.warning("app_capture.reconnect_failed", exe=self._exe, error=str(e))
+            except Exception:
+                # Keep trying: ending here would quietly end the call stream.
+                logger.exception("app_capture.reconnect_error", exe=self._exe)
 
     async def _pump(self, fmt: StreamFormat) -> tuple[int, str]:
         proc = self._proc

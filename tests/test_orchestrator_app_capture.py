@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -109,3 +110,37 @@ async def test_app_not_running_fails_start() -> None:
         await orch.start(None, None, app="Discord.exe")
     ctx.capture_loopback.start.assert_not_awaited()
     await orch.stop()
+
+
+async def test_call_stream_ending_on_its_own_is_reported() -> None:
+    ctx = _ctx(FakeSource(AudioApp(pid=7, exe="Discord.exe", active=True)))
+    orch = CaptureOrchestrator(ctx)  # type: ignore[arg-type]
+    await orch.start(None, None, app="Discord.exe")
+    for _ in range(5):
+        await asyncio.sleep(0)
+    errors = _published(ctx, Topics.ERROR)
+    assert any("stopped unexpectedly" in e["message"] for e in errors)
+    await orch.stop()
+
+
+async def test_stop_does_not_report_the_stream_ending() -> None:
+    ctx = _ctx(None)
+    ctx.capture_loopback = BlockingSource()
+    orch = CaptureOrchestrator(ctx)  # type: ignore[arg-type]
+    await orch.start(None, None)
+    await orch.stop()
+    assert not any("stopped unexpectedly" in e["message"] for e in _published(ctx, Topics.ERROR))
+
+
+class BlockingSource(FakeSource):
+    """Frames end only when stop() is called, like WasapiCapture."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._done = asyncio.Event()
+        self.stop = AsyncMock(side_effect=self._done.set)
+
+    async def frames(self) -> AsyncIterator[Any]:
+        await self._done.wait()
+        return
+        yield

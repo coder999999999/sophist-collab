@@ -204,3 +204,26 @@ def test_job_object_kills_helper_when_closed() -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+async def test_helper_that_cannot_launch_is_an_actionable_error(tmp_path: Path) -> None:
+    cap = AppCapture(helper=[str(tmp_path / "missing" / "sophist-capture.exe")])
+    with pytest.raises(AppCaptureError, match="couldn't run sophist-capture.exe"):
+        await cap.list_apps()
+
+
+async def test_reconnect_keeps_trying_when_the_helper_cannot_launch(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [
+        {"header": H16, "chunks": 2, "exit": 0},
+        {"header": H16, "chunks": 2, "hang": True},
+    ])
+    good = list(cap._helper)
+    await cap.start("Discord.exe")
+    await _take(cap, 2)
+    # Antivirus holds the exe while Discord restarts: launches fail for a bit.
+    cap._helper = [str(tmp_path / "missing" / "sophist-capture.exe")]
+    await asyncio.sleep(0.3)
+    cap._helper = good
+    frames = await _take(cap, 2)
+    assert len(frames) == 2
+    await cap.stop()

@@ -60,6 +60,9 @@ class CaptureOrchestrator:
         self._sortformer_labels: set[str] = set()
         self._sortformer_cap_warned = False
         self._last_stable_label: str | None = None
+        # True from stop() until the next start(): a stream ending then is
+        # expected; ending any other time means the audio source died.
+        self._stopping = False
 
     async def start(
         self,
@@ -73,6 +76,7 @@ class CaptureOrchestrator:
             await self.stop()
 
         ctx = self._ctx
+        self._stopping = False
 
         # Fresh capture session = fresh speaker table. The speakers from a
         # previous session are almost certainly different people, and keeping
@@ -190,6 +194,7 @@ class CaptureOrchestrator:
 
     async def stop(self) -> None:
         ctx = self._ctx
+        self._stopping = True
         if ctx.collab_pipeline is not None:
             await ctx.collab_pipeline.stop()
         if ctx.synthesizer is not None:
@@ -243,6 +248,13 @@ class CaptureOrchestrator:
         try:
             async for chunk in vad.segment(capture.frames()):
                 self._spawn_chunk(chunk, source)
+            if not self._stopping:
+                logger.error("orchestrator.stream_ended", source=source)
+                name = "Call audio" if source == "loopback" else "Your mic"
+                await ctx.bus.publish(Topics.ERROR, {
+                    "source": "orchestrator",
+                    "message": f"{name} stopped unexpectedly. Press Stop, then Start to try again.",
+                })
         except asyncio.CancelledError:
             raise
         except Exception:
