@@ -15,7 +15,14 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 
-from .capture.app_capture import HELPER_PATH, AppCapture, helper_available
+from .capture.app_capture import (
+    EXIT_UNSUPPORTED,
+    HELPER_PATH,
+    AppCapture,
+    AppCaptureError,
+    exit_message,
+    helper_available,
+)
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
 from .config import Config, DiarizationConfig, TranscriptionConfig, load_config
@@ -851,6 +858,27 @@ async def _list_devices() -> None:
                 "✓" if d.is_default else "",
             )
         console.print(table)
+
+    # Apps (listen to just one of them: the Call audio picker in the UI)
+    if not helper_available():
+        console.print(f"[yellow]! Apps:[/yellow] {HELPER_PATH} is missing, so Sophist can't listen to just one app.")
+    else:
+        try:
+            apps = await AppCapture().list_apps()
+        except AppCaptureError as e:
+            console.print(f"[red]✗ Apps:[/red] {e}")
+        else:
+            if not apps.supported:
+                console.print(f"[yellow]! Apps:[/yellow] {exit_message(EXIT_UNSUPPORTED, '', '')}")
+            elif apps.apps:
+                table = Table(title="Apps playing audio (pick one under Call audio)")
+                table.add_column("Name")
+                table.add_column("Exe")
+                table.add_column("PID", justify="right", style="cyan")
+                table.add_column("Playing", justify="center")
+                for a in apps.apps:
+                    table.add_row(a.name, a.exe, str(a.pid), "✓" if a.active else "")
+                console.print(table)
 
     # Input (microphones)
     try:

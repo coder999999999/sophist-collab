@@ -15,6 +15,7 @@ import structlog
 from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel
 
+from ..capture.app_capture import EXIT_UNSUPPORTED, AppCaptureError, exit_message
 from ..config import masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
@@ -40,6 +41,9 @@ class CaptureStart(BaseModel):
     device_index: int | None = None
     loopback_device_index: int | None = None
     mic_device_index: int | None = None
+    # Exe name of the one app to listen to (e.g. "Discord.exe"); null =
+    # everything the output device plays.
+    app: str | None = None
 
 
 class DiscordModeUpdate(BaseModel):
@@ -274,6 +278,25 @@ def build_api_router(ctx: Context) -> APIRouter:
                 logger.warning("api.mic_enum_failed", error=str(e))
         return {"devices": devices}
 
+    @router.get("/capture/apps")
+    async def list_capture_apps() -> dict:
+        """Apps with an audio session right now, for the "Call audio" picker."""
+        if ctx.capture_app is None:
+            return {"supported": False, "reason": "sophist-capture.exe is missing.", "apps": []}
+        try:
+            found = await ctx.capture_app.list_apps()
+        except AppCaptureError as e:
+            logger.warning("api.app_list_failed", error=str(e))
+            return {"supported": False, "reason": str(e), "apps": []}
+        return {
+            "supported": found.supported,
+            "reason": None if found.supported else exit_message(EXIT_UNSUPPORTED, "", ""),
+            "apps": [
+                {"exe": a.exe, "name": a.name, "pid": a.pid, "active": a.active}
+                for a in found.apps
+            ],
+        }
+
     @router.post("/capture/start")
     async def start_capture(body: CaptureStart) -> dict:
         # Dispatches by ctx.capture_source. When the user picks "bot"
@@ -307,6 +330,7 @@ def build_api_router(ctx: Context) -> APIRouter:
             await ctx.orchestrator.start(
                 loopback_device_index=loopback_idx,
                 mic_device_index=body.mic_device_index,
+                app=body.app,
             )
         except RuntimeError as e:
             raise HTTPException(400, str(e)) from e
