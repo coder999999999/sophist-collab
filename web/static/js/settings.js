@@ -399,6 +399,7 @@ export function initSettings(ctx) {
 
   function keyState(k) {
     if (k.source === "saved") return `Saved on this PC · ${k.hint}`;
+    if (k.source === "config") return `From config.yaml · ${k.hint}`;
     if (k.source === "env") return `From ${k.name} · ${k.hint}`;
     return "Not set";
   }
@@ -414,7 +415,7 @@ export function initSettings(ctx) {
       h("div", { class: "set-key-head" },
         h("label", { class: "set-item-label", for: id, text: k.label }),
         h("span", { class: `key-state key-${k.source || "none"}`, text: keyState(k) })),
-      h("p", { class: "set-hint" }, k.used_for, " ",
+      h("p", { class: "set-hint" }, k.used_for, k.restart ? " Read when Sophist starts." : "", " ",
         h("a", { href: k.url, target: "_blank", rel: "noopener noreferrer" }, "Get a key", icon("external", 12))),
       controls,
       status);
@@ -435,8 +436,9 @@ export function initSettings(ctx) {
       setNote(`Checking with ${k.label}…`);
       try {
         const next = await transport.send("PUT", `/api/keys/${encodeURIComponent(k.name)}`, { value: input.value });
-        const text = next.verified === true ? `Saved. ${k.label} accepted it.`
-          : `Saved. Couldn't reach ${k.label} to check it; it's tried on the next call.`;
+        const later = k.restart ? " It's used the next time Sophist starts." : "";
+        const text = next.verified === true ? `Saved. ${k.label} accepted it.${later}`
+          : `Saved. Couldn't reach ${k.label} to check it.${later || " It's tried on the next call."}`;
         replaceRow(row, next, { text, kind: "ok" });
       } catch (err) {
         input.disabled = false;
@@ -451,7 +453,10 @@ export function initSettings(ctx) {
         remove.disabled = true;
         try {
           const next = await transport.send("DELETE", `/api/keys/${encodeURIComponent(k.name)}`);
-          const text = next.source === "env" ? `Removed. Using ${k.name} from the environment now.` : "Removed.";
+          const fallback = next.source === "config" ? "diarization.hf_token in config.yaml"
+            : next.source === "env" ? `${k.name} from the environment` : null;
+          const later = k.restart ? " from the next start" : " now";
+          const text = fallback ? `Removed. Using ${fallback}${later}.` : "Removed.";
           replaceRow(row, next, { text });
         } catch (err) {
           remove.disabled = false;

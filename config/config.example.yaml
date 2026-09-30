@@ -1,7 +1,8 @@
 # Sophist configuration.
-# Copy this to config.yaml and edit. The Hugging Face token is the only
-# required field; everything else has reasonable defaults for a Windows +
-# NVIDIA RTX setup.
+# Copy this to config.yaml and edit. Everything has reasonable defaults for
+# a Windows + NVIDIA RTX setup. The one thing you must add is a Hugging Face
+# token, and it doesn't go in this file: run `uv run sophist keys set
+# HF_TOKEN` (see hf_token below).
 #
 # Changes made in the app's Settings panel (models, cloud consent, goal,
 # chattiness, lookups, glossary, transcript saving) are saved to
@@ -126,8 +127,12 @@ diarization:
     # null = download the pinned 147 MB model from Hugging Face on first start.
     gguf_path: null
 
-  # REQUIRED for pyannote. Get a free "read" token at https://huggingface.co/settings/tokens
-  # and, logged in as the same account, open the model page for the pipeline
+  # REQUIRED for pyannote: a Hugging Face token. Get a free "read" token at
+  # https://huggingface.co/settings/tokens and save it with
+  #   uv run sophist keys set HF_TOKEN
+  # (Windows Credential Manager; also under Settings → Keys once running).
+  # A token pasted into hf_token below still works; a saved one wins.
+  # Then, logged in as the same account, open the model page for the pipeline
   # you pick below and click "Agree and access repository". The models are
   # gated: without that click the download fails with 403 even with a valid
   # token.
@@ -142,7 +147,7 @@ diarization:
   # downloading anything. Per-segment voice embeddings reuse the pipeline's
   # own embedding model; the fallback (pyannote/wespeaker-voxceleb-resnet34-LM)
   # is public and needs no click.
-  hf_token: "YOUR_HUGGINGFACE_TOKEN"
+  hf_token: ""
 
   # Which pyannote pipeline to run (pyannote.audio 4.x).
   #

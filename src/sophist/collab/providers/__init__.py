@@ -149,8 +149,8 @@ class BrainSettings:
                 errors.append(
                     f"brain.{lane}.provider is {sel.provider!r} but there's no {provider.label} key (none saved "
                     f"in Settings → Keys, and {env_name} is not set). Run "
-                    f'setx {env_name} "<your key>" in PowerShell, open a new terminal, and start again '
-                    f"(or set brain.{lane}.provider: ollama)."
+                    f"uv run sophist keys set {env_name} and start again (or setx {env_name} in "
+                    f"PowerShell, or set brain.{lane}.provider: ollama)."
                 )
         if self.jev_enabled and self._jev is not None:
             if not self.cloud_transcript_consent:
@@ -164,8 +164,8 @@ class BrainSettings:
                 env_name = self._cfg.jev.api_key_env
                 errors.append(
                     f"brain.jev.enabled is true but there's no TypeSafe key (none saved in Settings → Keys, "
-                    f"and {env_name} is not set). Run setx {env_name} \"<your key>\" "
-                    "in PowerShell and start again (or set brain.jev.enabled: false)."
+                    f"and {env_name} is not set). Run uv run sophist keys set {env_name} "
+                    "and start again (or set brain.jev.enabled: false)."
                 )
         return errors
 

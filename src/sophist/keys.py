@@ -5,9 +5,14 @@ A key entered in Settings → Keys is stored as a generic credential named
 Windows Credentials), encrypted for this Windows user by the OS. It never
 touches config.yaml, settings.yaml or the logs.
 
-Lookup order for every key: the saved credential, then the environment
-variable of the same name (process env, then what `setx` saved). A key
-saved in the app wins, so replacing it there always takes effect.
+Lookup order for every key: the saved credential, then (Hugging Face
+only) diarization.hf_token in config.yaml, then the environment variable
+of the same name (process env, then what `setx` saved). A key saved in the
+app wins, so replacing it there always takes effect.
+
+`sophist keys set <NAME>` saves one from the terminal: the only way in
+before the first start, since a missing Hugging Face token stops startup
+before the web UI is up.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from ._winenv import getenv_fresh
 if TYPE_CHECKING:
     from .config import Config
 
-KeySource = Literal["saved", "env"]
+KeySource = Literal["saved", "config", "env"]
 
 _CRED_TYPE_GENERIC = 1
 _CRED_PERSIST_LOCAL_MACHINE = 2
@@ -127,14 +132,20 @@ class CredentialStore:
 DEFAULT_STORE = CredentialStore()
 
 
-def resolve_key(name: str, store: CredentialStore = DEFAULT_STORE) -> tuple[str, KeySource | None]:
-    """(value, where it came from). ('', None) when the key isn't set."""
+def resolve_key(
+    name: str, store: CredentialStore = DEFAULT_STORE, *, config_value: str = ""
+) -> tuple[str, KeySource | None]:
+    """(value, where it came from). ('', None) when the key isn't set.
+    `config_value`: a value from config.yaml, which ranks between the saved
+    credential and the environment."""
     try:
         saved = store.read(name)
     except KeyStoreError:
         saved = ""  # fall through to the environment rather than fail a call
     if saved:
         return saved, "saved"
+    if config_value.strip():
+        return config_value.strip(), "config"
     env = getenv_fresh(name)
     return (env, "env") if env else ("", None)
 
@@ -142,6 +153,32 @@ def resolve_key(name: str, store: CredentialStore = DEFAULT_STORE) -> tuple[str,
 def api_key(name: str) -> str:
     """The key to use for `name` right now, or '' when there isn't one."""
     return resolve_key(name)[0]
+
+
+# ── Hugging Face token ─────────────────────────────────────────────────────
+
+HF_TOKEN = "HF_TOKEN"
+_HF_PLACEHOLDER = "YOUR_HUGGINGFACE_TOKEN"
+
+
+def hf_config_value(cfg: Config) -> str:
+    """diarization.hf_token as written in config.yaml ('' when unset or
+    still the example placeholder)."""
+    raw = cfg.hf_token_in_file.strip()
+    return "" if raw == _HF_PLACEHOLDER else raw
+
+
+def apply_hf_token(cfg: Config, store: CredentialStore = DEFAULT_STORE) -> KeySource | None:
+    """Resolve the Hugging Face token once at startup and put it where the
+    diarizer, the embedder and huggingface_hub downloads read it: the
+    running config and HF_TOKEN in this process. Never written to a file."""
+    import os
+
+    value, source = resolve_key(HF_TOKEN, store, config_value=hf_config_value(cfg))
+    cfg.diarization.hf_token = value
+    if value:
+        os.environ[HF_TOKEN] = value
+    return source
 
 
 def missing_key_hint(name: str, label: str) -> str:
@@ -163,6 +200,8 @@ class KeySpec:
     header: str = "Authorization"  # Bearer token unless another header is named
     # HTTP statuses that mean "this key is wrong" (not "something else broke").
     rejected: tuple[int, ...] = (401, 403)
+    # Read once at startup (not per call), so a change needs a restart.
+    restart: bool = False
 
 
 def key_specs(cfg: Config) -> list[KeySpec]:
@@ -191,6 +230,14 @@ def key_specs(cfg: Config) -> list[KeySpec]:
             url="https://typesafe.ai",
             check_url=cfg.brain.jev.endpoint,
             check_method="POST",
+        ),
+        KeySpec(
+            name=HF_TOKEN,
+            label="Hugging Face",
+            used_for="Downloads the speaker-diarization models. Also accept the model terms on the pyannote pages (see config.example.yaml).",
+            url="https://huggingface.co/settings/tokens",
+            check_url="https://huggingface.co/api/whoami-v2",
+            restart=True,
         ),
         KeySpec(
             name=BRAVE_KEY_ENV,

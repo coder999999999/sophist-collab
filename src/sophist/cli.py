@@ -31,6 +31,7 @@ from .diarization.embedder import SpeakerEmbedder
 from .diarization.factory import build_diarizer
 from .diarization.pyannote import PyannoteDiarizer
 from .diarization.speaker_registry import SpeakerRegistry
+from .keys import KeySpec
 from .orchestrator import CaptureOrchestrator
 from .server import create_app
 from .server.llm_log import LLMCallLog
@@ -90,8 +91,10 @@ def start(config_path: str) -> None:
         _print_user_settings_hint(Path(config_path))
         sys.exit(1)
 
+    from .keys import apply_hf_token
     from .performance import apply_process_limits
 
+    apply_hf_token(cfg)
     apply_process_limits(cfg.performance)
 
     # Brain provider check BEFORE loading any models: a cloud lane without
@@ -131,12 +134,7 @@ def _print_user_settings_hint(config_path: Path) -> None:
 
 
 async def _run(ctx: Context) -> None:
-    import os
     cfg = ctx.config
-
-    # Share the HF token with all huggingface downloads (faster-whisper, pyannote)
-    if cfg.diarization.hf_token and cfg.diarization.hf_token != "YOUR_HUGGINGFACE_TOKEN":
-        os.environ.setdefault("HF_TOKEN", cfg.diarization.hf_token)
 
     # Wire the structlog log capture for the dev console (P5 §5c). Adding
     # the processor here means anything logged during model loading is
@@ -410,6 +408,8 @@ async def _doctor(config_path: str) -> None:
         console.print("[yellow]![/yellow] torch not installed yet. Run install.ps1 first.")
         ok = False
 
+    from .keys import apply_hf_token
+
     try:
         cfg = load_config(config_path)
         console.print("[green]✓[/green] config loaded")
@@ -437,14 +437,16 @@ async def _doctor(config_path: str) -> None:
     if cfg.diarization.backend == "sortformer":
         if not _doctor_sortformer(cfg.diarization):
             ok = False
-    elif not cfg.diarization.hf_token or cfg.diarization.hf_token == "YOUR_HUGGINGFACE_TOKEN":
+    elif (hf_source := apply_hf_token(cfg)) is None:
         console.print(
-            "[yellow]![/yellow] diarization.hf_token not set. "
-            "Diarization will fail. Get a token at https://huggingface.co/settings/tokens"
+            "[yellow]![/yellow] No Hugging Face token; diarization will fail. Get a read token at "
+            "https://huggingface.co/settings/tokens, then run: uv run sophist keys set HF_TOKEN"
         )
         ok = False
     else:
-        console.print("[green]✓[/green] hf_token configured")
+        where = {"saved": "saved in Settings → Keys", "config": "diarization.hf_token in config.yaml",
+                 "env": "HF_TOKEN environment variable"}[hf_source]
+        console.print(f"[green]✓[/green] Hugging Face token ({where})")
         if not await _doctor_diarization(cfg.diarization.pipeline, cfg.diarization.hf_token):
             ok = False
 
@@ -804,6 +806,89 @@ def bench(
         sys.exit(130)
     if outcome.interrupted:
         sys.exit(130)
+
+
+@main.group()
+def keys() -> None:
+    """API keys, saved in Windows Credential Manager (same as Settings → Keys)."""
+
+
+def _key_spec(config_path: str, name: str) -> tuple[Config, KeySpec]:
+    from .keys import key_specs
+
+    try:
+        cfg = load_config(config_path)
+    except FileNotFoundError:
+        cfg = Config()
+    specs = key_specs(cfg)
+    wanted = name.strip().lower()
+    for spec in specs:
+        if wanted in (spec.name.lower(), spec.label.lower()):
+            return cfg, spec
+    console.print(f"[red]✗[/red] Sophist doesn't use a key called {name}. Use one of: {', '.join(s.name for s in specs)}")
+    sys.exit(2)
+
+
+@keys.command("list")
+@click.option("--config", "config_path", default="config/config.yaml", show_default=True)
+def keys_list(config_path: str) -> None:
+    """Show each key and where it comes from (never the key itself)."""
+    from .keys import HF_TOKEN, hf_config_value, key_specs, masked, resolve_key
+
+    try:
+        cfg = load_config(config_path)
+    except FileNotFoundError:
+        cfg = Config()
+    where = {"saved": "saved", "config": "config.yaml", "env": "environment"}
+    for spec in key_specs(cfg):
+        value, source = resolve_key(spec.name, config_value=hf_config_value(cfg) if spec.name == HF_TOKEN else "")
+        state = f"{where[source]} · {masked(value)}" if source else "[dim]not set[/dim]"
+        console.print(f"{spec.label:<14} {spec.name:<22} {state}")
+
+
+@keys.command("set")
+@click.argument("name")
+@click.option("--config", "config_path", default="config/config.yaml", show_default=True)
+def keys_set(name: str, config_path: str) -> None:
+    """Save a key (e.g. HF_TOKEN, OPENROUTER_API_KEY). Asks for it without echoing."""
+    from .keys import DEFAULT_STORE, KeyStoreError, check_key
+
+    _, spec = _key_spec(config_path, name)
+    console.print(f"{spec.label}: {spec.used_for}\nGet one at {spec.url}")
+    value = click.prompt(f"Paste your {spec.label} key", hide_input=True).strip()
+    if not value or any(c.isspace() for c in value):
+        console.print("[red]✗[/red] Paste the whole key, with no spaces or line breaks.")
+        sys.exit(1)
+
+    async def _check() -> bool | None:
+        async with httpx.AsyncClient() as client:
+            return await check_key(spec, value, client)
+
+    verified = asyncio.run(_check())
+    if verified is False:
+        console.print(f"[red]✗[/red] {spec.label} didn't accept this key. Check you copied all of it, or make a new one at {spec.url}")
+        sys.exit(1)
+    try:
+        DEFAULT_STORE.write(spec.name, value)
+    except KeyStoreError as e:
+        console.print(f"[red]✗[/red] {e.strerror}")
+        sys.exit(1)
+    checked = f"{spec.label} accepted it" if verified else f"couldn't reach {spec.label} to check it"
+    console.print(f"[green]✓[/green] Saved in Windows Credential Manager as Sophist/{spec.name} ({checked}).")
+
+
+@keys.command("remove")
+@click.argument("name")
+@click.option("--config", "config_path", default="config/config.yaml", show_default=True)
+def keys_remove(name: str, config_path: str) -> None:
+    """Remove a saved key. The environment variable (if any) applies again."""
+    from .keys import DEFAULT_STORE
+
+    _, spec = _key_spec(config_path, name)
+    if DEFAULT_STORE.delete(spec.name):
+        console.print(f"[green]✓[/green] Removed the saved {spec.label} key.")
+    else:
+        console.print(f"No saved {spec.label} key.")
 
 
 @main.command()

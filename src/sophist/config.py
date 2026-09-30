@@ -131,8 +131,11 @@ class DiarizationConfig(BaseModel):
     #                RPC/bot attribution is unchanged.
     backend: Literal["pyannote", "sortformer"] = "pyannote"
     sortformer: SortformerConfig = SortformerConfig()
-    # Required. Get a free token at https://huggingface.co/settings/tokens
-    # and accept the model terms for the selected pipeline (gated repos):
+    # Required, but best kept out of this file: `sophist keys set HF_TOKEN`
+    # saves it in Windows Credential Manager (keys.apply_hf_token resolves
+    # saved > this field > HF_TOKEN env at startup). Get a free token at
+    # https://huggingface.co/settings/tokens and accept the model terms for
+    # the selected pipeline (gated repos):
     #   community-1: https://huggingface.co/pyannote/speaker-diarization-community-1
     #   3.1:         https://huggingface.co/pyannote/speaker-diarization-3.1
     #                https://huggingface.co/pyannote/segmentation-3.0
@@ -667,6 +670,10 @@ class Config(BaseModel):
     _user_settings_path: Path | None = PrivateAttr(default=None)
     # The config.yaml this was loaded from, to re-read it on a reset.
     _config_path: Path | None = PrivateAttr(default=None)
+    # diarization.hf_token as written in the file. The running value is
+    # replaced at startup by keys.apply_hf_token (a key saved in Settings →
+    # Keys wins), so Settings needs the original to say where it came from.
+    _hf_token_in_file: str | None = PrivateAttr(default=None)
 
     @property
     def user_settings_path(self) -> Path | None:
@@ -676,6 +683,10 @@ class Config(BaseModel):
     def config_path(self) -> Path | None:
         return self._config_path
 
+    @property
+    def hf_token_in_file(self) -> str:
+        return self._hf_token_in_file if self._hf_token_in_file is not None else self.diarization.hf_token
+
 
 def load_config(path: str | Path = "config/config.yaml") -> Config:
     p = Path(path)
@@ -683,7 +694,7 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
         raise FileNotFoundError(
             f"Config not found at {p}. Run:\n"
             f"  copy config\\config.example.yaml config\\config.yaml\n"
-            f"and edit it (the Hugging Face token for diarization is the only required field)."
+            f"then save your Hugging Face token with: uv run sophist keys set HF_TOKEN"
         )
     # Force UTF-8. Python's default text mode on Windows uses the ANSI code
     # page (cp1252), which chokes on the em-dashes, arrows, and ≈ in the
@@ -718,6 +729,7 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
         })
     cfg._user_settings_path = settings_path
     cfg._config_path = p
+    cfg._hf_token_in_file = cfg.diarization.hf_token
     return cfg
 
 

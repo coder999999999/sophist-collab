@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -22,7 +21,18 @@ from ..capture.app_capture import EXIT_UNSUPPORTED, AppCaptureError, exit_messag
 from ..config import Config, load_config, masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
-from ..keys import DEFAULT_STORE, CredentialStore, KeySpec, KeyStoreError, check_key, key_specs, masked, resolve_key
+from ..keys import (
+    DEFAULT_STORE,
+    HF_TOKEN,
+    CredentialStore,
+    KeySpec,
+    KeyStoreError,
+    check_key,
+    hf_config_value,
+    key_specs,
+    masked,
+    resolve_key,
+)
 from ..recording import forget_sessions, session_dirs, sessions_summary
 from ..settings_schema import (
     BY_PATH,
@@ -381,7 +391,8 @@ def build_api_router(
         raise HTTPException(404, f"Sophist doesn't use a key called {name}.")
 
     def _key_entry(spec: KeySpec) -> dict[str, Any]:
-        value, source = resolve_key(spec.name, key_store)
+        config_value = hf_config_value(ctx.config) if spec.name == HF_TOKEN else ""
+        value, source = resolve_key(spec.name, key_store, config_value=config_value)
         return {
             "name": spec.name,
             "label": spec.label,
@@ -389,6 +400,7 @@ def build_api_router(
             "url": spec.url,
             "source": source,
             "hint": masked(value) if value else None,
+            "restart": spec.restart,
         }
 
     async def _keys_changed() -> None:

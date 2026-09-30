@@ -112,8 +112,8 @@ class SpeakerEmbedder:
                 raise RuntimeError(
                     f"Hugging Face refused {STANDALONE_MODEL}. Open "
                     f"https://huggingface.co/{STANDALONE_MODEL} while logged in "
-                    "and accept any terms shown, and check diarization.hf_token "
-                    "in config/config.yaml is a valid read token.\n"
+                    "and accept any terms shown, and check your Hugging Face token "
+                    "(uv run sophist keys list) is a valid read token.\n"
                     f"  Underlying error: {msg}"
                 ) from exc
             raise

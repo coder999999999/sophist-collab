@@ -155,8 +155,9 @@ uv run sophist doctor                      # makes sure everything's in place
 uv run sophist start                       # opens the app at localhost:8765
 ```
 
-Before your first start, add your Hugging Face token as
-`diarization.hf_token` in `config\config.yaml`. You'll start on the
+Before your first start, save your Hugging Face token with
+`uv run sophist keys set HF_TOKEN` (it's kept in Windows Credential
+Manager, and you can change it later under Settings → Keys). You'll start on the
 100% local brain; to try cloud models, see
 [Local or cloud](#local-or-cloud).
 
