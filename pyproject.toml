@@ -26,18 +26,22 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "websockets>=13.0",
     # ML stack — CUDA build of torch is selected via the index URL below
-    # pyannote.audio 4.x needs torch>=2.8. Pinned to the 2.8 line so torch,
-    # torchaudio and torchcodec stay a matched set (torchcodec 0.7 <-> torch 2.8).
-    "torch>=2.8.0,<2.9.0",
-    "torchaudio>=2.8.0,<2.9.0",
+    # Pinned to the 2.10 line so torch, torchaudio and torchcodec stay a
+    # matched set (torchcodec 0.10 <-> torch 2.10). 2.10 clears
+    # GHSA-vgrw-7cvw-pwgx and GHSA-qfhq-4f3w-5fph. Not 2.11: it requires
+    # setuptools<82 (reopens GHSA-h35f-9h28-mq5c). Not 2.12+: pyannote.audio 4
+    # requires torchaudio, whose last release (2.11) pins torch==2.11, and
+    # torch 2.12+ is published only for cu130.
+    "torch>=2.10.0,<2.11.0",
+    "torchaudio>=2.10.0,<2.11.0",
     "faster-whisper>=1.0.0",
     # 4.x for pyannote/speaker-diarization-community-1 (3.1 still loads).
     "pyannote.audio>=4.0.0,<5.0.0",
     # pyannote 4 hard-depends on torchcodec for *file* decoding. Sophist never
     # decodes files through pyannote (it always passes in-memory waveforms),
     # so torchcodec's FFmpeg-DLL requirement on Windows never bites. Pinned
-    # to the release that matches torch 2.8.
-    "torchcodec>=0.7.0,<0.8.0",
+    # to the release that matches torch 2.10.
+    "torchcodec>=0.10.0,<0.11.0",
     # WASAPI loopback capture
     "PyAudioWPatch>=0.2.12.7",
     # Server-side Discord bot integration (opt-in via discord_bot.enabled).
@@ -73,9 +77,10 @@ dev = [
 [project.scripts]
 sophist = "sophist.cli:main"
 
-# Use the CUDA wheels for torch. cu128 because torch 2.8 (required by
-# pyannote.audio 4.x) is not published for cu124. The wheels bundle their own
-# CUDA runtime, so only a recent NVIDIA driver is needed, not a toolkit.
+# Use the CUDA wheels for torch. cu128 (CUDA 12.8 / cuDNN 9) because
+# onnxruntime-gpu 1.24 and ctranslate2 load the CUDA 12 DLLs torch ships in
+# torch/lib; do not move to cu130 without moving those too. The wheels bundle
+# their own CUDA runtime, so only a recent NVIDIA driver is needed, not a toolkit.
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 torchaudio = { index = "pytorch-cu128" }
@@ -89,9 +94,9 @@ torchaudio = { index = "pytorch-cu128" }
 # whisper's VAD uses, so faster-whisper keeps working unchanged.
 override-dependencies = ["onnxruntime; python_version < '3'"]
 # Security floors for transitive deps (Dependabot alerts, 2026-09). These
-# only raise minimums; they never pull a package in. torch is NOT floored
-# here: its fixes land in 2.9+/2.13, which would break the torch 2.8 /
-# torchaudio 2.8 / torchcodec 0.7 / pyannote 4 set pinned above.
+# only raise minimums; they never pull a package in. torch is pinned
+# directly above; GHSA-rrmf-rvhw-rf47 (torch.jit.script, fixed in 2.13) stays
+# open until torchaudio or pyannote.audio allows torch >= 2.13.
 constraint-dependencies = [
     "aiohttp>=3.14.3",       # py-cord, fsspec[http]
     "anyio>=4.14.2",         # starlette, httpx
