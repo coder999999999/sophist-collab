@@ -274,9 +274,9 @@ async def test_auto_mode_hysteresis() -> None:
 
 
 async def test_at_most_two_triggers_reach_the_deep_lane() -> None:
-    # Uncapitalised quotes: no candidate names, so the seen-term screen
-    # doesn't dedup them and only the cap of 2 applies.
-    trig = lambda q: {"kind": "lookup", "query": q, "source": "wikipedia", "quote": "upgrade finished", "anchor_id": "u1"}  # noqa: E731
+    # Fact checks on an uncapitalised quote: no candidate names, so neither
+    # the name rule nor the seen-term screen applies; only the cap of 2.
+    trig = lambda q: {"kind": "fact_check", "query": q, "source": "wikipedia", "quote": "upgrade finished", "anchor_id": "u1"}  # noqa: E731
     provider = ScriptedProvider(replies=[fast_reply(triggers=[trig("a"), trig("b"), trig("c"), trig("d")])])
     from brain_fakes import FakeSource
 
@@ -289,6 +289,24 @@ async def test_at_most_two_triggers_reach_the_deep_lane() -> None:
     assert parsed is not None
     assert len(parsed.triggers) == 2
     assert [t.query for t in submitted] == ["a", "b"]
+
+
+async def test_a_lookup_must_quote_a_name() -> None:
+    from brain_fakes import FakeSource
+
+    trig = lambda q, quote: {"kind": "lookup", "query": q, "source": "wikipedia", "quote": quote, "anchor_id": "u1"}  # noqa: E731
+    provider = ScriptedProvider(
+        replies=[fast_reply(triggers=[trig("green screen streaming", "green screen"), trig("Postgres 16", "Postgres 16")])]
+    )
+    p = make_pipeline(provider, sources={"wikipedia": FakeSource("wikipedia")})
+    await p.goal_store.update(mode_override="meeting")
+    submitted: list[Any] = []
+    p.deep.submit_trigger = lambda t: submitted.append(t) or True  # type: ignore[method-assign]
+    await _feed(p, utt("u1", "Alice", "green screen on Postgres 16 " + LONG))
+    parsed = await p.fast.run_round()
+    assert parsed is not None
+    assert [t.query for t in submitted] == ["Postgres 16"]
+    assert "trigger:no_name:green screen streaming" in parsed.rejected
 
 
 async def test_unknown_mode_allows_triggers_but_no_plays() -> None:

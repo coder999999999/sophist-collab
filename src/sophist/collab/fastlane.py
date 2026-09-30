@@ -71,7 +71,7 @@ beat_break: true only if the NEW lines moved to a clearly different subject than
 gist: 2-3 points summing up the conversation so far, newest last, each under 14 words, starting with the speaker label exactly as written in the transcript: "Speaker A: thinks you must parent yourself". Say what they claim, ask or decide; no filler, nothing not in the transcript.
 open_question: a question someone asked in the transcript that nobody has answered yet, under 14 words, starting with the speaker label exactly as written ("Speaker B: is the lighting real or generated?"); null if none.
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
-triggers: 0-2 items from the NEW lines worth looking up: a specific named tool, product, company, person, project, acronym or ticket, or a checkable factual claim. Never generic phrases; [] if none. query = 1-6 search words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
+triggers: 0-2 items from the NEW lines that deserve a lookup card; most rounds have none and [] is the normal answer. All three must hold: (1) it is one specific thing identified by name (a product, tool, company, organisation, person, place, event, standard or ticket) or a checkable factual claim (a number, date, record or statistic); (2) someone in the call might not know it or might want it checked; (3) the conversation is about it, not a joke or passing aside. Skip household names nobody needs explained (Google, Amazon, AWS, PayPal, Elon Musk, Mars, OnlyFans), descriptions instead of names ("green screen background changing", "the MLB guy"), and words that look misheard or make no sense in context. query = the thing's name plus what to find out, 1-6 words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
 play: usually null. Only when one concrete thing would clearly help the user right now. For ask, point, counter and steelman, text is a line the user could say out loud as-is: first person, in their voice, natural spoken English, under 25 words, no preamble like "You could". Address the other speaker by name where it fits. For fact and remind, text is the fact or the earlier line, under 180 characters. why = the reason this helps now, under 10 words ("he named the risk, not a number"); "" for fact and remind. quote = the exact words it responds to. anchor_id = that line's id.
 notes: your running room notes, one short paragraph under 280 characters: who these people are to each other, what keeps coming up, and what you know about the names they drop (e.g. "Hell's Kitchen = Ramsay's cooking competition; Speaker A watches with their sister"). Start from ROOM NOTES, add what is new, drop what stopped mattering. "" only if there is nothing to note yet.
 Copy quotes word for word. Never invent quotes, ids, or numbers, and never put words in a speaker's mouth."""
@@ -536,8 +536,9 @@ class FastLane:
     ) -> list[Trigger]:
         """Code checks the prompt only asks for. A trigger must quote a NEW
         line (measured: the model anchored 55 of 66 on old lines, re-asking
-        the same thing every round), and must name something not already
-        said earlier in the buffer or looked up this session."""
+        the same thing every round), a lookup must quote a name, and it must
+        name something not already said earlier in the buffer or looked up
+        this session."""
         ids = [l.id for l in lines]
         start = ids.index(new_from_id) if new_from_id in ids else len(ids) - 1
         new_ids = set(ids[start:])
@@ -546,6 +547,11 @@ class FastLane:
         for t in parsed.triggers:
             if t.anchor_id not in new_ids:
                 parsed.rejected.append(f"trigger:old_line:{t.anchor_id}")
+                continue
+            if t.kind == "lookup" and not gate_mod.candidate_terms(t.quote):
+                # A lookup must quote a name; quotes without one were vague
+                # ("green screen", "the M dash reduction thing").
+                parsed.rejected.append(f"trigger:no_name:{t.query[:40]}")
                 continue
             terms = [x.lower() for x in gate_mod.candidate_terms(f"{t.quote} {t.query}")]
             if terms and all(x in self._fired_terms or x in said_before for x in terms):
