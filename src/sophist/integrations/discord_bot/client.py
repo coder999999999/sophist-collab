@@ -218,7 +218,9 @@ class DiscordBotClient:
             await leave_voice_channel(self._voice_client)
             self._voice_client = None
 
-        self._voice_client = await join_voice_channel(self._bot, channel_id)
+        self._voice_client = await join_voice_channel(
+            self._bot, channel_id, guild_id=self.config.guild_id
+        )
         channel = self._voice_client.channel
         self.in_voice = True
         self.current_voice_channel_id = channel.id

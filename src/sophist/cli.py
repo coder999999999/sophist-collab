@@ -6,6 +6,7 @@ import asyncio
 import sys
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlencode
 
 import click
 import httpx
@@ -321,7 +322,10 @@ async def _run(ctx: Context) -> None:
 
     if cfg.server.auto_open_browser:
         try:
-            webbrowser.open(url)
+            # With server.auth_token set, the first visit carries it once and
+            # the server swaps it for a cookie (server/security.py).
+            auth = cfg.server.auth_token
+            webbrowser.open(f"{url}/?{urlencode({'auth': auth})}" if auth else url)
         except Exception:
             pass
 

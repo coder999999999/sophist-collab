@@ -15,7 +15,7 @@ suggestions to the user. It is NOT the fallacy detector.
 
 The fallacy detector is the **original Sophist** — a separate
 product, separate repo, at
-`C:\Users\user1\Documents\source\sophist\`. The two share
+`..\sophist\` (a sibling checkout). The two share
 capture/STT/diarization/Discord bot infrastructure but have
 completely different brains and UIs. They were intentionally split
 into separate repos so that work on one never bleeds into the

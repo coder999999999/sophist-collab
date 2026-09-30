@@ -394,7 +394,7 @@ async def test_join_leaves_again_when_disclosure_cannot_be_posted(
     channel = _FakeVoiceChannel(id=42, name="general", guild=_FakeGuild())
     voice_client = _FakeVoiceClient(channel)
 
-    async def fake_join(bot: Any, channel_id: int) -> _FakeVoiceClient:
+    async def fake_join(bot: Any, channel_id: int, **_: Any) -> _FakeVoiceClient:
         return voice_client
 
     monkeypatch.setattr(client_mod, "join_voice_channel", fake_join)
@@ -413,3 +413,17 @@ def test_recording_nickname_fits_discords_limit() -> None:
     assert recording_nickname("[TRANSCRIBING]", "Sophist") == "[TRANSCRIBING] Sophist"
     assert len(recording_nickname("[TRANSCRIBING]", "x" * 40)) == 32
     assert recording_nickname("[TRANSCRIBING]", "[TRANSCRIBING] Sophist") == "[TRANSCRIBING] Sophist"
+
+
+@pytest.mark.asyncio
+async def test_join_refuses_a_channel_outside_the_configured_guild(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sophist.integrations.discord_bot import voice
+
+    guild = _FakeGuild()
+    guild.id = 999  # type: ignore[attr-defined]
+    channel = _FakeVoiceChannel(id=42, name="elsewhere", guild=guild)
+    bot = _FakeBot()
+    bot._channels[42] = channel
+    monkeypatch.setattr(voice, "_is_voice_channel", lambda c: True)
+    with pytest.raises(ValueError, match="configured guild"):
+        await voice.join_voice_channel(bot, 42, guild_id=12345)

@@ -16,6 +16,21 @@ export class ApiError extends Error {
   }
 }
 
+// Per-launch token the server puts in index.html (server/security.py). Writes
+// and the WebSocket need it. Absent when web/static is served on its own
+// (demo previews); those never talk to a backend.
+const TOKEN = document.querySelector('meta[name="sophist-token"]')?.content || "";
+
+// fetch() that carries the token on writes. Everything that calls the API
+// goes through this (or the transport below) so the token lives in one place.
+export function apiFetch(path, init = {}) {
+  const method = (init.method || "GET").toUpperCase();
+  if (!TOKEN || method === "GET" || method === "HEAD") return fetch(path, init);
+  const headers = new Headers(init.headers);
+  headers.set("x-sophist-token", TOKEN);
+  return fetch(path, { ...init, headers });
+}
+
 async function readDetail(r) {
   const text = await r.text().catch(() => "");
   try {
@@ -33,7 +48,7 @@ export function createLiveTransport() {
 
   function open() {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    ws = new WebSocket(`${proto}://${location.host}/ws/events`);
+    ws = new WebSocket(`${proto}://${location.host}/ws/events?token=${encodeURIComponent(TOKEN)}`);
     ws.addEventListener("open", () => {
       backoff = 800;
       handlers.onOpen?.();
@@ -58,7 +73,7 @@ export function createLiveTransport() {
     now: () => Date.now(),
     async get(path) {
       try {
-        const r = await fetch(path, { headers: { accept: "application/json" } });
+        const r = await apiFetch(path, { headers: { accept: "application/json" } });
         if (!r.ok) return null;
         return await r.json();
       } catch {
@@ -68,7 +83,7 @@ export function createLiveTransport() {
     async send(method, path, body) {
       let r;
       try {
-        r = await fetch(path, {
+        r = await apiFetch(path, {
           method,
           headers: { "content-type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body),
