@@ -7,6 +7,7 @@ import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
 import { toggleDevConsole } from "./dev-console.js?v=10";
 import { WRAP_KEY } from "./logic/wrap.js";
+import { COSTS_KEY, applyCosts } from "./logic/costs.js";
 import { LIVE_STRIP_KEY } from "./logic/transcript.js";
 import { jevPatch, jevSwitch } from "./logic/jev.js";
 
@@ -57,6 +58,11 @@ export function initSettings(ctx) {
       ctx.prizes?.refresh();
     });
 
+    el.costs = h("input", { type: "checkbox", id: "set-costs" });
+    el.costs.addEventListener("change", () => {
+      storageSet(COSTS_KEY, el.costs.checked);
+      applyCosts(el.costs.checked);
+    });
     // Read when the next live line starts; no refresh needed.
     el.strip = h("input", { type: "checkbox", id: "set-strip" });
     el.strip.addEventListener("change", () => storageSet(LIVE_STRIP_KEY, el.strip.checked));
@@ -86,16 +92,16 @@ export function initSettings(ctx) {
         h("div", { class: "lane-name" }, h("span", { text: label }), h("span", { class: "set-hint", text: hint })),
         h("div", { class: "lane-controls" }, provider, model, datalist)));
     }
-    // One-tap presets. Estimates assume a busy-to-typical hour of talk:
-    // ~240-480 fast-lane rounds of ~1.6k tokens in / 200 out, plus ~30
-    // deep-lane calls (see docs/cloud-costs.md). OpenRouter reports the real
-    // billed cost, which the meter shows.
+    // One-tap presets. Per-hour costs are measured from recorded calls
+    // (~430 fast rounds + ~40 deep calls an hour, see docs/cloud-costs.md).
+    // OpenRouter reports the real billed cost, which the meter shows when
+    // "Show costs and speed" is on.
     const PRESETS = [
       { id: "local", label: "Local", note: "Your GPU · $0 · can load the GPU during calls",
         fast: ["ollama", "llama3.1:8b-instruct-q4_K_M"], deep: ["ollama", "qwen2.5:14b-instruct-q4_K_M"] },
-      { id: "cheap", label: "Cloud · fast & cheap", note: "OpenRouter · about $0.20/hour",
+      { id: "cheap", label: "Cloud · fast & cheap", note: "OpenRouter · about $0.30/hour",
         fast: ["openrouter", "openai/gpt-oss-120b"], deep: ["openrouter", "google/gemini-3.5-flash"] },
-      { id: "best", label: "Cloud · best", note: "OpenRouter · about $0.90–1.50/hour",
+      { id: "best", label: "Cloud · best", note: "OpenRouter · about $2/hour",
         fast: ["openrouter", "anthropic/claude-haiku-4.5"], deep: ["openrouter", "anthropic/claude-sonnet-5"] },
     ];
     el.presets = h("div", { class: "presets", role: "group", "aria-label": "Model presets" });
@@ -159,7 +165,8 @@ export function initSettings(ctx) {
         h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
         themeSeg,
         h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Prizes during the call and highlights at the end" })),
-        h("label", { class: "check", for: "set-strip" }, el.strip, h("span", { text: "Type live words in a strip at the bottom, not in someone's turn" }))),
+        h("label", { class: "check", for: "set-strip" }, el.strip, h("span", { text: "Type live words in a strip at the bottom, not in someone's turn" })),
+        h("label", { class: "check", for: "set-costs" }, el.costs, h("span", { text: "Show costs and speed" }))),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
         h("label", { class: "set-field", for: "set-loop" }, h("span", { text: "What you hear" })), el.loop,
@@ -198,6 +205,7 @@ export function initSettings(ctx) {
     if (el.chat[c]) el.chat[c].checked = true;
     el.theme[normalizeTheme(storageGet(THEME_KEY))].checked = true;
     el.wrap.checked = storageGet(WRAP_KEY, true) !== false;
+    el.costs.checked = storageGet(COSTS_KEY) === true;
     el.strip.checked = storageGet(LIVE_STRIP_KEY, true) !== false;
   }
 

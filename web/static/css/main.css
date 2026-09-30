@@ -465,6 +465,9 @@ a:hover { color: var(--accent-hover); }
 }
 .play-link:hover { background: var(--hover); color: var(--accent-hover); }
 .play-meta { font: 400 11px var(--sans); color: var(--faint); }
+/* Settings → "Show costs and speed" (off by default, logic/costs.js). */
+:root:not([data-costs="on"]) .meter,
+:root:not([data-costs="on"]) .play-stats { display: none; }
 .play-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -10px; }
 .verdict {
   align-self: flex-start; display: inline-flex; align-items: center;

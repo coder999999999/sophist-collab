@@ -4,6 +4,7 @@
 // in place under the callout: there is no side panel.
 
 import { h, icon, copyText, toast, fmtClock, fmtMs, fmtUsdPrecise, shortModel, isUrl, shortDomain, shortPath } from "./dom.js";
+import { metaParts } from "./logic/costs.js";
 import { stripYouCould, sayLabel, sayWhy, splitLines, RIFF_PROMPT } from "./logic/callouts.js";
 
 // Local copy: importing plays.js here would make a cycle (plays imports us).
@@ -15,15 +16,11 @@ function sourceText(play) {
   return play.source && play.source !== "model" ? SOURCE_LABEL[play.source] || play.source : "";
 }
 
-function metaLine(play) {
-  const bits = [];
-  if (play.origin === "tap") bits.push("you asked");
-  const src = sourceText(play);
-  if (src) bits.push(src);
-  if (play.model) bits.push(shortModel(play.model));
-  if (play.latency_ms != null) bits.push(fmtMs(play.latency_ms));
-  if (play.cost_usd) bits.push(fmtUsdPrecise(play.cost_usd));
-  return bits.join(" · ");
+function metaNode(play) {
+  const { base, stats } = metaParts(play, sourceText(play), { model: shortModel, ms: fmtMs, usd: fmtUsdPrecise });
+  return h("span", { class: "play-meta" },
+    base ? h("span", { text: base }) : null,
+    stats ? h("span", { class: "play-stats", text: base ? ` · ${stats}` : stats }) : null);
 }
 
 function sourceLink(play) {
@@ -166,7 +163,7 @@ function buildDetail(play, ctx, view) {
         h("div", { class: "thread-a" },
           head ? h("p", { class: "thread-a-head", text: head }) : null,
           rest.length ? h("ul", { class: "play-lines" }, rest.map((l) => h("li", { text: l }))) : null,
-          h("div", { class: "play-foot" }, sourceLink(a), h("span", { class: "play-meta", text: metaLine(a) }))));
+          h("div", { class: "play-foot" }, sourceLink(a), metaNode(a))));
     }));
   }
 
@@ -177,7 +174,7 @@ function buildDetail(play, ctx, view) {
     }
     if (body) nodes.push(linesBlock(store.resolveText(play.body)));
     nodes.push(quoteBlock(play, ctx));
-    foot.replaceChildren(...[sourceLink(play), h("span", { class: "play-meta", text: metaLine(play) })].filter(Boolean));
+    foot.replaceChildren(...[sourceLink(play), metaNode(play)].filter(Boolean));
     nodes.push(foot);
     renderThread();
     nodes.push(thread, status, form, votes);

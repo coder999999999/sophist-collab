@@ -23,10 +23,12 @@ const FOLLOWUP_SPEC = { steps: ["Digging into “{snippet}”…", "Reading the 
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// USD per token (in, out). Demo-only estimates, matched on model substring.
+// USD per token (in, out). Demo-only, matched on model substring (first
+// match wins); OpenRouter list prices from docs/cloud-costs.md.
 const RATES = [
-  ["sonnet", 3e-6, 15e-6], ["haiku", 1e-6, 5e-6], ["flash-lite", 0.3e-6, 2.5e-6],
-  ["deepseek", 0.14e-6, 0.28e-6], ["gpt-5.4-mini", 0.75e-6, 4.5e-6], ["luna", 0.2e-6, 1.2e-6],
+  ["sonnet", 2e-6, 10e-6], ["haiku", 1e-6, 5e-6], ["opus", 5e-6, 25e-6],
+  ["gemini-3.1-flash-lite", 0.25e-6, 1.5e-6], ["flash-lite", 0.1e-6, 0.4e-6], ["gemini-3.5-flash", 1.5e-6, 9e-6],
+  ["gpt-oss", 0.037e-6, 0.17e-6], ["deepseek", 0.084e-6, 0.168e-6], ["gpt-5.4-mini", 0.75e-6, 4.5e-6], ["luna", 0.2e-6, 1.2e-6],
 ];
 
 export async function createDemoTransport(params) {
