@@ -44,3 +44,9 @@ test("with a Discord roster, only an unambiguous match continues a turn", () => 
   // No roster (plain loopback, no RPC): the recency heuristic is all we have.
   assert.equal(partialPlacement({ ...base, roster: false, speaking: null, last }), "append");
 });
+
+test("with the live strip on, a partial never joins anyone's turn", () => {
+  assert.equal(partialPlacement({ ...base, strip: true, last }), "strip");
+  assert.equal(partialPlacement({ ...base, strip: true, speaking: "Alice", roster: true, last }), "strip");
+  assert.equal(partialPlacement({ ...base, strip: true, last: null }), "strip");
+});

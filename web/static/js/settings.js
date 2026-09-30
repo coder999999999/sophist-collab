@@ -8,6 +8,7 @@ import { fillDeviceSelect } from "./capture.js";
 import { toggleDevConsole } from "./dev-console.js?v=10";
 import { WRAP_KEY } from "./logic/wrap.js";
 import { COSTS_KEY, applyCosts } from "./logic/costs.js";
+import { LIVE_STRIP_KEY } from "./logic/transcript.js";
 import { jevPatch, jevSwitch } from "./logic/jev.js";
 
 const LANES = [
@@ -62,6 +63,9 @@ export function initSettings(ctx) {
       storageSet(COSTS_KEY, el.costs.checked);
       applyCosts(el.costs.checked);
     });
+    // Read when the next live line starts; no refresh needed.
+    el.strip = h("input", { type: "checkbox", id: "set-strip" });
+    el.strip.addEventListener("change", () => storageSet(LIVE_STRIP_KEY, el.strip.checked));
 
     el.loop = h("select", { id: "set-loop" });
     el.mic = h("select", { id: "set-mic" });
@@ -161,6 +165,7 @@ export function initSettings(ctx) {
         h("span", { class: "set-label", id: "set-theme-label", text: "Appearance" }),
         themeSeg,
         h("label", { class: "check", for: "set-wrap" }, el.wrap, h("span", { text: "Prizes during the call and highlights at the end" })),
+        h("label", { class: "check", for: "set-strip" }, el.strip, h("span", { text: "Type live words in a strip at the bottom, not in someone's turn" })),
         h("label", { class: "check", for: "set-costs" }, el.costs, h("span", { text: "Show costs and speed" }))),
       h("section", { class: "set-sec" },
         h("span", { class: "set-label", text: "Audio" }),
@@ -201,6 +206,7 @@ export function initSettings(ctx) {
     el.theme[normalizeTheme(storageGet(THEME_KEY))].checked = true;
     el.wrap.checked = storageGet(WRAP_KEY, true) !== false;
     el.costs.checked = storageGet(COSTS_KEY) === true;
+    el.strip.checked = storageGet(LIVE_STRIP_KEY, true) !== false;
   }
 
   function fillAudio() {
