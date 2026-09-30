@@ -29,6 +29,7 @@ from .deeplane import ACTIONS, DeepLane
 from .fastlane import FastLane
 from .goal import Goal, GoalStore
 from .jev import JevClient
+from .lexicon import RoomLexicon
 from .ledger import BrainLedger
 from .providers import BrainSettings, LLMProvider, build_providers
 from .retrieval import LookupSource, build_sources
@@ -46,6 +47,7 @@ _LISTEN_TOPICS = [
     Topics.SPEAKER_RENAMED,
     Topics.COLLAB_TOPIC,
     Topics.COLLAB_PLAY,
+    Topics.DISCORD_STATE,
 ]
 
 
@@ -89,6 +91,7 @@ class CollabPipeline:
             budget=LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute, clock=clock),
             dedup=LookupDedup(clock=clock),
         )
+        self.lexicon = RoomLexicon(ctx_config.collab.glossary)
         self.fast = FastLane(
             config=brain.fast,
             settings=self.settings,
@@ -99,6 +102,7 @@ class CollabPipeline:
             sources=list(self._sources.keys()),
             clock=clock,
             gate_config=brain.jev,
+            lexicon=self.lexicon,
         )
         self.wrap = WrapTally()
         self.wrap_payload: dict[str, Any] | None = None
@@ -284,6 +288,8 @@ class CollabPipeline:
                     elif ev.topic == Topics.COLLAB_PLAY:
                         self.wrap.add_play(ev.payload)
                         await self._publish_prizes(None)
+                    elif ev.topic == Topics.DISCORD_STATE:
+                        self.lexicon.update_from_discord(ev.payload)
                 except Exception:
                     logger.exception("collab.pipeline.event_failed", topic=ev.topic)
         except asyncio.CancelledError:

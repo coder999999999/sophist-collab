@@ -639,3 +639,41 @@ async def test_event_loop_end_after_boot_schedules_reconnect(client: DiscordRPCC
     scheduled.clear()
     await client._event_loop()
     assert scheduled == []
+
+
+async def test_guild_names_are_read_once_per_server(client: DiscordRPCClient) -> None:
+    replies = {
+        "GET_GUILD": {"name": "Jev Lab"},
+        "GET_CHANNELS": {"channels": [{"id": "1", "name": "jev-dev"}, {"id": "2"}, "junk"]},
+    }
+    sent: list[str] = []
+
+    async def request(
+        cmd: str, args: dict[str, Any] | None = None, evt: str | None = None, timeout: float = 30.0
+    ) -> dict[str, Any]:
+        sent.append(cmd)
+        return {"data": replies.get(cmd, {"voice_states": [_vs("u1", "Alice")]})}
+
+    client._request = request  # type: ignore[method-assign]
+    await client._handle_channel_select({"channel_id": "c1", "guild_id": "g1"})
+    await asyncio.gather(*client._background)
+    assert client.guild_name == "Jev Lab"
+    assert client.snapshot()["guild_channels"] == ["jev-dev"]
+    await client._handle_channel_select({"channel_id": "c2", "guild_id": "g1"})
+    await asyncio.gather(*client._background)
+    assert sent.count("GET_GUILD") == 1
+
+
+async def test_guild_name_failure_leaves_attribution_alone(client: DiscordRPCClient) -> None:
+    async def request(
+        cmd: str, args: dict[str, Any] | None = None, evt: str | None = None, timeout: float = 30.0
+    ) -> dict[str, Any]:
+        if cmd.startswith("GET_GUILD"):
+            raise RuntimeError("Discord RPC command GET_GUILD timed out")
+        return {"data": {"voice_states": [_vs("u1", "Alice")]}}
+
+    client._request = request  # type: ignore[method-assign]
+    await client._handle_channel_select({"channel_id": "c1", "guild_id": "g1"})
+    await asyncio.gather(*client._background)
+    assert client.guild_name is None
+    assert {m.display for m in client.members.values()} == {"Alice"}

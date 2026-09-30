@@ -426,6 +426,10 @@ class CollabConfig(BaseModel):
     # Markdown directory indexed at startup for the notes lookup source.
     # None disables the notes source even if it's listed above.
     notes_path: Path | None = None
+    # Names and terms this room uses that speech-to-text tends to mishear
+    # ("Jev", "Claude", "Sonnet"). Merged with names read from the Discord
+    # server; the brain writes these spellings in topics and plays.
+    glossary: list[str] = Field(default_factory=list)
     # Turn aggregation knobs — nested so the collab block stays coherent
     # while the v1-surviving TurnAggregator can read its own config object.
     turn: TurnConfig = TurnConfig()
