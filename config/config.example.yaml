@@ -221,7 +221,7 @@ brain:
     buffer_lines: 40
     # The topic line changes only on a real subject change, at most once
     # per this many seconds (stops it being reworded every round).
-    min_topic_gap_seconds: 60
+    min_topic_gap_seconds: 30
   deep:
     provider: ollama
     model: "qwen2.5:14b-instruct-q4_K_M"

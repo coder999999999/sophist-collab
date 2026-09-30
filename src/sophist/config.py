@@ -217,10 +217,11 @@ class FastLaneConfig(LaneConfig):
     buffer_lines: int = Field(default=40, ge=5, le=200)
     # The topic line moves only on a beat break and at most once per this
     # many seconds (measured: without it the line is reworded every round
-    # and 8 of 10 "topic changes" on the Atlas fixture were false). 60 with
-    # the same-subject guard halved false changes on a 33-minute real call
-    # (scripts/jev_spike/beat_break.py --grid guard).
-    min_topic_gap_seconds: float = Field(default=60.0, ge=0.0, le=600.0)
+    # and 8 of 10 "topic changes" on the Atlas fixture were false). 60 s
+    # looked better on timing alone but left a stale topic on screen: 50-56%
+    # of lines with a correct topic vs 59-63% at 30 s on a 33-minute real
+    # call (scripts/jev_spike/topic_quality.py).
+    min_topic_gap_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
 
 
 class DeepLaneConfig(LaneConfig):

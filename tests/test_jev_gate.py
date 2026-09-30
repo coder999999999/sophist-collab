@@ -145,13 +145,13 @@ async def test_topic_changes_need_beat_break_and_gap() -> None:
     await p.fast.run_round()
     assert p.fast._topic == "Whether rollback on staging is enough"
 
-    clock.advance(10)  # beat break, but inside the 60 s gap: gated
+    clock.advance(10)  # beat break, but inside the 30 s gap: gated
     await p.ingest(utt("u2", "Bob", "the on call rotation page " + LONG))
     await p.fast.run_round()
     assert len(provider.calls) == 1
     assert p.fast._topic == "Whether rollback on staging is enough"
 
-    clock.advance(55)  # 65 s since the topic was set
+    clock.advance(25)  # 35 s since the topic was set
     await p.ingest(utt("u3", "Bob", "the on call rotation page again " + LONG))
     r = await p.fast.run_round()
     assert len(provider.calls) == 2
@@ -174,6 +174,20 @@ async def test_gate_beat_break_with_a_reworded_topic_is_not_a_change() -> None:
     r = await p.fast.run_round()
     assert r is not None and r.beat_break is False
     assert p.fast._topic == "Whether to ship the Atlas migration"
+
+
+async def test_gate_beat_break_asks_for_the_new_subject() -> None:
+    jev = FakeJev(with_(beat_break=0.9))
+    provider = ScriptedProvider()
+    provider.default = fast_reply()
+    p, clock = gated(jev, provider)
+    await p.ingest(utt("u1", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+    assert "moved to a different subject" not in provider.calls[0]["user"]  # first topic: no note
+    clock.advance(40)
+    await p.ingest(utt("u2", "Bob", LONG + " " + LONG))
+    await p.fast.run_round()
+    assert "moved to a different subject in the lines from <NEW onward" in provider.calls[1]["user"]
 
 
 async def test_text_topic_is_ignored_without_a_gate_beat_break() -> None:
