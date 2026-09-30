@@ -25,6 +25,9 @@ PLAY_RING = 200
 GATE_RING = 100
 
 ANON_USER_LABEL = "You"
+# Card kinds whose body is something we found out (not something we
+# suggested the user say). These feed back into the fast-lane prompt.
+_FACT_KINDS = frozenset({"fact", "check", "explain", "answer"})
 
 
 def _pseudonym(index: int) -> str:
@@ -140,6 +143,24 @@ class BrainState:
 
     def recent_play_titles(self, n: int = 5) -> list[str]:
         return [str(p.get("title") or "") for p in list(self.plays)[-n:]]
+
+    def recent_fact_bodies(self, n: int = 4, each: int = 220) -> list[str]:
+        """What the deep lane already found out ("title: body"), newest
+        last, so the fast lane can build on a lookup instead of asking
+        "what is X" about something we just explained."""
+        out: list[str] = []
+        for p in reversed(self.plays):
+            if p.get("kind") not in _FACT_KINDS:
+                continue
+            title = " ".join(str(p.get("title") or "").split())
+            body = " ".join(str(p.get("body") or "").split())
+            if not title or not body:
+                continue
+            out.append(f"{title}: {body}"[:each])
+            if len(out) == n:
+                break
+        out.reverse()
+        return out
 
     def next_play_id(self) -> str:
         return f"p{next(self._play_ids)}"

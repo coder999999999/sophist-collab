@@ -64,7 +64,7 @@ MODE_FRAGMENTS: dict[str, str] = {
 
 KIND_HELP = (
     "fact = a relevant fact the user may not know; "
-    "ask = a question the user could say out loud to another speaker, word for word; "
+    "ask = a question the user could say out loud to another speaker, word for word: the follow-up someone who already knows the show, product or person would ask, never 'what is X'; "
     "point = a line the user could say out loud, grounded in what the user already said; "
     "counter = a line the user could say out loud that presses a weak spot in another speaker's claim; "
     "steelman = a line the user could say out loud that puts their own point more strongly; "

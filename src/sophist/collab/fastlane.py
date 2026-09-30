@@ -62,6 +62,7 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
 Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
+Use what you know. When someone names a show, game, product, company, place or public figure, assume you know it and bring that knowledge: a question should be the one an insider would ask, never "what is X" or "what's that about". Use ROOM NOTES and ALREADY LOOKED UP the same way. What must stay verbatim from the transcript is narrower: quotes, ids, and anything you attribute to a speaker.
 
 topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = hanging out: banter, stories, plans made loosely, nobody arguing a claim (the default for friends talking, even when they touch on work). debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = someone is visibly running one: an agenda, going round the room, explicit action items or tickets; friends who drift into planning are still casual. support = a customer or account issue. unknown = too little to tell.
@@ -72,7 +73,8 @@ open_question: a question someone asked in the transcript that nobody has answer
 catchup: 2-4 short quotes copied word for word from the transcript (5-15 words each, without the [id] or speaker) that recap the last minute.
 triggers: 0-2 items from the NEW lines worth looking up: a specific named tool, product, company, person, project, acronym or ticket, or a checkable factual claim. Never generic phrases; [] if none. query = 1-6 search words. quote = the exact words from the line (without the [id] or speaker). anchor_id = that line's id, like u12.
 play: usually null. Only when one concrete thing would clearly help the user right now. For ask, point, counter and steelman, text is a line the user could say out loud as-is: first person, in their voice, natural spoken English, under 25 words, no preamble like "You could". Address the other speaker by name where it fits. For fact and remind, text is the fact or the earlier line, under 180 characters. why = the reason this helps now, under 10 words ("he named the risk, not a number"); "" for fact and remind. quote = the exact words it responds to. anchor_id = that line's id.
-Copy quotes word for word. Never invent quotes, ids, facts or numbers."""
+notes: your running room notes, one short paragraph under 280 characters: who these people are to each other, what keeps coming up, and what you know about the names they drop (e.g. "Hell's Kitchen = Ramsay's cooking competition; Speaker A watches with their sister"). Start from ROOM NOTES, add what is new, drop what stopped mattering. "" only if there is nothing to note yet.
+Copy quotes word for word. Never invent quotes, ids, or numbers, and never put words in a speaker's mouth."""
 
 
 def build_fast_user_prompt(
@@ -89,6 +91,8 @@ def build_fast_user_prompt(
     triggers_allowed: bool,
     recent_play_titles: Sequence[str],
     gate_notes: Sequence[str] = (),
+    recent_facts: Sequence[str] = (),
+    room_notes: str = "",
 ) -> str:
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
@@ -102,6 +106,13 @@ def build_fast_user_prompt(
     if goal.text:
         parts.append(f"GOAL: {goal.text}")
     parts.append(f"CURRENT TOPIC: {current_topic or '(none yet)'}")
+    if room_notes:
+        parts.append(f"ROOM NOTES (yours, from earlier rounds; carry them forward in notes): {room_notes}")
+    if recent_facts:
+        parts.append(
+            "ALREADY LOOKED UP (build on these; don't repeat them as facts or ask what they are):\n"
+            + "\n".join(f"- {f}" for f in recent_facts)
+        )
     if mode_source == "user":
         parts.append(f"MODE: {mode} (set by the user; answer mode={mode}). {MODE_FRAGMENTS.get(mode, '')}")
     else:
@@ -158,6 +169,8 @@ class FastLane:
         self._round_lock = asyncio.Lock()
         self._mode = "unknown"
         self._topic: str | None = None
+        # Rolling room notes the model rewrites each round (plays.NOTES_MAX).
+        self._notes = ""
         self._reset_cadence()
         self._reset_gate()
         self.rounds_run = 0
@@ -186,6 +199,7 @@ class FastLane:
         self._reset_gate()
         self._mode = "unknown"
         self._topic = None
+        self._notes = ""
         self._cooldown.reset()
 
     async def start(self) -> None:
@@ -371,6 +385,8 @@ class FastLane:
             triggers_allowed=triggers_ok,
             recent_play_titles=recent_titles,
             gate_notes=gate_notes,
+            recent_facts=self._state.recent_fact_bodies(),
+            room_notes=self._notes,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -402,6 +418,10 @@ class FastLane:
         )
         if parsed.rejected:
             logger.info("brain.fast.rejected", items=parsed.rejected)
+        if parsed.notes:
+            # The model rewrites the whole paragraph each round; an empty
+            # reply keeps the last one rather than wiping it.
+            self._notes = parsed.notes
 
         # Mode: the user's override wins; otherwise switch with hysteresis.
         if mode_source == "user":
