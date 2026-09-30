@@ -85,7 +85,7 @@ per tick.
   word; each partial shows its first new word at once. Each word fades in
   over about 200 ms. A stricter 250-450 ms spacing (no immediate word) was
   tried on a live call on 2026-09-29 and felt too slow, so it was reverted.
-- **Live strip (Settings → Appearance, on by default).** A partial carries
+- **Live strip (Settings → Display, on by default).** A partial carries
   no speaker, and one loopback buffer can hold two people, so any guess
   about whose turn it continues is sometimes wrong and gets rewritten when
   the finals land split across two speakers (seen live 2026-09-29). With

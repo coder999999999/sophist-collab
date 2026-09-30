@@ -21,7 +21,7 @@ export function initTopbar(ctx) {
   // ── Mode + tone chips ─────────────────────────────────────────────────────
   // Both are the same control: a word in the recap meta line that shows
   // what was detected, and a popover of radios (Auto + the fixed set) to
-  // pin one. Tap the chip, pick, done. No settings panel.
+  // pin one. Tap the chip, pick, done. Not in the settings dialog.
 
   function chipPicker({ chip, label, pop, name, title, goalKey, options, wordFor, labelFor, effective, detected }) {
     function render() {
@@ -181,7 +181,7 @@ export function initTopbar(ctx) {
     cloudChip.title = text;
     cloudChip.setAttribute("aria-label", `${text}. Transcript text leaves this PC. Open settings`);
   }
-  cloudChip.addEventListener("click", () => ctx.settings.open(cloudChip));
+  cloudChip.addEventListener("click", () => ctx.settings.open("models"));
 
   // ── Live + Start/Stop ─────────────────────────────────────────────────────
 

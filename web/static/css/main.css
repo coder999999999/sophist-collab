@@ -278,8 +278,6 @@ a:hover { color: var(--accent-hover); }
 .ledger-recent li.err { color: var(--danger); }
 
 /* settings */
-.set-sec { padding: 10px 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
-.pop-head + .set-sec { border-top: 0; padding-top: 0; }
 .set-label { font-size: 13px; font-weight: 600; color: var(--text); }
 .set-opt { font-weight: 400; color: var(--faint); font-size: 12px; }
 .set-hint { margin: 0; font-size: 12px; color: var(--dim); }
@@ -290,11 +288,11 @@ a:hover { color: var(--accent-hover); }
 .set-actions { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .set-reasons { margin: 0; padding: 0 0 0 16px; font-size: 12px; color: var(--dim); }
 .set-reasons strong { font-weight: 500; color: var(--text-3); }
-.popover input[type="text"], .popover select, .firstrun select {
+.popover input[type="text"], .popover select, .settings-dlg input[type="text"], .settings-dlg select, .firstrun select {
   width: 100%; height: 36px; padding: 0 10px; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font-size: 13px;
 }
-.popover input[type="text"]:focus-visible, .popover select:focus-visible, .firstrun select:focus-visible { outline-offset: 0; }
+.popover input[type="text"]:focus-visible, .popover select:focus-visible, .settings-dlg input[type="text"]:focus-visible, .settings-dlg select:focus-visible, .firstrun select:focus-visible { outline-offset: 0; }
 .segmented { display: inline-grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
 .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .segmented label {
@@ -591,7 +589,6 @@ a:hover { color: var(--accent-hover); }
 .composer .btn { height: 40px; border-radius: 10px; border: 0; }
 .btn-sunk { background: var(--sunk); color: var(--text); }
 .btn-sunk:hover:not(:disabled) { background: var(--hover); }
-.set-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .beat-text, .pin-body, .thread-a { overflow-wrap: anywhere; }
 
 @media (max-width: 600px) {
@@ -643,6 +640,72 @@ a:hover { color: var(--accent-hover); }
 .dig input::placeholder { color: var(--faint); }
 .dig input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 .dig .btn { height: 36px; }
+
+/* ── Settings dialog ─────────────────────────────────────────────────────── */
+/* Section list on the left, one section on the right (a strip on top on
+   narrow windows). Every row is a label + one-line hint + control. */
+
+.settings-dlg {
+  width: min(760px, calc(100vw - 32px)); height: min(640px, calc(100dvh - 48px));
+  max-width: none; max-height: none; padding: 0; overflow: hidden;
+  border-radius: 14px; border: 1px solid var(--border-strong);
+  background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop);
+}
+.settings-dlg[open] { display: flex; flex-direction: column; }
+.settings-dlg::backdrop { background: var(--backdrop); }
+.settings-head { margin: 0; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--border); }
+.settings-head .pop-title { font-size: 15px; }
+.settings-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 176px minmax(0, 1fr); }
+.settings-nav {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 8px;
+  border-right: 1px solid var(--border); background: var(--sunk); overflow-y: auto;
+}
+.settings-tab {
+  display: flex; align-items: center; flex-shrink: 0; height: 34px; padding: 0 12px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dim);
+  font: 500 13px var(--sans); text-align: left; white-space: nowrap; cursor: pointer;
+}
+.settings-tab:hover { background: var(--hover); color: var(--text); }
+.settings-tab[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.settings-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.settings-panels { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px 28px; }
+.set-panel { display: flex; flex-direction: column; gap: 18px; }
+.set-panel-title { margin: 0; font: 600 16px var(--sans); color: var(--text); }
+.set-intro { margin-top: -12px; }
+.set-field-block { display: flex; flex-direction: column; gap: 6px; }
+.set-field-block .segmented { justify-self: start; align-self: flex-start; }
+.set-items { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.set-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.set-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set-item-label { font-size: 13px; font-weight: 500; color: var(--text); }
+label.set-item-label { cursor: pointer; }
+.set-item > .btn { flex-shrink: 0; gap: 6px; text-decoration: none; }
+.set-item code { font-size: 11px; }
+.set-consent { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.jev-row .set-item { border-bottom: 0; }
+.set-status-note { color: var(--dim); }
+
+/* On/off switch: a checkbox with role="switch". */
+.switch {
+  appearance: none; position: relative; flex-shrink: 0; width: 36px; height: 20px; margin: 0;
+  border-radius: 999px; background: var(--border-strong); cursor: pointer; transition: background 150ms;
+}
+.switch::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 150ms;
+}
+.switch:checked { background: var(--accent); }
+.switch:checked::before { transform: translateX(16px); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (max-width: 600px) {
+  .settings-dlg { width: 100vw; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .settings-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { flex-direction: row; gap: 4px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; }
+  .settings-tab[aria-selected="true"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  .settings-panels { padding: 16px 16px 32px; }
+}
 
 /* ── Pinned tray ─────────────────────────────────────────────────────────── */
 
@@ -711,7 +774,11 @@ a:hover { color: var(--accent-hover); }
   .demo-btn:first-of-type { margin-left: 0; }
   .firstrun { margin: 16px 0; padding: 16px; }
   .firstrun .btn-lg { align-self: stretch; }
-  .popover input[type="text"], .popover select, .firstrun select { height: 44px; font-size: 15px; }
+  .popover input[type="text"], .popover select, .settings-dlg input[type="text"], .settings-dlg select, .firstrun select { height: 44px; font-size: 15px; }
+  .switch { width: 44px; height: 26px; }
+  .switch::before { width: 22px; height: 22px; }
+  .switch:checked::before { transform: translateX(18px); }
+  .settings-tab { height: 44px; }
   .segmented label { height: 44px; }
   .lane-controls { grid-template-columns: 1fr; }
   .toast-close, .toast-action { min-height: 44px; min-width: 44px; }

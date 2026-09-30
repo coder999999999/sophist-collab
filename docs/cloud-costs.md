@@ -60,7 +60,7 @@ specific company regardless of ZDR status, not a prerequisite for cloud use.
    stays picked after a restart.
 
 `sophist doctor` shows whether the key is visible. OpenRouter reports the
-real billed cost per call; see it live with Settings → Show costs and speed.
+real billed cost per call; see it live with Settings → Display → Show costs and speed.
 
 ## Presets
 
@@ -73,7 +73,7 @@ real billed cost per call; see it live with Settings → Show costs and speed.
 OpenRouter requests are routed to the lowest-latency host that supports
 structured output (`brain.providers.openrouter.route: latency`).
 
-To watch the real billed cost live, turn on **Settings → Appearance →
+To watch the real billed cost live, turn on **Settings → Display →
 Show costs and speed**. It is off by default; when on, the top bar shows
 the session total (tap it for the per-call ledger) and each callout shows
 its model, time and cost.
