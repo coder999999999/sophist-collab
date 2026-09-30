@@ -58,47 +58,73 @@ specific company regardless of ZDR status, not a prerequisite for cloud use.
 3. `uv run sophist start` → gear → Models → pick **Cloud · fast & cheap**,
    tick **Send transcript text to cloud models**, Apply.
 
-`sophist doctor` shows whether the key is visible. The meter in the top bar
-shows the real billed cost per session (OpenRouter reports it per call).
+`sophist doctor` shows whether the key is visible. OpenRouter reports the
+real billed cost per call; see it live with Settings → Show costs and speed.
 
 ## Presets
 
-| Preset | Fast lane (every few seconds) | Deep lane (lookups, taps) | Estimated cost |
+| Preset | Fast lane (every few seconds) | Deep lane (lookups, taps) | Cost per hour of talk |
 |---|---|---|---|
 | Local | ollama `llama3.1:8b-instruct-q4_K_M` | ollama `qwen2.5:14b-instruct-q4_K_M` | $0, uses the GPU |
-| Cloud · fast & cheap | `openai/gpt-oss-120b` | `google/gemini-3.5-flash` | about $0.20 per hour |
-| Cloud · best | `anthropic/claude-haiku-4.5` | `anthropic/claude-sonnet-5` | about $0.90–1.50 per hour |
+| Cloud · fast & cheap | `openai/gpt-oss-120b` | `google/gemini-3.5-flash` | about $0.30 (measured $0.18–0.33; about $1 in a call with lots of lookups) |
+| Cloud · best | `anthropic/claude-haiku-4.5` | `anthropic/claude-sonnet-5` | about $2 (estimate) |
 
 OpenRouter requests are routed to the lowest-latency host that supports
 structured output (`brain.providers.openrouter.route: latency`).
 
-## How the estimate is made
+To watch the real billed cost live, turn on **Settings → Appearance →
+Show costs and speed**. It is off by default; when on, the top bar shows
+the session total (tap it for the per-call ledger) and each callout shows
+its model, time and cost.
 
-Assumptions, from the brain's defaults:
+## How the numbers are made
 
-- Fast lane: one call per round, ~1,600 input tokens (system prompt + up to
-  40 transcript lines) and ~200 output tokens. Rounds fire after ≥25 new
-  words, on a turn change (≥4 s apart), or every 8 s with new text; silence
-  skips rounds. That is ~240 rounds in a typical hour of talk and ~480 in a
-  busy one.
-- Deep lane: ~30 calls an hour (auto lookups within the per-minute budget
-  plus taps), ~2,500 tokens in and ~300 out.
+Measured from 7.0 hours of recorded calls on
+`openai/gpt-oss-120b` + `google/gemini-3.5-flash` (`sessions/*/events.jsonl`,
+`brain.call` rows, costs as billed by OpenRouter, 2026-09-16 to 2026-09-29):
 
-OpenRouter list prices on 2026-09-16, USD per 1M tokens in / out:
+- **Fast lane:** about 430 rounds per hour of talk (360–490 across
+  sessions). A round sends about 2,600 tokens (system prompt + up to 40
+  transcript lines). `gpt-oss-120b` writes about 420 tokens back, because
+  its reasoning tokens are billed even at `effort: low`; models that don't
+  reason write about 200. Silence skips rounds.
+- **Deep lane:** about 40 calls per hour, but it swings with the call: 5 in
+  a quiet one, 220 in a call full of names and claims. A call is about
+  1,000 tokens in and 200 out.
 
-| Model | In | Out | Fast lane, typical hour | Fast lane, busy hour | Deep lane, per hour |
-|---|---|---|---|---|---|
-| openai/gpt-oss-120b | 0.037 | 0.17 | $0.02 | $0.04 | |
-| deepseek/deepseek-v4-flash | 0.084 | 0.168 | $0.04 | $0.08 | $0.01 |
-| google/gemini-2.5-flash-lite | 0.10 | 0.40 | $0.06 | $0.12 | |
-| google/gemini-3.1-flash-lite | 0.25 | 1.50 | $0.17 | $0.34 | |
-| openai/gpt-5.4-mini | 0.75 | 4.50 | $0.50 | $1.01 | $0.10 |
-| anthropic/claude-haiku-4.5 | 1.00 | 5.00 | $0.62 | $1.25 | |
-| google/gemini-3.5-flash | 1.50 | 9.00 | | | $0.19 |
-| anthropic/claude-sonnet-5 | 2.00 | 10.00 | $1.25 | $2.50 | $0.24 |
-| anthropic/claude-opus-5 | 5.00 | 25.00 | | | $0.60 |
+What each call actually cost, from those sessions:
 
-These are estimates. Measure your own conversations with
+| Model | Lane | Calls | Cost per call | Median / p95 time |
+|---|---|---|---|---|
+| openai/gpt-oss-120b | fast | 3,502 | $0.00041 | 2.4 s / 4.9 s |
+| anthropic/claude-haiku-4.5 | fast | 187 | $0.0045 | 3.5 s / 5.2 s |
+| google/gemini-3.5-flash | deep | 354 | $0.0033 | 1.8 s / 8.8 s |
+| anthropic/claude-sonnet-5 | deep | 40 | $0.0042 | 2.6 s / 4.6 s |
+
+Per-hour cost by model: measured rows use the per-call costs above; the
+rest are estimates from list prices and the call shapes above (Claude
+models count about 30% more input tokens for the same text). OpenRouter
+list prices on 2026-09-16, USD per 1M tokens in / out:
+
+| Model | In | Out | Fast lane, per hour | Deep lane, per hour |
+|---|---|---|---|---|
+| openai/gpt-oss-120b | 0.037 | 0.17 | $0.18 (measured) | |
+| deepseek/deepseek-v4-flash | 0.084 | 0.168 | $0.11 | $0.01 |
+| google/gemini-2.5-flash-lite | 0.10 | 0.40 | $0.15 | |
+| google/gemini-3.1-flash-lite | 0.25 | 1.50 | $0.41 | |
+| openai/gpt-5.4-mini | 0.75 | 4.50 | $1.23 | $0.07 |
+| anthropic/claude-haiku-4.5 | 1.00 | 5.00 | $1.94 (measured) | |
+| google/gemini-3.5-flash | 1.50 | 9.00 | | $0.13 (measured) |
+| anthropic/claude-sonnet-5 | 2.00 | 10.00 | $3.80 | $0.17 (measured) |
+| anthropic/claude-opus-5 | 5.00 | 25.00 | | $0.43 |
+
+The fast lane is most of the bill on a normal call, because it runs about
+ten times as often as the deep lane. A call full of lookups flips that.
+
+Earlier versions of this page assumed 240 fast rounds per hour at 200
+tokens out, which undercounted the fast lane about 5×.
+
+Measure your own conversations with
 `sophist bench --session sessions/<ts> --fast openrouter:<model>` (see
 docs/bench.md); quality matters as much as price, and the cheapest models
 may miss topics or ground quotes less reliably.
