@@ -103,6 +103,57 @@ def test_voice_state_delete_removes_member(client: DiscordRPCClient) -> None:
     assert "u1" not in client._speaking_starts
 
 
+def test_avatar_url_uses_the_avatar_hash() -> None:
+    url = discord_rpc.discord_avatar_url("80351110224678912", "8342729096ea3675442027381ff50dfe")
+    assert url == (
+        "https://cdn.discordapp.com/avatars/80351110224678912/"
+        "8342729096ea3675442027381ff50dfe.png?size=64"
+    )
+
+
+def test_avatar_url_falls_back_to_the_default_icon() -> None:
+    # New-style usernames: (id >> 22) % 6.
+    uid = "80351110224678912"
+    expected = (int(uid) >> 22) % 6
+    assert discord_rpc.discord_avatar_url(uid, None) == (
+        f"https://cdn.discordapp.com/embed/avatars/{expected}.png"
+    )
+    assert discord_rpc.discord_avatar_url(uid, None, discriminator="0") == (
+        f"https://cdn.discordapp.com/embed/avatars/{expected}.png"
+    )
+    # Legacy discriminators: discriminator % 5.
+    assert discord_rpc.discord_avatar_url(uid, None, discriminator="1337") == (
+        "https://cdn.discordapp.com/embed/avatars/2.png"
+    )
+
+
+def test_avatar_url_is_none_for_a_non_snowflake_id() -> None:
+    assert discord_rpc.discord_avatar_url("u1", None) is None
+
+
+def test_handle_voice_state_keeps_the_avatar(client: DiscordRPCClient) -> None:
+    uid = "80351110224678912"
+    client._handle_voice_state({
+        "user": {"id": uid, "username": "alice", "avatar": "abc123"},
+        "voice_state": {},
+    })
+    m = client.members[uid]
+    assert m.avatar == "abc123"
+    assert m.avatar_url == f"https://cdn.discordapp.com/avatars/{uid}/abc123.png?size=64"
+    # A later voice state without the field keeps what we had.
+    client._handle_voice_state({
+        "user": {"id": uid, "username": "alice"},
+        "voice_state": {"self_mute": True},
+    })
+    assert client.members[uid].avatar == "abc123"
+    # An explicit null means they removed it.
+    client._handle_voice_state({
+        "user": {"id": uid, "username": "alice", "avatar": None},
+        "voice_state": {},
+    })
+    assert client.members[uid].avatar is None
+
+
 # ── Speaking event bookkeeping ───────────────────────────────────────────────
 
 class FixedClock:
@@ -405,6 +456,7 @@ def test_snapshot_exposes_required_fields(client: DiscordRPCClient) -> None:
     assert member["display"] == "Alice"
     assert member["speaking"] is True
     assert member["mute"] is True
+    assert "avatar_url" in member
 
 
 def _member(client: DiscordRPCClient, uid: str) -> None:

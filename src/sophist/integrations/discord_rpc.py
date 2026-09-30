@@ -64,6 +64,26 @@ def discord_speaker_label(user_id: str) -> str:
     paths so a name learned late can be applied to earlier lines."""
     return f"Discord_{user_id}"
 
+
+DISCORD_CDN = "https://cdn.discordapp.com"
+
+
+def discord_avatar_url(
+    user_id: str, avatar: str | None, discriminator: str | None = None
+) -> str | None:
+    """CDN URL for a user's avatar, or Discord's default icon when they have
+    none. None when `user_id` is not a snowflake (nothing to point at)."""
+    if not user_id.isdigit():
+        return None
+    if avatar:
+        # PNG works for animated (a_) hashes too; the top bar wants a still.
+        return f"{DISCORD_CDN}/avatars/{user_id}/{avatar}.png?size=64"
+    if discriminator and discriminator != "0" and discriminator.isdigit():
+        index = int(discriminator) % 5  # legacy Name#1234 accounts
+    else:
+        index = (int(user_id) >> 22) % 6
+    return f"{DISCORD_CDN}/embed/avatars/{index}.png"
+
 # ── Windows pipe peek via ctypes ────────────────────────────────────────────
 # We need a way to ask "is there data available on this pipe right now?"
 # without blocking, so the single I/O thread can interleave reads with writes
@@ -390,6 +410,13 @@ class DiscordVoiceMember:
     nick: str | None = None
     mute: bool = False
     deaf: bool = False
+    # Avatar hash from the user object; None means the default icon.
+    avatar: str | None = None
+    discriminator: str | None = None
+
+    @property
+    def avatar_url(self) -> str | None:
+        return discord_avatar_url(self.user_id, self.avatar, self.discriminator)
 
     @property
     def display(self) -> str:
@@ -764,6 +791,7 @@ class DiscordRPCClient:
                     "user_id": m.user_id,
                     "username": m.username,
                     "display": m.display,
+                    "avatar_url": m.avatar_url,
                     "speaking": m.user_id in self._speaking_starts,
                     "mute": m.mute,
                     "deaf": m.deaf,
@@ -1186,6 +1214,10 @@ class DiscordRPCClient:
         member.username = user.get("username", member.username)
         if "global_name" in user:
             member.global_name = user.get("global_name")
+        if "avatar" in user:
+            member.avatar = user.get("avatar")
+        if "discriminator" in user:
+            member.discriminator = user.get("discriminator")
         if "nick" in data and data.get("nick"):
             member.nick = data.get("nick")
         voice = data.get("voice_state") or {}

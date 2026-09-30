@@ -154,6 +154,7 @@ class _FakeMember:
     nick: str | None = None
     global_name: str | None = None
     voice: Any = None
+    display_avatar: Any = None
 
 
 def _build_fake_discord_module() -> types.ModuleType:
@@ -327,6 +328,17 @@ async def test_member_display_chain(ctx: Context, bot_config: DiscordBotConfig) 
     assert _member_display(m2) == "Bob"
     m3 = _FakeMember(id=3, name="cee")
     assert _member_display(m3) == "cee"
+
+
+async def test_member_avatar_url(ctx: Context, bot_config: DiscordBotConfig) -> None:
+    """py-cord's display_avatar already covers server, global and default avatars."""
+    from sophist.integrations.discord_bot.client import _member_avatar_url
+    small = MagicMock(url="https://cdn.discordapp.com/avatars/1/abc.png?size=64")
+    avatar = MagicMock(with_size=MagicMock(return_value=small))
+    m = _FakeMember(id=1, name="alice", display_avatar=avatar)
+    assert _member_avatar_url(m) == "https://cdn.discordapp.com/avatars/1/abc.png?size=64"
+    avatar.with_size.assert_called_once_with(64)
+    assert _member_avatar_url(_FakeMember(id=2, name="bob")) is None
 
 
 # ── Disclosure: public post + nickname, both fail closed ─────────────────────

@@ -21,6 +21,11 @@ const VOTES = ["up", "down", "pin", "dismiss"];
 const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup", followup: "answer" };
 const FOLLOWUP_SPEC = { steps: ["Digging into “{snippet}”…", "Reading the card against the transcript…"] };
 
+// A stand-in Discord avatar for the first member, inline so the demo stays offline.
+const DEMO_AVATAR = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#5865f2"/>' +
+  '<circle cx="32" cy="26" r="11" fill="#fff"/><ellipse cx="32" cy="56" rx="20" ry="14" fill="#fff"/></svg>');
+
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +48,7 @@ export async function createDemoTransport(params) {
   const names = [...new Set(fx.timeline.filter((e) => e.topic === "transcript.utterance" && !e.data.is_user).map((e) => e.data.display_name))];
   const discordState = {
     enabled: true, connected: true, connecting: false, last_error: null, channel_name: "demo-voice",
-    members: [...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, speaking: false, mute: false, deaf: false })),
+    members: [...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, avatar_url: i === 0 ? DEMO_AVATAR : null, speaking: false, mute: false, deaf: false })),
   };
 
   let handlers = {};

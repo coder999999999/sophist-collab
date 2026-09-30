@@ -20,7 +20,7 @@ test("discord members: speaker first, then most recent speech, capped at four", 
 
 test("no discord: recent speakers, newest first, no listening count", () => {
   const r = presenceFrom({ members: null, recent: [{ name: "A" }, { name: "B" }, { name: "A" }] });
-  assert.deepEqual(r.people, [{ name: "A", speaking: false }, { name: "B", speaking: false }]);
+  assert.deepEqual(r.people, [{ name: "A", speaking: false, avatar: null }, { name: "B", speaking: false, avatar: null }]);
   assert.equal(r.listening, null);
 });
 
@@ -29,4 +29,11 @@ test("speakingName picks the one speaking member", () => {
   assert.equal(speakingName([]), null);
   assert.equal(speakingName(null), null);
   assert.equal(speakingName([{ display: "a", speaking: true }, { display: "b", speaking: true }]), null);
+});
+
+test("discord members carry their avatar; recent speakers have none", () => {
+  const r = presenceFrom({ members: [{ display: "A", avatar_url: "https://cdn.discordapp.com/a.png" }, { display: "B" }] });
+  assert.deepEqual(r.people.map((p) => p.avatar), ["https://cdn.discordapp.com/a.png", null]);
+  const n = presenceFrom({ members: null, recent: [{ name: "A" }] });
+  assert.equal(n.people[0].avatar, null);
 });

@@ -52,6 +52,7 @@ class _MemberInfo:
     mute: bool = False
     deaf: bool = False
     speaking: bool = False
+    avatar_url: str | None = None
 
 
 @dataclass
@@ -406,6 +407,7 @@ class DiscordBotClient:
                 {
                     "user_id": m.user_id,
                     "display": m.display,
+                    "avatar_url": m.avatar_url,
                     "mute": m.mute,
                     "deaf": m.deaf,
                     "speaking": m.speaking,
@@ -459,6 +461,7 @@ class DiscordBotClient:
                 self.members[member.id] = _MemberInfo(
                     user_id=member.id,
                     display=_member_display(member),
+                    avatar_url=_member_avatar_url(member),
                     mute=bool(after.mute or after.self_mute),
                     deaf=bool(after.deaf or after.self_deaf),
                     speaking=self.members.get(member.id, _MemberInfo(member.id, "")).speaking,
@@ -532,6 +535,7 @@ class DiscordBotClient:
             new_members[m.id] = _MemberInfo(
                 user_id=m.id,
                 display=_member_display(m),
+                avatar_url=_member_avatar_url(m),
                 mute=bool(getattr(voice, "mute", False) or getattr(voice, "self_mute", False)),
                 deaf=bool(getattr(voice, "deaf", False) or getattr(voice, "self_deaf", False)),
             )
@@ -560,3 +564,12 @@ def _member_display(member: Any) -> str:
     if global_name:
         return global_name
     return getattr(member, "name", str(getattr(member, "id", "?")))
+
+
+def _member_avatar_url(member: Any) -> str | None:
+    """Server avatar, else global, else Discord's default: py-cord's
+    display_avatar already walks that chain."""
+    avatar = getattr(member, "display_avatar", None)
+    if avatar is None:
+        return None
+    return str(avatar.with_size(64).url)
