@@ -200,8 +200,9 @@ async def test_openrouter_prefers_reported_cost_and_sends_attribution() -> None:
     assert result.usage.cost_usd == pytest.approx(0.0123)
     assert seen["headers"]["http-referer"]
     assert seen["headers"]["x-title"] == "Sophist Collab"
-    # Claude on OpenRouter: no reasoning setting (it would turn thinking on).
-    assert seen["body"]["max_tokens"] == 100
+    # Claude on OpenRouter: no reasoning setting (it would turn thinking on),
+    # but headroom for the thinking Claude 5 does on its own.
+    assert seen["body"]["max_tokens"] == 100 + 1024
     assert "reasoning" not in seen["body"]
     assert seen["body"]["usage"] == {"include": True}
 
