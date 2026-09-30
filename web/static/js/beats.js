@@ -3,8 +3,8 @@
 // the reader is looking at still, batches live updates per frame, and lets
 // the column-reverse scroller hold the live end without JS pinning.
 
-import { $, h, fmtClock, tsMs } from "./dom.js";
-import { isBackchannel, partialPlacement, SETTLE_AFTER } from "./logic/transcript.js";
+import { $, h, fmtClock, tsMs, storageGet } from "./dom.js";
+import { isBackchannel, partialPlacement, LIVE_STRIP_KEY, SETTLE_AFTER } from "./logic/transcript.js";
 import { advance, createTyper, retarget, shownText, wordDelay } from "./logic/typing.js";
 
 const END_SLOP = 80;
@@ -16,12 +16,14 @@ export function initConversation(ctx) {
   const spine = $("spine");
   const parts = new Map();
   const dividers = new Map();
-  const partials = new Map(); // stream → { beatId, gap, span, textEl, pendingEl, job, lastAt }
+  const partials = new Map(); // stream → { beatId, gap, span, textEl, pendingEl, strip, job, lastAt }
+  const strips = new Map(); // stream → { el, nameEl, textEl, linger }: the live strip, kept between lines
+  const STRIP_LINGER_MS = 1500; // an empty strip waits this long for the next line before it goes
   const beatEls = [];
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const DEFAULT_TICK_MS = 600; // until we've seen how often partials arrive
-  const SETTLE_BUDGET_MS = 300; // fast-type a final's remaining words in about this
-  const SETTLE_MAX_MS = 500; // beyond this the final just lands
+  const SETTLE_BUDGET_MS = 600; // type a final's remaining words in about this
+  const SETTLE_MAX_MS = 1200; // beyond this the final just lands
   const settling = new Set(); // typing jobs revealing a final into its span
   const bottomListeners = [];
   let atEnd = true;
@@ -199,24 +201,52 @@ export function initConversation(ctx) {
     job.timer = 0;
   }
 
+  // Live text is one span per word, so a new word can fade in (CSS .w)
+  // while the words already on screen stay put; a revision rewrites only
+  // the words that changed.
+  function paintWords(el, typer) {
+    const words = typer.target.slice(0, typer.shown);
+    if (!el.childElementCount && el.firstChild) el.textContent = "";
+    while (el.childElementCount > words.length) el.lastElementChild.remove();
+    words.forEach((word, i) => {
+      const text = i ? ` ${word}` : word;
+      const kid = el.children[i];
+      if (!kid) el.append(h("span", { class: "w", text }));
+      else if (kid.textContent !== text) kid.textContent = text;
+    });
+  }
+
+  function paint(job) {
+    if (job.words) paintWords(job.el, job.typer);
+    else job.el.textContent = shownText(job.typer);
+  }
+
   function keepTyping(job) {
     stopTyping(job);
-    const { typer, el } = job;
+    const { typer } = job;
     if (reduceMotion.matches) {
       while (advance(typer)) { /* all at once */ }
-      el.textContent = shownText(typer);
+      paint(job);
       job.onDone?.();
       return;
     }
+    // Words keep their spacing across partials: a new partial never shows
+    // a word sooner than the pace allows, it only changes what comes next.
     const step = () => {
       job.timer = 0;
       if (!advance(typer)) { job.onDone?.(); return; }
-      schedule(() => { el.textContent = shownText(typer); });
+      schedule(() => paint(job));
       const left = typer.target.length - typer.shown;
-      if (left > 0) job.timer = setTimeout(step, wordDelay(left, job.budget));
+      const wait = wordDelay(left, job.budget);
+      job.nextAt = performance.now() + wait;
+      if (left > 0) job.timer = setTimeout(step, wait);
       else job.onDone?.();
     };
-    step();
+    // A revision may have taken words back: show that now, not at the next word.
+    schedule(() => paint(job));
+    const wait = (job.nextAt || 0) - performance.now();
+    if (wait > 0) job.timer = setTimeout(step, wait);
+    else step();
   }
 
   // The final utterance lands where its partial was typing: keep the words
@@ -239,6 +269,10 @@ export function initConversation(ctx) {
   function dropPartial(rec) {
     if (!rec) return;
     stopTyping(rec.job);
+    if (rec.strip) {
+      emptyStrip(rec.strip);
+      return;
+    }
     if (rec.pendingEl) {
       rec.pendingEl.remove();
       return;
@@ -252,6 +286,53 @@ export function initConversation(ctx) {
     const rec = partials.get(stream) || null;
     partials.delete(stream);
     return rec;
+  }
+
+  // ── Live strip ──────────────────────────────────────────────────────────
+  // One row per stream under the last turn. Words type in there and never
+  // inside someone's turn; when the attributed final lands, the strip
+  // empties and the line fades in above it. Between lines the empty strip
+  // lingers briefly so back-to-back speech doesn't make it blink.
+
+  function openStrip(stream, isUser) {
+    let s = strips.get(stream);
+    if (s) {
+      clearTimeout(s.linger);
+      s.linger = 0;
+      s.el.classList.remove("idle");
+      return s;
+    }
+    const nameEl = h("span", { class: "name" });
+    const textEl = h("span", { class: "partial-text" });
+    const el = h("article", { class: isUser ? "beat pending talking live-strip user" : "beat pending talking live-strip", "aria-hidden": "true" },
+      h("div", { class: "beat-who" }, nameEl, h("span", { class: "beat-status", text: "live" })),
+      h("div", { class: "beat-body" }, h("p", { class: "beat-text" }, h("span", { class: "partial" }, textEl, h("span", { class: "caret" })))));
+    spine.append(el);
+    s = { el, nameEl, textEl, linger: 0 };
+    strips.set(stream, s);
+    return s;
+  }
+
+  // Who Discord says is talking right now, as a hint only: it follows the
+  // speaking flag live and is never written into the transcript.
+  function nameStrip(s, isUser, speaking) {
+    s.nameEl.textContent = isUser ? "You" : speaking || "";
+  }
+
+  function emptyStrip(s) {
+    s.textEl.replaceChildren();
+    s.el.classList.add("idle");
+    clearTimeout(s.linger);
+    s.linger = setTimeout(() => schedule(() => {
+      if (!s.el.classList.contains("idle")) return;
+      s.el.remove();
+      for (const [stream, v] of strips) if (v === s) strips.delete(stream);
+    }), STRIP_LINGER_MS);
+  }
+
+  function clearStrips() {
+    for (const s of strips.values()) clearTimeout(s.linger);
+    strips.clear();
   }
 
   function showPartial(d) {
@@ -269,11 +350,12 @@ export function initConversation(ctx) {
         const dt = now - rec.lastAt;
         rec.lastAt = now;
         if (dt > 0) rec.job.budget = Math.min(1500, Math.max(250, (rec.job.budget + dt) / 2));
+        if (rec.strip) nameStrip(rec.strip, d.is_user, ctx.speakingName?.() || null);
         retarget(rec.job.typer, text);
         keepTyping(rec.job);
         return;
       }
-      const job = { typer: retarget(createTyper(), text), el: null, budget: DEFAULT_TICK_MS, timer: 0 };
+      const job = { typer: retarget(createTyper(), text), el: null, words: true, budget: DEFAULT_TICK_MS, timer: 0 };
       const lastBeat = store.beats[store.beats.length - 1] || null;
       const lastUtt = lastBeat ? store.uttById.get(lastBeat.uttIds[lastBeat.uttIds.length - 1]) : null;
       const speaking = ctx.speakingName?.() || null;
@@ -282,6 +364,7 @@ export function initConversation(ctx) {
         isUser: !!d.is_user,
         speaking: d.is_user ? null : speaking,
         roster: !!ctx.rosterKnown?.(),
+        strip: storageGet(LIVE_STRIP_KEY, true) !== false,
         now: transport.now(),
         last: lastBeat && parts.has(lastBeat.id) ? {
           source: lastBeat.source,
@@ -291,6 +374,14 @@ export function initConversation(ctx) {
           name: store.speakerName(lastUtt),
         } : null,
       });
+      if (where === "strip") {
+        const s = openStrip(stream, !!d.is_user);
+        nameStrip(s, d.is_user, speaking);
+        job.el = s.textEl;
+        partials.set(stream, { beatId: null, gap: null, span: null, textEl: s.textEl, pendingEl: null, strip: s, job, lastAt: now });
+        keepTyping(job);
+        return;
+      }
       const textEl = h("span", { class: "partial-text" });
       job.el = textEl;
       const span = h("span", { class: "partial", "aria-hidden": "true" }, textEl, h("span", { class: "caret" }));
@@ -322,6 +413,7 @@ export function initConversation(ctx) {
     dividers.clear();
     for (const rec of partials.values()) stopTyping(rec.job);
     partials.clear();
+    clearStrips();
     for (const job of settling) stopTyping(job);
     settling.clear();
     beatEls.length = 0;
@@ -357,10 +449,17 @@ export function initConversation(ctx) {
   // ── Live events ─────────────────────────────────────────────────────────
 
   store.on("utterance", ({ utt, beat, isNewBeat }) => schedule(() => {
-    const rec = takePartial(utt.source || "loopback");
+    let rec = takePartial(utt.source || "loopback");
+    // From the strip, the final fades in whole under its real speaker.
+    const arrive = !!rec?.strip;
+    if (arrive) {
+      dropPartial(rec);
+      rec = null;
+    }
     if (isNewBeat) {
       dropPartial(rec);
       const p = buildBeat(beat, utt.id);
+      if (arrive) p.el.classList.add("arrive");
       if (store.breaks.has(utt.id)) {
         const d = buildDivider(store.breaks.get(utt.id));
         dividers.set(utt.id, d);
@@ -382,6 +481,7 @@ export function initConversation(ctx) {
     } else {
       dropPartial(rec);
       appendUtt(p, utt);
+      if (arrive) uttEl(p, utt.id)?.classList.add("arrive");
       settle(rec, p.text.lastElementChild, utt.text);
     }
     markBackchannel(beat, p);

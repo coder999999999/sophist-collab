@@ -321,6 +321,19 @@ a:hover { color: var(--accent-hover); }
 .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 3px; vertical-align: -0.18em; background: var(--accent); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 .beat.pending .name { color: var(--text-3); }
+/* Live words ease in one at a time; a finished line fades in whole. */
+.partial-text .w { animation: word-in 220ms ease-out both; }
+@keyframes word-in { from { opacity: 0; } }
+.arrive { animation: arrive-in 360ms ease-out both; }
+@keyframes arrive-in { from { opacity: 0; } }
+/* The live strip: nobody's turn yet, so it looks like a hint, not a line. */
+.live-strip .name { font-weight: 500; }
+.live-strip .beat-text { font-size: 15px; }
+.live-strip.idle .caret { animation: none; opacity: 0.35; }
+.live-strip.idle .beat-status::before { animation: none; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .partial-text .w, .arrive { animation: none; }
+}
 .spine { display: flex; flex-direction: column; gap: 20px; padding-top: 16px; }
 
 .sep { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }

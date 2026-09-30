@@ -80,8 +80,8 @@ test("empty or whitespace text clears the typer", () => {
 });
 
 test("word delay paces the queue at speaking speed, within sane bounds", () => {
-  assert.equal(wordDelay(3, 600), 200);   // 600 / 3: one word per 200 ms
-  assert.equal(wordDelay(1, 400), 300);   // a lone word still lands within the tick: capped
-  assert.equal(wordDelay(8, 400), 120);   // a burst after skipped ticks catches up, but never faster than speech
-  assert.equal(wordDelay(0, 400), 120);
+  assert.equal(wordDelay(2, 600), 300);   // 600 / 2: one word per 300 ms
+  assert.equal(wordDelay(1, 600), 450);   // a lone word waits, capped so the line never stalls
+  assert.equal(wordDelay(8, 400), 250);   // a burst after skipped ticks catches up, but no faster than reading pace
+  assert.equal(wordDelay(0, 400), 250);
 });
