@@ -7,6 +7,7 @@ from typing import Any
 
 from brain_fakes import FakeClock, ScriptedProvider, fast_reply, make_pipeline, utt
 
+from sophist.collab.fastlane import same_subject
 from sophist.collab.plays import BufferedLine, find_quote, parse_fast_round
 from sophist.event_bus import Topics
 
@@ -508,7 +509,7 @@ async def test_topic_moves_only_on_beat_break_and_gap() -> None:
         r = await p.fast.run_round()
         assert r is not None
         topics.append((p.fast._topic or "", r.beat_break))
-        clock.advance(12)
+        clock.advance(25)
     assert topics == [
         ("Whether to ship the Atlas migration", False),
         ("Whether to ship the Atlas migration", False),
@@ -529,6 +530,39 @@ async def test_beat_break_without_a_new_topic_is_dropped() -> None:
     r = await p.fast.run_round()
     assert r is not None and r.beat_break is False
 
+
+
+async def test_reworded_topic_is_not_a_change_and_keeps_the_gap() -> None:
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(topic="College athletes earning NIL money"),
+        fast_reply(topic="College athletes earning money through NIL", beat_break=True),  # same subject
+        fast_reply(topic="Google certification labs", beat_break=True),  # real change, 12 s later
+    ]
+    clock = FakeClock()
+    p = make_pipeline(provider, clock=clock)
+    seen: list[tuple[str, bool]] = []
+    for i, words in enumerate(["college athletes NIL money", "athletes earning through NIL", "Google certification labs"]):
+        await _feed(p, utt(f"u{i + 1}", "Alice", f"{words} {LONG}"))
+        r = await p.fast.run_round()
+        assert r is not None
+        seen.append((p.fast._topic or "", r.beat_break))
+        clock.advance(65 if i == 0 else 12)
+    assert seen == [
+        ("College athletes earning NIL money", False),
+        ("College athletes earning NIL money", False),
+        ("Google certification labs", True),
+    ]
+
+
+def test_same_subject() -> None:
+    assert same_subject("M dashes in text corpora", "M dashes usage in literature")
+    assert same_subject("live performance", "live performance")
+    assert same_subject("college athletes earning NIL money", "athlete NIL earnings and charity golf tournament")
+    assert not same_subject("stable coin currency conversion", "overcharging or undercharging")
+    assert not same_subject("Google certification labs", "agent readable documentation versus lab process")
+    assert not same_subject("Bob's view on the budget", "Bob's view on hiring")
+    assert not same_subject("pricing strategy for international company", "Elon Musk")
 
 # ── Sayable lines ───────────────────────────────────────────────────────────
 

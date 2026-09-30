@@ -182,7 +182,7 @@ newest first, from `GET /api/brain/gate` then live `brain.gate` events.
 The summary line gives the outcome (skipped / text call / Jev failed),
 mode, beat-break score against its threshold, picked lookups and play,
 and what the text call was asked to write. Expand a row for the new
-lines, why the topic did or didn't change (threshold, 30 s gap), and a
+lines, why the topic did or didn't change (threshold, 60 s gap), and a
 score table: every candidate term, claim and play question with its
 score, a bar with the threshold tick, and why it didn't pass (including
 "kind not allowed in this mode"). Toolbar: skip rate, failures, p50

@@ -446,6 +446,13 @@ class FastLane:
         parsed.gist = [g for g in parsed.gist if topic_grounded(g.split(": ", 1)[-1], lines)]
         if parsed.open_question and not topic_grounded(parsed.open_question.split(": ", 1)[-1], lines):
             parsed.open_question = None
+        if parsed.topic and self._topic and parsed.topic != self._topic and same_subject(parsed.topic, self._topic):
+            # A reworded line for the same subject ("NIL money" -> "NIL
+            # earnings") is not a topic change: keep the line, no divider,
+            # and don't spend the topic gap on it.
+            logger.info("brain.fast.topic_same_subject", old=self._topic[:80], new=parsed.topic[:80])
+            parsed.topic = self._topic
+            parsed.beat_break = False
         if parsed.topic:
             if parsed.topic != self._topic:
                 self._last_topic_at = now
@@ -616,7 +623,7 @@ class FastLane:
 _TOPIC_STOPWORDS = frozenset(
     "about after again being between could discussing discussion does doing from have into just like "
     "more most other over should some talking that their them then there these they this those "
-    "through what when where whether which while with would your".split()
+    "speaker through view what when where whether which while with would your".split()
 )
 
 
@@ -628,19 +635,34 @@ def topic_grounded(topic: str, lines: Sequence[Any]) -> bool:
     words at all are allowed through (nothing to check).
     """
 
-    def stems(text: str) -> set[str]:
-        out: set[str] = set()
-        for tok in re.findall(r"[a-z0-9]+", text.lower()):
-            if len(tok) < 4 or tok in _TOPIC_STOPWORDS:
-                continue
-            out.add(tok[:5])
-        return out
-
-    wanted = stems(topic)
+    wanted = _content_stems(topic)
     if not wanted:
         return True
     have: set[str] = set()
     for line in lines:
-        have |= stems(str(getattr(line, "text", "")))
-        have |= stems(str(getattr(line, "speaker", "")))
+        have |= _content_stems(str(getattr(line, "text", "")))
+        have |= _content_stems(str(getattr(line, "speaker", "")))
     return bool(wanted & have)
+
+
+def same_subject(a: str, b: str) -> bool:
+    """True when two topic lines name the same subject: at least a third of
+    the content words of the shorter one appear in the other ("M dashes in
+    text corpora" / "M dashes usage in literature"). On a 33-minute real
+    call no true topic change shared a single content word with the old
+    line, while most reworded rewrites shared one or more."""
+    sa, sb = _content_stems(a), _content_stems(b)
+    if not sa or not sb:
+        return a.strip().lower() == b.strip().lower()
+    return len(sa & sb) * 3 >= min(len(sa), len(sb))
+
+
+def _content_stems(text: str) -> set[str]:
+    """4+ letter non-stopword tokens, cut to 5 letters so "migrating"
+    matches "migration"."""
+    out: set[str] = set()
+    for tok in re.findall(r"[a-z0-9]+", text.lower()):
+        if len(tok) < 4 or tok in _TOPIC_STOPWORDS:
+            continue
+        out.add(tok[:5])
+    return out

@@ -8,6 +8,8 @@
    text model rewrites the topic, and later rounds compare against that.
 3. Grid: wording x threshold x cooldown, scored against the reference
    boundaries (precision / recall / rewrites per hour).
+   `--grid guard` instead compares the fast lane's same-subject guard
+   (a rewrite naming the same subject is dropped and doesn't use the gap).
 
   uv run python scripts/jev_spike/beat_break.py bench\\jev-spike\\<run> [<run> ...]
 """
@@ -29,6 +31,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import jev_spike as js  # noqa: E402
 
+from sophist.collab.fastlane import same_subject  # noqa: E402
 from sophist.collab.providers import build_providers  # noqa: E402
 from sophist.config import load_config  # noqa: E402
 
@@ -37,6 +40,9 @@ WRITER = "openai/gpt-oss-120b"
 # A reference boundary counts as caught when a rewrite fires within this
 # many lines after it (a round usually carries 1-3 new lines).
 TOLERANCE_LINES = 6
+# Second, lenient score: a change named up to this many lines late is a
+# late catch, not a false change.
+LATE_LINES = 20
 
 WORDINGS: dict[str, dict[str, Any]] = {
     "v1": {
@@ -78,6 +84,14 @@ WRITER_SYSTEM = """You name what a live conversation is about right now. Reply w
 
 
 WRITERS["new"] = WRITER_SYSTEM
+# After a beat break: the subject just changed, so name the NEW subject
+# (the whole-buffer writer tends to name the old one that fills the window).
+WRITERS["break"] = (
+    "You name what a live conversation is about right now. The speakers just moved to a different subject in the "
+    "lines marked <NEW. Reply with JSON {\"topic\": \"...\"}: one short sentence naming that new subject as a "
+    "whole (not a single remark), built only from words in the transcript. Use earlier lines only for context; "
+    "no filler words, greetings or jokes as the subject."
+)
 
 
 def all_lines(rounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -134,10 +148,12 @@ class Config:
     threshold: float
     cooldown: float
     writer: str = "new"
+    guard: bool = False
 
     @property
     def label(self) -> str:
-        return f"{self.wording} >{self.threshold:g} gap {self.cooldown:g}s writer={self.writer}"
+        g = " guard" if self.guard else ""
+        return f"{self.wording} >{self.threshold:g} gap {self.cooldown:g}s writer={self.writer}{g}"
 
 
 def _ts(line: dict[str, Any]) -> float:
@@ -179,6 +195,7 @@ async def closed_loop(
     topic: str | None = None
     last_rewrite = -1e18
     fires: list[dict[str, Any]] = []
+    blocked: list[dict[str, Any]] = []
     writer_usd = 0.0
     jev_tokens = 0
     for r in rounds:
@@ -186,7 +203,7 @@ async def closed_loop(
         last = max(new_ids, key=lambda i: line_index[i])
         now = _ts(next(l for l in r["lines"] if l["id"] == last))
         if topic is None:
-            topic, usd = await write_topic(provider, r, cfg.writer)
+            topic, usd = await write_topic(provider, r, "recent" if cfg.writer == "break" else cfg.writer)
             writer_usd += usd
             last_rewrite = now
             continue
@@ -206,26 +223,31 @@ async def closed_loop(
         score = a["answers"]["beat_break"]["noul"]
         if score > cfg.threshold and now - last_rewrite >= cfg.cooldown:
             old = topic
-            topic, usd = await write_topic(provider, r, cfg.writer)
+            new, usd = await write_topic(provider, r, cfg.writer)
             writer_usd += usd
+            fire = {"round": r["i"], "line": line_index[last], "score": round(score, 2), "from": old, "to": new}
+            if cfg.guard and new and same_subject(new, old):
+                blocked.append(fire)
+                continue
+            topic = new or old
             last_rewrite = now
-            fires.append({"round": r["i"], "line": line_index[last], "score": round(score, 2), "from": old, "to": topic})
-    return {"config": cfg.label, "fires": fires, "writer_usd": writer_usd, "jev_tokens": jev_tokens}
+            fires.append(fire)
+    return {"config": cfg.label, "fires": fires, "blocked": blocked, "writer_usd": writer_usd, "jev_tokens": jev_tokens}
 
 
-def score(fire_lines: list[int], bounds: list[int]) -> tuple[int, int, int]:
+def score(fire_lines: list[int], bounds: list[int], tol: int = TOLERANCE_LINES) -> tuple[int, int, int]:
     """(caught boundaries, false fires, missed boundaries)."""
     used: set[int] = set()
     caught = 0
     for b in bounds:
-        hit = next((f for f in fire_lines if f not in used and b <= f <= b + TOLERANCE_LINES), None)
+        hit = next((f for f in fire_lines if f not in used and b <= f <= b + tol), None)
         if hit is not None:
             used.add(hit)
             caught += 1
     return caught, len(fire_lines) - len(used), len(bounds) - caught
 
 
-async def run_one(run: Path, providers: dict[str, Any], key: str) -> str:
+async def run_one(run: Path, providers: dict[str, Any], key: str, grid: str = "wording") -> str:
     doc = json.loads((run / "rounds.json").read_text(encoding="utf-8"))
     rounds = doc["rounds"]
     lines = all_lines(rounds)
@@ -235,13 +257,30 @@ async def run_one(run: Path, providers: dict[str, Any], key: str) -> str:
     bounds = await reference(run, rounds, provider)
     truth = json.loads((run / "truth.json").read_text(encoding="utf-8"))
 
-    configs = [Config(w, t, c, wr) for wr in WRITER_SET for w in WORDINGS for t in THRESHOLDS for c in COOLDOWNS]
+    if grid == "writer":
+        configs = [
+            Config("v1", 0.6, 30.0, "recent"),
+            Config("v1", 0.6, 60.0, "recent", guard=True),
+            Config("v1", 0.6, 30.0, "break", guard=True),
+            Config("v1", 0.6, 60.0, "break", guard=True),
+        ]
+    elif grid == "guard":
+        configs = [
+            Config("v1", 0.6, 30.0, "recent"),
+            Config("v1", 0.6, 30.0, "recent", guard=True),
+            Config("v1", 0.6, 15.0, "recent", guard=True),
+            Config("v1", 0.6, 60.0, "recent", guard=True),
+            Config("v1", 0.7, 30.0, "recent", guard=True),
+        ]
+    else:
+        configs = [Config(w, t, c, wr) for wr in WRITER_SET for w in WORDINGS for t in THRESHOLDS for c in COOLDOWNS]
     sem = asyncio.Semaphore(16)
     async with httpx.AsyncClient() as client:
         results = await asyncio.gather(
             *(closed_loop(c, rounds, line_index, provider, client, key, sem) for c in configs)
         )
-    (run / "beat_break-recent.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    name = {"guard": "beat_break-guard", "writer": "beat_break-writer"}.get(grid, "beat_break-recent")
+    (run / f"{name}.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
 
     # Baseline: the recorded fast lane's own beat_break flags.
     base_fires = [
@@ -254,19 +293,22 @@ async def run_one(run: Path, providers: dict[str, Any], key: str) -> str:
         f"{len(bounds)} topic changes. A change counts as caught when a rewrite fires within "
         f"{TOLERANCE_LINES} lines after it.",
         "",
-        "| config | rewrites | /hour | caught | missed | false | precision | recall |",
-        "|---|---|---|---|---|---|---|---|",
+        f"| config | rewrites | /hour | caught | missed | false | precision | recall | false if {LATE_LINES}-line late catches count |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     rows = [("baseline fast lane", base_fires)] + [(res["config"], [f["line"] for f in res["fires"]]) for res in results]
     for label, fl in rows:
         c, f, m = score(fl, bounds)
         prec = c / (c + f) if c + f else 0.0
         rec = c / len(bounds) if bounds else 0.0
-        out.append(f"| {label} | {len(fl)} | {len(fl) / minutes * 60:.0f} | {c} | {m} | {f} | {prec:.0%} | {rec:.0%} |")
+        late_false = score(fl, bounds, LATE_LINES)[1]
+        out.append(
+            f"| {label} | {len(fl)} | {len(fl) / minutes * 60:.0f} | {c} | {m} | {f} | {prec:.0%} | {rec:.0%} | {late_false} |"
+        )
     out += ["", "## Reference segments", ""]
     out += [f"- L{int(s['start'].lstrip('L'))}: {s['label']}" for s in truth["segments"]]
     report = "\n".join(out) + "\n"
-    (run / "beat_break-recent.md").write_text(report, encoding="utf-8")
+    (run / f"{name}.md").write_text(report, encoding="utf-8")
     return report
 
 
@@ -275,6 +317,7 @@ async def main() -> None:
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--config", default="config/config.yaml")
     ap.add_argument("--yes-send-transcript", action="store_true")
+    ap.add_argument("--grid", choices=("wording", "guard", "writer"), default="wording")
     args = ap.parse_args()
     cfg = load_config(args.config)
     if not (cfg.brain.cloud_transcript_consent or args.yes_send_transcript):
@@ -286,7 +329,7 @@ async def main() -> None:
         providers = build_providers(cfg.brain, client=client)
         try:
             for run in args.runs:
-                print(await run_one(Path(run), providers, key))
+                print(await run_one(Path(run), providers, key, args.grid))
         finally:
             for p in providers.values():
                 await p.aclose()
