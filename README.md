@@ -9,10 +9,11 @@ Think Cluely / Final Round, but for collaborating with humans
 instead of being interrogated by them. The AI is a co-pilot, not a
 coach.
 
-Your audio never leaves your PC. Where the thinking happens is up to
-you: keep it **100% local** — no API keys, nothing sent anywhere — or
-hand it to **cloud models** that only ever see the transcript text.
-More in [Local or cloud](#local-or-cloud).
+Audio is transcribed on your own GPU and never saved or sent to a model.
+Where the thinking happens is up to you: run it **100% local** — no API
+keys, and with online lookups off, nothing leaves your PC — or hand it
+to **cloud models** that only ever see the transcript text. More in
+[Local or cloud](#local-or-cloud) and [PRIVACY.md](PRIVACY.md).
 
 > ⚠️ **Read this first:** Transcribing a call is recording it, and
 > recording is regulated. In all-party-consent states (CA, FL, IL, MD,
