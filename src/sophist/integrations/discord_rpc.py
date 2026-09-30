@@ -424,6 +424,12 @@ class DiscordRPCClient:
     connected: bool = False
     current_channel_id: str | None = None
     current_channel_name: str | None = None
+    # The server the voice channel belongs to, and its channel names. Read
+    # once per server for the brain's room lexicon (names the speech-to-text
+    # tends to mishear); kept after leaving the channel.
+    guild_id: str | None = None
+    guild_name: str | None = None
+    guild_channel_names: list[str] = field(default_factory=list)
     # user_id → member
     members: dict[str, DiscordVoiceMember] = field(default_factory=dict)
     # user_id → monotonic timestamp of last SPEAKING_START still in flight
@@ -751,6 +757,8 @@ class DiscordRPCClient:
             "is_active": self.is_active(),
             "channel_id": self.current_channel_id,
             "channel_name": self.current_channel_name,
+            "guild_name": self.guild_name,
+            "guild_channels": list(self.guild_channel_names),
             "members": [
                 {
                     "user_id": m.user_id,
@@ -1035,8 +1043,39 @@ class DiscordRPCClient:
                 )
             else:
                 logger.info("discord.left_channel")
+            guild_id = data.get("guild_id")
+            if guild_id and guild_id != self.guild_id:
+                self.guild_id = guild_id
+                self._spawn_guild_fetch(guild_id)
             await self._flush_renames()
             await self._publish_state()
+
+    def _spawn_guild_fetch(self, guild_id: str) -> None:
+        """Read the server's name and channel names in the background: the
+        lexicon can wait, speaker attribution can't."""
+        task = asyncio.get_running_loop().create_task(self._fetch_guild_names(guild_id))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _fetch_guild_names(self, guild_id: str) -> None:
+        # GET_GUILD / GET_CHANNELS need only the `rpc` scope we already hold.
+        # A failure costs the brain some vocabulary, nothing else.
+        try:
+            guild = await self._request("GET_GUILD", args={"guild_id": guild_id}, timeout=10.0)
+            channels = await self._request("GET_CHANNELS", args={"guild_id": guild_id}, timeout=10.0)
+        except Exception as e:
+            logger.warning("discord.guild_names_failed", guild_id=guild_id, error=str(e))
+            return
+        if guild_id != self.guild_id:
+            return  # moved to another server meanwhile
+        name = (guild.get("data") or {}).get("name")
+        self.guild_name = name if isinstance(name, str) and name else None
+        rows = (channels.get("data") or {}).get("channels") or []
+        self.guild_channel_names = [
+            c["name"] for c in rows if isinstance(c, dict) and isinstance(c.get("name"), str)
+        ]
+        logger.info("discord.guild_names", guild=self.guild_name, channels=len(self.guild_channel_names))
+        await self._publish_state()
 
     async def _subscribe_channel(self, channel_id: str) -> None:
         """Subscribe to all per-channel events. Retries each event up to

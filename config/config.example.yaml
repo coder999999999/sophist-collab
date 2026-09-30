@@ -318,6 +318,12 @@ collab:
   # bge-small-en embeddings on CUDA.
   notes_path: null
 
+  # Names and terms speech-to-text tends to mishear. The brain also reads
+  # the Discord server's name, channel names and member names when the
+  # Discord integration is on; list anything else here.
+  #   glossary: ["Jev", "Claude", "Sonnet"]
+  glossary: []
+
   # --- Turn aggregation ---
   # The brain works on speaker TURNS, not VAD fragments — same-speaker
   # utterances get buffered until silence/speaker-change/duration-cap so

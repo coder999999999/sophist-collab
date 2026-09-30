@@ -35,6 +35,7 @@ from .modes import (
     allowed_play_kinds,
 )
 from .gate import GateDecision
+from .lexicon import RoomLexicon, heard_terms
 from .plays import SAY_MAX, BufferedLine, FastRound, Play, Trigger, clip, fast_round_schema, parse_fast_round
 from .providers import SettingsError
 from .state import ANON_USER_LABEL
@@ -62,6 +63,9 @@ _MODE_SWITCH_CONFIDENCE = 0.6
 # Same idea for tone: a room that has been dry stays dry until the model
 # is sure it turned earnest, so plays don't lurch between registers.
 _TONE_SWITCH_CONFIDENCE = 0.6
+# Room names offered per round: only those that sound like something in
+# the buffer, so the list stays short and every entry is relevant.
+_ROOM_TERMS_MAX = 12
 
 
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
@@ -69,7 +73,7 @@ FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Re
 Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: write every play in the TONE given below (it is either what you detected last round or what the user pinned); if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
 Use what you know. When someone names a show, game, product, company, place or public figure, assume you know it and bring that knowledge: a question should be the one an insider would ask, never "what is X" or "what's that about". Use ROOM NOTES and ALREADY LOOKED UP the same way. What must stay verbatim from the transcript is narrower: quotes, ids, and anything you attribute to a speaker.
 
-topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
+topic: one short sentence naming what is being discussed right now, built only from words in the transcript or their known spelling from ROOM NAMES (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = hanging out: banter, stories, plans made loosely, nobody arguing a claim (the default for friends talking, even when they touch on work). debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = someone is visibly running one: an agenda, going round the room, explicit action items or tickets; friends who drift into planning are still casual. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 tone: how the room is talking right now, from the NEW lines: straight = plain and earnest; playful = joking, teasing, riffing; dry = deadpan or sarcastic; sharp = pointed, arguing, blunt. Read it from how people speak, not from the subject (a joke about a deploy is playful).
@@ -102,6 +106,7 @@ def build_fast_user_prompt(
     room_notes: str = "",
     tone: str = DEFAULT_TONE,
     tone_source: str = "auto",
+    room_terms: Sequence[str] = (),
 ) -> str:
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
@@ -115,6 +120,14 @@ def build_fast_user_prompt(
     if goal.text:
         parts.append(f"GOAL: {goal.text}")
     parts.append(f"CURRENT TOPIC: {current_topic or '(none yet)'}")
+    if room_terms:
+        parts.append(
+            "ROOM NAMES (names this room uses, from its Discord server and the user's glossary; "
+            "each sounds like a word in the transcript). Speech-to-text mishears names it doesn't "
+            "know, e.g. \"cloud\" for \"Claude\". Where a transcript word sounds like one of these "
+            "and the sentence is about that name, write the known spelling in topic, gist, notes, "
+            "queries and plays; quotes stay word for word: " + ", ".join(room_terms)
+        )
     if room_notes:
         parts.append(f"ROOM NOTES (yours, from earlier rounds; carry them forward in notes): {room_notes}")
     if recent_facts:
@@ -168,8 +181,10 @@ class FastLane:
         sources: Sequence[str],
         clock: Callable[[], float] = time.monotonic,
         gate_config: JevGateConfig | None = None,
+        lexicon: RoomLexicon | None = None,
     ) -> None:
         self._cfg = config
+        self._lexicon = lexicon or RoomLexicon()
         self._gate_cfg = gate_config or JevGateConfig()
         self._settings = settings
         self._ledger = ledger
@@ -333,6 +348,7 @@ class FastLane:
         sources = self._sources if triggers_ok else []
         recent_titles = self._state.recent_play_titles()
         now = self._last_round_at
+        room_terms = heard_terms(self._lexicon.terms(), " ".join(l.text for l in lines))[:_ROOM_TERMS_MAX]
 
         decision: GateDecision | None = None
         need_topic = True
@@ -421,6 +437,7 @@ class FastLane:
             room_notes=self._notes,
             tone=tone,
             tone_source=tone_source,
+            room_terms=room_terms,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -497,14 +514,16 @@ class FastLane:
             self._fired_terms.update(t.lower() for g in decision.lookups for t in g.terms)
 
         latest = lines[-1]
-        if parsed.topic and not topic_grounded(parsed.topic, lines):
+        if parsed.topic and not topic_grounded(parsed.topic, lines, room_terms):
             # Small local models echo examples or invent a subject. A topic
             # that shares no content word with the transcript is fabricated.
             logger.info("brain.fast.topic_ungrounded", topic=parsed.topic[:80])
             parsed.topic = ""
         # A point must say something that was said (its label aside).
-        parsed.gist = [g for g in parsed.gist if topic_grounded(g.split(": ", 1)[-1], lines)]
-        if parsed.open_question and not topic_grounded(parsed.open_question.split(": ", 1)[-1], lines):
+        parsed.gist = [g for g in parsed.gist if topic_grounded(g.split(": ", 1)[-1], lines, room_terms)]
+        if parsed.open_question and not topic_grounded(
+            parsed.open_question.split(": ", 1)[-1], lines, room_terms
+        ):
             parsed.open_question = None
         if parsed.topic and self._topic and parsed.topic != self._topic and same_subject(parsed.topic, self._topic):
             # A reworded line for the same subject ("NIL money" -> "NIL
@@ -702,12 +721,14 @@ _TOPIC_STOPWORDS = frozenset(
 )
 
 
-def topic_grounded(topic: str, lines: Sequence[Any]) -> bool:
+def topic_grounded(topic: str, lines: Sequence[Any], room_terms: Sequence[str] = ()) -> bool:
     """True when the topic shares at least one content word with the lines.
 
     Content words are 4+ letter tokens that are not stopwords; a light
     suffix strip lets "migrating" match "migration". Topics with no content
-    words at all are allowed through (nothing to check).
+    words at all are allowed through (nothing to check). `room_terms` are
+    lexicon names that sound like a word in the lines, so the known
+    spelling ("Claude" for a heard "cloud") counts as said.
     """
 
     wanted = _content_stems(topic)
@@ -717,6 +738,8 @@ def topic_grounded(topic: str, lines: Sequence[Any]) -> bool:
     for line in lines:
         have |= _content_stems(str(getattr(line, "text", "")))
         have |= _content_stems(str(getattr(line, "speaker", "")))
+    for term in room_terms:
+        have |= _content_stems(term)
     return bool(wanted & have)
 
 
