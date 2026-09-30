@@ -49,6 +49,9 @@ async function main() {
   ctx.settings = initSettings(ctx);
   ctx.discord = initDiscord(ctx);
   ctx.speakingName = () => speakingName(ctx.discord?.state()?.members);
+  // A Discord roster means speaking flags are trustworthy enough to gate
+  // where a live partial goes (logic/transcript.js partialPlacement).
+  ctx.rosterKnown = () => (ctx.discord?.state()?.members?.length || 0) > 0;
   ctx.topbar = initTopbar(ctx);
   ctx.recap = initRecap(ctx);
   ctx.tray = initTray(ctx);

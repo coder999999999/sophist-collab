@@ -7,57 +7,81 @@ function typeAll(t) {
   return t;
 }
 
-test("a new partial queues its words; nothing is shown until advanced", () => {
-  const t = retarget(createTyper(), "so what if");
-  assert.equal(shownText(t), "");
+// Feed a partial and reveal everything it unlocked.
+function feed(t, text) {
+  return typeAll(retarget(t, text));
+}
+
+test("words show only once two consecutive partials agree on them", () => {
+  const t = createTyper();
+  feed(t, "so what");
+  assert.equal(shownText(t), "");            // a lone hypothesis proves nothing yet
+  retarget(t, "so what if");
+  assert.equal(shownText(t), "");            // queued, not shown, until advanced
   assert.equal(advance(t), true);
   assert.equal(shownText(t), "so");
   typeAll(t);
-  assert.equal(shownText(t), "so what if");
+  assert.equal(shownText(t), "so what");     // "if" is still unconfirmed
   assert.equal(advance(t), false);
-});
-
-test("a longer partial keeps the words already shown and queues the rest", () => {
-  const t = typeAll(retarget(createTyper(), "so what if"));
-  retarget(t, "so what if we do");
+  feed(t, "so what if we");
   assert.equal(shownText(t), "so what if");
-  advance(t);
-  assert.equal(shownText(t), "so what if we");
 });
 
-test("a revised word is dropped and re-typed from the point of change", () => {
-  const t = typeAll(retarget(createTyper(), "a five percent can"));
-  retarget(t, "a five percent candidate for");
-  assert.equal(shownText(t), "a five percent");
-  advance(t);
+test("a disagreement holds the line instead of re-typing it", () => {
+  const t = createTyper();
+  feed(t, "so it's");
+  feed(t, "so it's fine");
+  assert.equal(shownText(t), "so it's");
+  feed(t, "so it's not literally");          // disagrees with "fine": nothing new is shown
+  assert.equal(shownText(t), "so it's");
+  feed(t, "so it's not literally with");     // now two in a row agree
+  assert.equal(shownText(t), "so it's not literally");
+});
+
+test("an agreed revision re-types from the word that changed", () => {
+  const t = createTyper();
+  feed(t, "a five percent can");
+  feed(t, "a five percent can do");
+  assert.equal(shownText(t), "a five percent can");
+  feed(t, "a five percent candidate");
+  feed(t, "a five percent candidate for");
   assert.equal(shownText(t), "a five percent candidate");
 });
 
 test("case and punctuation fixes are not revisions: the newer spelling shows in place", () => {
-  const t = typeAll(retarget(createTyper(), "so what if we"));
+  const t = createTyper();
+  feed(t, "so what if we");
+  feed(t, "so what if we do");
+  assert.equal(shownText(t), "so what if we");
   retarget(t, "So, what if we do?");
   assert.equal(shownText(t), "So, what if we");
   typeAll(t);
   assert.equal(shownText(t), "So, what if we do?");
 });
 
-test("a shorter partial trims what is shown", () => {
-  const t = typeAll(retarget(createTyper(), "we finished the dry run"));
-  retarget(t, "we finished");
-  assert.equal(shownText(t), "we finished");
-  assert.equal(advance(t), false);
+test("the final utterance is applied whole, no agreement needed", () => {
+  const t = createTyper();
+  feed(t, "so it's");
+  feed(t, "so it's fine");
+  retarget(t, "So it's not literally with the opus.", true);
+  assert.equal(shownText(t), "So it's");
+  typeAll(t);
+  assert.equal(shownText(t), "So it's not literally with the opus.");
 });
 
 test("empty or whitespace text clears the typer", () => {
-  const t = typeAll(retarget(createTyper(), "hello there"));
+  const t = createTyper();
+  feed(t, "hello there");
+  feed(t, "hello there friend");
+  assert.equal(shownText(t), "hello there");
   retarget(t, "   ");
   assert.equal(shownText(t), "");
   assert.equal(advance(t), false);
 });
 
-test("word delay spreads the queue over the budget, within sane bounds", () => {
-  assert.equal(wordDelay(4, 600), 110);   // 120 ms/word is too slow to feel live: capped
-  assert.equal(wordDelay(20, 600), 35);   // never faster than a fast typist
-  assert.equal(wordDelay(6, 600), 80);    // 600 * 0.8 / 6
-  assert.equal(wordDelay(0, 600), 35);
+test("word delay paces the queue at speaking speed, within sane bounds", () => {
+  assert.equal(wordDelay(3, 600), 200);   // 600 / 3: one word per 200 ms
+  assert.equal(wordDelay(1, 400), 300);   // a lone word still lands within the tick: capped
+  assert.equal(wordDelay(8, 400), 120);   // a burst after skipped ticks catches up, but never faster than speech
+  assert.equal(wordDelay(0, 400), 120);
 });
