@@ -4,7 +4,8 @@
 
 import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
-import { fillDeviceSelect } from "./capture.js";
+import { fillCallAudio, fillDeviceSelect } from "./capture.js";
+import { parseCallAudio } from "./logic/apps.js";
 import { toggleDevConsole } from "./dev-console.js?v=10";
 import { WRAP_KEY } from "./logic/wrap.js";
 import { COSTS_KEY, applyCosts } from "./logic/costs.js";
@@ -69,7 +70,7 @@ export function initSettings(ctx) {
 
     el.loop = h("select", { id: "set-loop" });
     el.mic = h("select", { id: "set-mic" });
-    el.loop.addEventListener("change", () => ctx.capture.setPrefs({ loopback: el.loop.value === "" ? null : Number(el.loop.value) }));
+    el.loop.addEventListener("change", () => ctx.capture.setPrefs(parseCallAudio(el.loop.value)));
     el.mic.addEventListener("change", () => ctx.capture.setPrefs({ mic: el.mic.value === "" ? "none" : Number(el.mic.value) }));
     el.audioHint = h("p", { class: "set-hint" });
 
@@ -211,11 +212,13 @@ export function initSettings(ctx) {
 
   function fillAudio() {
     const p = ctx.capture.prefs();
-    fillDeviceSelect(el.loop, store.devices, { loopback: true, value: p.loopback });
+    fillCallAudio(el.loop, store.devices, store.apps, { loopback: p.loopback, app: p.app });
     fillDeviceSelect(el.mic, store.devices, { loopback: false, value: p.mic });
     el.audioHint.textContent = store.isListening
       ? "Changes apply the next time you press Start."
-      : store.devices?.length === 0 ? "No devices reported. Is the backend running?" : "A mic lets Sophist tell your lines apart and suggest things you could say.";
+      : store.devices?.length === 0 ? "No devices reported. Is the backend running?"
+      : "A mic lets Sophist tell your lines apart and suggest things you could say."
+        + (store.apps && !store.apps.supported && store.apps.reason ? ` ${store.apps.reason}` : "");
   }
 
   function fillModelsSection() {

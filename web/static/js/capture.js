@@ -4,6 +4,7 @@
 import { $, copyText, h, storageGet, storageSet, toast } from "./dom.js";
 import { headsUpMessage } from "./logic/headsup.js";
 import { jevCloudLane } from "./logic/jev.js";
+import { APP_PREFIX, appOptions, parseCallAudio, resolveApp, sameExe } from "./logic/apps.js";
 
 const AUDIO_KEY = "sophist:audio";
 // v2: the wording now asks that everyone is OK with it, not just aware, so
@@ -51,6 +52,24 @@ export function fillDeviceSelect(select, devices, { loopback, value }) {
   if (select.value !== (value == null ? "" : String(value))) select.value = "";
 }
 
+// "Call audio": a "Just one app" group (when Windows supports it) above
+// the output devices. See logic/apps.js for the values.
+export function fillCallAudio(select, devices, apps, { loopback, app }) {
+  fillDeviceSelect(select, devices, { loopback: true, value: loopback });
+  const appOpts = appOptions(apps, app);
+  if (appOpts.length) {
+    const outputs = h("optgroup", { label: "Everything you hear" }, ...select.children);
+    const group = h("optgroup", { label: "Just one app" },
+      ...appOpts.map((o) => h("option", { value: o.value }, o.label)));
+    select.replaceChildren(group, outputs);
+    select.value = loopback == null ? "" : String(loopback);
+  }
+  if (app) {
+    const match = [...select.options].find((o) => o.value.startsWith(APP_PREFIX) && sameExe(o.value.slice(APP_PREFIX.length), app));
+    if (match) select.value = match.value;
+  }
+}
+
 // Pick the mic most likely to be the user's: the input on the same device as
 // the output they listen on (a headset), else the Windows default input, else
 // the first input. Returns a device index or null when there are no inputs.
@@ -91,24 +110,30 @@ export function initCapture(ctx) {
   // silent observer. "none" is an explicit opt-out.
   const prefs = () => {
     const r = rawPrefs();
-    return { loopback: r.loopback, mic: resolveMic(r, store.devices) };
+    return { loopback: r.loopback, mic: resolveMic(r, store.devices), app: resolveApp(r, store.apps) };
   };
   const hasConsent = () => storageGet(CONSENT_KEY, false) === true;
 
   function setPrefs(next) {
-    storageSet(AUDIO_KEY, { ...prefs(), ...next });
+    // Keep the raw app: "never chosen" (undefined) must survive a mic
+    // change, so Discord still gets picked once it opens.
+    storageSet(AUDIO_KEY, { ...prefs(), app: rawPrefs().app, ...next });
     store.emit("devices");
   }
 
   async function loadDevices() {
-    const r = await transport.get("/api/devices");
+    const [r, apps] = await Promise.all([
+      transport.get("/api/devices"),
+      transport.get("/api/capture/apps").catch(() => null),
+    ]);
     store.devices = r?.devices || [];
+    store.apps = apps || { supported: false, reason: null, apps: [] };
     store.emit("devices");
   }
 
   function renderDevices() {
     const p = prefs();
-    fillDeviceSelect(frLoop, store.devices, { loopback: true, value: p.loopback });
+    fillCallAudio(frLoop, store.devices, store.apps, { loopback: p.loopback, app: p.app });
     fillDeviceSelect(frMic, store.devices, { loopback: false, value: p.mic });
   }
 
@@ -141,7 +166,7 @@ export function initCapture(ctx) {
     render();
     const p = prefs();
     try {
-      await transport.send("POST", "/api/capture/start", { loopback_device_index: p.loopback, mic_device_index: p.mic });
+      await transport.send("POST", "/api/capture/start", { loopback_device_index: p.loopback, mic_device_index: p.mic, app: p.app });
     } catch (err) {
       toast(`Couldn't start listening: ${err.detail || err.message}`, { kind: "error", timeout: 12000 });
     } finally {
@@ -168,7 +193,7 @@ export function initCapture(ctx) {
     storageSet(CONSENT_KEY, consent.checked);
     render();
   });
-  frLoop.addEventListener("change", () => setPrefs({ loopback: frLoop.value === "" ? null : Number(frLoop.value) }));
+  frLoop.addEventListener("change", () => setPrefs(parseCallAudio(frLoop.value)));
   frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? "none" : Number(frMic.value) }));
   frStart.addEventListener("click", start);
   $("fr-headsup").addEventListener("click", async () => {

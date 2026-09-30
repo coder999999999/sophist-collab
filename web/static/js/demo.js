@@ -434,6 +434,11 @@ export async function createDemoTransport(params) {
         return ledger();
       case "/api/devices":
         return { devices: clone(fx.devices) };
+      case "/api/capture/apps":
+        return { supported: true, reason: null, apps: [
+          { exe: "Discord.exe", name: "Discord", pid: 4242, active: true },
+          { exe: "chrome.exe", name: "chrome", pid: 5151, active: false },
+        ] };
       case "/api/discord/state":
         return fakeDiscord ? clone(discordState) : { enabled: false };
       default:
@@ -615,11 +620,13 @@ export async function createDemoTransport(params) {
     if (!loop) throw new ApiError(400, `Loopback device ${loopIdx} not found. Pick another source in Settings.`);
     const mic = micIdx == null ? null : fx.devices.find((d) => !d.is_loopback && d.index === micIdx);
     if (micIdx != null && !mic) throw new ApiError(400, `Microphone ${micIdx} not found. Pick another one in Settings.`);
+    const app = body.app || null;
+    const appLabel = app && app.replace(/\.exe$/i, "");
     if (srv.capture.state !== "listening") {
       if (idx === 0 && scriptT === 0) clockBase = Date.now();
       srv.capture = {
-        ...captureListening(), device_name: loop.name, loopback_device_name: loop.name,
-        mic_device_name: mic?.name || null, mic_enabled: !!mic,
+        ...captureListening(), device_name: appLabel || loop.name, loopback_device_name: appLabel || loop.name,
+        mic_device_name: mic?.name || null, mic_enabled: !!mic, app,
       };
       running = true;
       lastWall = performance.now();

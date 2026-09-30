@@ -57,6 +57,8 @@ export function createStore() {
     // session / connection
     capture: { state: "stopped" },
     devices: null,
+    // GET /api/capture/apps: {supported, reason, apps}; null until loaded.
+    apps: null,
     connection: "connecting",
     loadedMidSession: false,
     joinedAfter: null, // {uttId, ts}: the last line before this page opened mid-call
