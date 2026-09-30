@@ -6,6 +6,7 @@ import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, 
 import { cloudProviders, laneWords } from "./capture.js";
 import { MODE_HINT, MODE_LABEL, MODE_WORDS, TONES, TONE_HINT, TONE_LABEL, effectiveMode, effectiveTone } from "./modes.js";
 import { presenceFrom } from "./logic/presence.js";
+import { nextPending, startButtonState } from "./logic/startbtn.js";
 
 export function initTopbar(ctx) {
   const { store, transport } = ctx;
@@ -184,13 +185,18 @@ export function initTopbar(ctx) {
 
   // ── Live + Start/Stop ─────────────────────────────────────────────────────
 
+  let pending = null;
   function renderLive() {
-    const reconnecting = store.connection === "closed";
-    const busy = ctx.capture?.isBusy?.() || false;
-    $("start-label").textContent = reconnecting ? "Reconnecting…" : store.isListening ? "Stop" : "Start";
-    startBtn.classList.toggle("is-live", store.isListening && !reconnecting);
-    startBtn.disabled = busy || reconnecting;
-    startBtn.setAttribute("aria-label", reconnecting ? "Reconnecting to Sophist" : store.isListening ? "Stop listening" : "Start listening");
+    pending = nextPending(pending, { busy: ctx.capture?.isBusy?.() || false, listening: store.isListening });
+    const s = startButtonState({
+      listening: store.isListening,
+      pending,
+      reconnecting: store.connection === "closed",
+    });
+    $("start-label").textContent = s.label;
+    startBtn.classList.toggle("is-live", s.live);
+    startBtn.disabled = s.disabled;
+    startBtn.setAttribute("aria-label", s.aria);
     document.body.classList.toggle("is-live", store.isListening);
   }
   startBtn.addEventListener("click", () => ctx.capture.toggle());
