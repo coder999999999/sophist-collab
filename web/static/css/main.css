@@ -702,6 +702,25 @@ label.set-item-label { cursor: pointer; }
 }
 .set-confirm .set-hint { color: var(--text); }
 
+/* All settings (Advanced), rendered from the config schema. */
+.settings-dlg input[type="search"] {
+  width: 100%; height: 36px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); font-size: 13px;
+}
+.set-groups { display: flex; flex-direction: column; gap: 18px; }
+.set-group-title { margin: 0 0 4px; font: 600 12px var(--sans); letter-spacing: 0.02em; text-transform: uppercase; color: var(--dim); }
+.set-item-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.set-item-control { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+.settings-dlg .set-item-control .set-compact { width: 160px; }
+.set-meta { margin: 0; font-size: 11px; color: var(--faint); }
+.set-badge { font: 500 11px var(--sans); padding: 1px 6px; border-radius: 999px; }
+.set-badge-restart { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.set-reset { font-size: 12px; }
+.set-restart {
+  margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 13px; color: var(--text);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
 /* Keys: one block per service. */
 .set-keys { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .set-key { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--border); }
@@ -809,6 +828,8 @@ label.set-item-label { cursor: pointer; }
   .firstrun .btn-lg { align-self: stretch; }
   .popover input[type="text"], .popover select, .settings-dlg input[type="text"], .settings-dlg input[type="password"], .settings-dlg input[type="number"], .settings-dlg select, .firstrun select { height: 44px; font-size: 15px; }
   .settings-dlg textarea { font-size: 15px; }
+  .settings-dlg .set-item-control .set-compact { width: 120px; }
+  .settings-dlg input[type="search"] { height: 44px; font-size: 15px; }
   .set-actions { flex-wrap: wrap; }
   .set-actions .btn { height: 44px; }
   .key-controls .btn { height: 44px; }

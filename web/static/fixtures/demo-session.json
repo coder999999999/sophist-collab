@@ -2522,5 +2522,392 @@
     }
    ]
   }
+ },
+ "settings_schema": {
+  "groups": [
+   {
+    "id": "brain",
+    "label": "Brain",
+    "fields": [
+     {
+      "path": "brain.fast.min_new_words",
+      "label": "New words per round",
+      "help": "The fast lane runs after this many new words (or a finished turn).",
+      "type": "int",
+      "choices": null,
+      "nullable": false,
+      "min": 1,
+      "max": 500,
+      "default": 25,
+      "value": 25,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.fast.max_interval_seconds",
+      "label": "Longest wait between rounds",
+      "help": "Seconds before the fast lane runs anyway when there's new text.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 1.0,
+      "max": 120.0,
+      "default": 8.0,
+      "value": 8.0,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.fast.min_topic_gap_seconds",
+      "label": "Topic line holds for",
+      "help": "Seconds the topic line stays put before it can change again.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.0,
+      "max": 600.0,
+      "default": 30.0,
+      "value": 30.0,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.fast.buffer_lines",
+      "label": "Lines per round",
+      "help": "How many recent transcript lines the fast lane reads each round.",
+      "type": "int",
+      "choices": null,
+      "nullable": false,
+      "min": 5,
+      "max": 200,
+      "default": 40,
+      "value": 40,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.fast.max_tokens",
+      "label": "Fast lane reply limit",
+      "help": "Most tokens a fast-lane reply may use.",
+      "type": "int",
+      "choices": null,
+      "nullable": false,
+      "min": 32,
+      "max": 4096,
+      "default": 350,
+      "value": 350,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.deep.max_tokens",
+      "label": "Deep lane reply limit",
+      "help": "Most tokens a look-up or fact-check reply may use.",
+      "type": "int",
+      "choices": null,
+      "nullable": false,
+      "min": 32,
+      "max": 4096,
+      "default": 500,
+      "value": 500,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.fast.temperature",
+      "label": "Fast lane temperature",
+      "help": "Higher is looser wording; the default keeps it steady.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.0,
+      "max": 2.0,
+      "default": 0.2,
+      "value": 0.2,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.deep.temperature",
+      "label": "Deep lane temperature",
+      "help": "Higher is looser wording; the default keeps it steady.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.0,
+      "max": 2.0,
+      "default": 0.3,
+      "value": 0.3,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.jev.lookup_threshold",
+      "label": "Jev: look-up confidence",
+      "help": "How sure the Jev gate must be before it looks something up.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.5,
+      "value": 0.5,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.jev.play_threshold",
+      "label": "Jev: suggestion confidence",
+      "help": "How sure the Jev gate must be before it offers a suggestion.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.6,
+      "value": 0.6,
+      "live": true,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.timeout_seconds",
+      "label": "Model call timeout",
+      "help": "Seconds before a model call is given up on.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 5.0,
+      "max": 600.0,
+      "default": 60.0,
+      "value": 60.0,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "brain.providers.ollama.num_ctx",
+      "label": "Ollama context size",
+      "help": "Tokens of context per local call. Bigger uses more GPU memory.",
+      "type": "int",
+      "choices": null,
+      "nullable": false,
+      "min": 2048,
+      "max": 131072,
+      "default": 8192,
+      "value": 8192,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     }
+    ]
+   },
+   {
+    "id": "speech",
+    "label": "Speech to text",
+    "fields": [
+     {
+      "path": "transcription.backend",
+      "label": "Speech-to-text engine",
+      "help": "Parakeet is faster at the same accuracy; Whisper is the fallback.",
+      "type": "choice",
+      "choices": [
+       "parakeet",
+       "faster_whisper"
+      ],
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": "parakeet",
+      "value": "parakeet",
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "transcription.partials",
+      "label": "Show words as they're heard",
+      "help": "A provisional line while someone is still talking. Uses a little more GPU.",
+      "type": "bool",
+      "choices": null,
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": false,
+      "value": false,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "transcription.vad_silence_seconds",
+      "label": "Pause that ends a chunk",
+      "help": "Seconds of silence before speech is sent to be transcribed.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.2,
+      "max": 5.0,
+      "default": 0.8,
+      "value": 0.8,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "transcription.min_chunk_seconds",
+      "label": "Shortest chunk for speaker labels",
+      "help": "Shorter speech skips the diarizer and goes to the last speaker.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 1.0,
+      "max": 15.0,
+      "default": 3.0,
+      "value": 3.0,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     }
+    ]
+   },
+   {
+    "id": "speakers",
+    "label": "Speakers",
+    "fields": [
+     {
+      "path": "capture.mic_display_name",
+      "label": "Your name",
+      "help": "How your own lines are labelled in the transcript.",
+      "type": "str",
+      "choices": null,
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": "You",
+      "value": "You",
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "diarization.max_speakers",
+      "label": "Most speakers expected",
+      "help": "Helps keep speaker labels stable. Empty lets the diarizer decide.",
+      "type": "int",
+      "choices": null,
+      "nullable": true,
+      "min": null,
+      "max": null,
+      "default": 6,
+      "value": 6,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "diarization.embedding_threshold",
+      "label": "Voice match strictness",
+      "help": "Lower merges different people into one label; higher splits one person into several.",
+      "type": "float",
+      "choices": null,
+      "nullable": false,
+      "min": 0.3,
+      "max": 0.95,
+      "default": 0.62,
+      "value": 0.62,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "discord.enabled",
+      "label": "Discord speaker names",
+      "help": "Read who's talking from your Discord app on Discord calls.",
+      "type": "bool",
+      "choices": null,
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": false,
+      "value": false,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     }
+    ]
+   },
+   {
+    "id": "app",
+    "label": "App",
+    "fields": [
+     {
+      "path": "server.auto_open_browser",
+      "label": "Open the browser at start",
+      "help": "Open this page when you run sophist start.",
+      "type": "bool",
+      "choices": null,
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": true,
+      "value": true,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "performance.priority",
+      "label": "Process priority",
+      "help": "Below normal keeps games and the call itself smooth.",
+      "type": "choice",
+      "choices": [
+       "normal",
+       "below_normal",
+       "idle"
+      ],
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": "below_normal",
+      "value": "below_normal",
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
+      "path": "logging.level",
+      "label": "Log detail",
+      "help": "DEBUG shows speaker-match scores and every model call.",
+      "type": "choice",
+      "choices": [
+       "DEBUG",
+       "INFO",
+       "WARNING",
+       "ERROR"
+      ],
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": "INFO",
+      "value": "INFO",
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     }
+    ]
+   }
+  ],
+  "restart_pending": [],
+  "saved_to": "C:\\Users\\you\\sophist-collab\\config\\settings.yaml"
  }
 }

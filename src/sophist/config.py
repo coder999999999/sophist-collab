@@ -357,7 +357,7 @@ class BrainConfig(BaseModel):
     """Two-lane brain + LLM providers (sidekick v3, WP1/WP2).
 
     Provider + model per lane can also be switched at runtime from the UI
-    (PUT /api/brain/settings); runtime changes are in-memory only.
+    (PUT /api/brain/settings); those changes are saved to settings.yaml.
     """
 
     fast: FastLaneConfig = FastLaneConfig()
@@ -665,10 +665,16 @@ class Config(BaseModel):
     # Where the Settings panel saves its changes (config/settings.yaml next
     # to the loaded config). None for a Config built in code: nothing saves.
     _user_settings_path: Path | None = PrivateAttr(default=None)
+    # The config.yaml this was loaded from, to re-read it on a reset.
+    _config_path: Path | None = PrivateAttr(default=None)
 
     @property
     def user_settings_path(self) -> Path | None:
         return self._user_settings_path
+
+    @property
+    def config_path(self) -> Path | None:
+        return self._config_path
 
 
 def load_config(path: str | Path = "config/config.yaml") -> Config:
@@ -711,6 +717,7 @@ def load_config(path: str | Path = "config/config.yaml") -> Config:
             }),
         })
     cfg._user_settings_path = settings_path
+    cfg._config_path = p
     return cfg
 
 
