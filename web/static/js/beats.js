@@ -22,8 +22,8 @@ export function initConversation(ctx) {
   const beatEls = [];
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const DEFAULT_TICK_MS = 600; // until we've seen how often partials arrive
-  const SETTLE_BUDGET_MS = 600; // type a final's remaining words in about this
-  const SETTLE_MAX_MS = 1200; // beyond this the final just lands
+  const SETTLE_BUDGET_MS = 300; // fast-type a final's remaining words in about this
+  const SETTLE_MAX_MS = 500; // beyond this the final just lands
   const settling = new Set(); // typing jobs revealing a final into its span
   const bottomListeners = [];
   let atEnd = true;
@@ -230,23 +230,18 @@ export function initConversation(ctx) {
       job.onDone?.();
       return;
     }
-    // Words keep their spacing across partials: a new partial never shows
-    // a word sooner than the pace allows, it only changes what comes next.
+    // Each partial shows its first new word at once, then paces the rest.
     const step = () => {
       job.timer = 0;
       if (!advance(typer)) { job.onDone?.(); return; }
       schedule(() => paint(job));
       const left = typer.target.length - typer.shown;
-      const wait = wordDelay(left, job.budget);
-      job.nextAt = performance.now() + wait;
-      if (left > 0) job.timer = setTimeout(step, wait);
+      if (left > 0) job.timer = setTimeout(step, wordDelay(left, job.budget));
       else job.onDone?.();
     };
     // A revision may have taken words back: show that now, not at the next word.
     schedule(() => paint(job));
-    const wait = (job.nextAt || 0) - performance.now();
-    if (wait > 0) job.timer = setTimeout(step, wait);
-    else step();
+    step();
   }
 
   // The final utterance lands where its partial was typing: keep the words

@@ -14,10 +14,10 @@
 // Pace words the way they were spoken (~2-3 words/s), not the way a
 // terminal prints. The queue is spread over the whole tick interval, so a
 // single new word waits and a burst after skipped ticks catches up at the
-// floor. The floor is reading pace: 4 words/s still keeps up with speech,
-// anything quicker reads as a flicker. Never so slow the line stalls.
-const MIN_WORD_MS = 250;
-const MAX_WORD_MS = 450;
+// floor. Never faster than speech itself, never so slow the line stalls.
+// (250-450 ms with strict spacing was tried 2026-09-29 and felt too slow.)
+const MIN_WORD_MS = 120;
+const MAX_WORD_MS = 300;
 
 export function createTyper() {
   return { target: [], shown: 0, last: [] };
