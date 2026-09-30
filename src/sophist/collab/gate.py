@@ -192,7 +192,8 @@ def build_request(
                         "true": "A public, documented thing someone could look up, e.g. Postgres, Kubernetes, Datadog.",
                         "false": (
                             "A colleague or private person, the team's own project or codename, an internal "
-                            "ticket id, a date or weekday, or an ordinary word."
+                            "ticket id, a date or weekday, an ordinary word, or a household name nearly everyone "
+                            "already knows (Google, Amazon, PayPal, Elon Musk, Mars)."
                         ),
                     },
                 }
