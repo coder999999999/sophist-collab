@@ -62,6 +62,28 @@ MODE_FRAGMENTS: dict[str, str] = {
     "support": "Support conversation. Useful: account facts from notes, the next step, a question that unblocks the issue.",
 }
 
+# Tone: how the room is talking, detected every round like mode and
+# pinnable by the user (`goal.tone_override`). Mode says what kind of
+# conversation it is; tone says what register a line should be written in.
+# Four only, so detection stays reliable.
+Tone = Literal["straight", "playful", "dry", "sharp"]
+TONES: tuple[str, ...] = get_args(Tone)
+DEFAULT_TONE = "straight"
+
+# Two lines each, pasted into the play prompt: what the register is and
+# one example line in it, so the model matches the sound and not a label.
+TONE_FRAGMENTS: dict[str, str] = {
+    "straight": "Tone: straight. Plain and helpful, no jokes, no edge. Example: \"Did the retry fix cover the webhook case too?\"",
+    "playful": "Tone: playful. Light, teasing, riffing along; it should make someone grin. Example: \"So the plan is vibes and a feature flag?\"",
+    "dry": "Tone: dry. Deadpan, understated, a little sarcastic; never explain the joke. Example: \"Great, another Friday deploy. What could go wrong.\"",
+    "sharp": "Tone: sharp. Pointed and direct, no cushioning, still fair. Example: \"You said it was tested. Tested where, and by whom?\"",
+}
+
+TONE_HELP = (
+    "straight = plain and earnest; playful = joking, teasing, riffing; "
+    "dry = deadpan or sarcastic; sharp = pointed, arguing, blunt"
+)
+
 KIND_HELP = (
     "fact = a relevant fact the user may not know; "
     "ask = a question the user could say out loud to another speaker, word for word: the follow-up someone who already knows the show, product or person would ask, never 'what is X'; "

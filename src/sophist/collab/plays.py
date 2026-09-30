@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from .modes import FAST_PLAY_KINDS, MODES
+from .modes import DEFAULT_TONE, FAST_PLAY_KINDS, MODES, TONES
 
 TITLE_MAX = 90
 # A fast-lane line the user could say out loud; it is the card's title
@@ -128,6 +128,9 @@ class FastRound:
     open_question: str | None = None
     # Rolling room notes (see NOTES_MAX). Empty when the model wrote none.
     notes: str = ""
+    # How the room is talking (modes.TONES), detected like mode.
+    tone: str = "straight"
+    tone_confidence: float = 0.0
 
 
 # ── Quote matching ─────────────────────────────────────────────────────────
@@ -274,9 +277,12 @@ def fast_round_schema(sources: Iterable[str]) -> dict[str, Any]:
             "triggers": {"type": "array", "items": trigger, "maxItems": 2},
             "play": {"anyOf": [play, {"type": "null"}]},
             "notes": {"type": "string"},
+            "tone": {"type": "string", "enum": list(TONES)},
+            "tone_confidence": {"type": "number"},
         },
         "required": [
-            "topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play", "notes"
+            "topic", "mode", "mode_confidence", "beat_break", "catchup", "gist", "open_question", "triggers", "play", "notes",
+            "tone", "tone_confidence",
         ],
         "additionalProperties": False,
     }
@@ -324,6 +330,7 @@ def parse_fast_round(
 
     gist = parse_gist(raw.get("gist"), lines, rejected)
     open_question = parse_open_question(raw.get("open_question"), lines, rejected)
+    tone, tone_confidence = parse_tone(raw, rejected)
 
     triggers: list[Trigger] = []
     items = raw.get("triggers")
@@ -357,7 +364,23 @@ def parse_fast_round(
         gist=gist,
         open_question=open_question,
         notes=parse_notes(raw.get("notes")),
+        tone=tone,
+        tone_confidence=tone_confidence,
     )
+
+
+def parse_tone(raw: dict[str, Any], rejected: list[str]) -> tuple[str, float]:
+    """(tone, confidence). An unknown tone falls back to the default with
+    zero confidence so hysteresis never switches on it."""
+    tone = str(raw.get("tone") or DEFAULT_TONE).strip()
+    if tone not in TONES:
+        rejected.append(f"tone:{tone}")
+        return DEFAULT_TONE, 0.0
+    try:
+        confidence = float(raw.get("tone_confidence") or 0.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    return tone, round(min(1.0, max(0.0, confidence)), 2)
 
 
 def parse_notes(raw: Any) -> str:

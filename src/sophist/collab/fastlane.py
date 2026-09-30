@@ -27,8 +27,10 @@ import structlog
 from ..config import FastLaneConfig, JevGateConfig
 from . import gate as gate_mod
 from .modes import (
+    DEFAULT_TONE,
     KIND_HELP,
     MODE_FRAGMENTS,
+    TONE_FRAGMENTS,
     PlayCooldown,
     allowed_play_kinds,
 )
@@ -57,16 +59,21 @@ _TURN_MIN_GAP_SECONDS = 6.0
 # Mode hysteresis: switching away from an established mode needs this
 # much confidence, so the chip doesn't flicker round to round.
 _MODE_SWITCH_CONFIDENCE = 0.6
+# Same idea for tone: a room that has been dry stays dry until the model
+# is sure it turned earnest, so plays don't lurch between registers.
+_TONE_SWITCH_CONFIDENCE = 0.6
 
 
 FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Reply with ONE JSON object.
 
-Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
+Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: write every play in the TONE given below (it is either what you detected last round or what the user pinned); if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
 Use what you know. When someone names a show, game, product, company, place or public figure, assume you know it and bring that knowledge: a question should be the one an insider would ask, never "what is X" or "what's that about". Use ROOM NOTES and ALREADY LOOKED UP the same way. What must stay verbatim from the transcript is narrower: quotes, ids, and anything you attribute to a speaker.
 
 topic: one short sentence naming what is being discussed right now, built only from words in the transcript (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = hanging out: banter, stories, plans made loosely, nobody arguing a claim (the default for friends talking, even when they touch on work). debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = someone is visibly running one: an agenda, going round the room, explicit action items or tickets; friends who drift into planning are still casual. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
+tone: how the room is talking right now, from the NEW lines: straight = plain and earnest; playful = joking, teasing, riffing; dry = deadpan or sarcastic; sharp = pointed, arguing, blunt. Read it from how people speak, not from the subject (a joke about a deploy is playful).
+tone_confidence: 0 to 1.
 beat_break: true only if the NEW lines moved to a clearly different subject than CURRENT TOPIC.
 gist: 2-3 points summing up the conversation so far, newest last, each under 14 words, starting with the speaker label exactly as written in the transcript: "Speaker A: thinks you must parent yourself". Say what they claim, ask or decide; no filler, nothing not in the transcript.
 open_question: a question someone asked in the transcript that nobody has answered yet, under 14 words, starting with the speaker label exactly as written ("Speaker B: is the lighting real or generated?"); null if none.
@@ -93,6 +100,8 @@ def build_fast_user_prompt(
     gate_notes: Sequence[str] = (),
     recent_facts: Sequence[str] = (),
     room_notes: str = "",
+    tone: str = DEFAULT_TONE,
+    tone_source: str = "auto",
 ) -> str:
     observer = not any(l.is_user for l in lines)
     parts: list[str] = []
@@ -117,6 +126,11 @@ def build_fast_user_prompt(
         parts.append(f"MODE: {mode} (set by the user; answer mode={mode}). {MODE_FRAGMENTS.get(mode, '')}")
     else:
         parts.append(f"LAST MODE: {mode}. {MODE_FRAGMENTS.get(mode, '')}")
+    fragment = TONE_FRAGMENTS.get(tone, TONE_FRAGMENTS[DEFAULT_TONE])
+    if tone_source == "user":
+        parts.append(f"TONE: {tone} (pinned by the user; answer tone={tone}). {fragment}")
+    else:
+        parts.append(f"LAST TONE: {tone}. {fragment}")
     if triggers_allowed and sources:
         parts.append(f"TRIGGER SOURCES: {', '.join(sources)} (notes = the user's own notes).")
     else:
@@ -171,6 +185,7 @@ class FastLane:
         self._topic: str | None = None
         # Rolling room notes the model rewrites each round (plays.NOTES_MAX).
         self._notes = ""
+        self._tone = DEFAULT_TONE
         self._reset_cadence()
         self._reset_gate()
         self.rounds_run = 0
@@ -200,6 +215,7 @@ class FastLane:
         self._mode = "unknown"
         self._topic = None
         self._notes = ""
+        self._tone = DEFAULT_TONE
         self._cooldown.reset()
 
     async def start(self) -> None:
@@ -278,6 +294,11 @@ class FastLane:
             return goal.mode_override, "user"
         return self._mode, "auto"
 
+    def effective_tone(self, goal: Goal) -> tuple[str, str]:
+        if goal.tone_override:
+            return goal.tone_override, "user"
+        return self._tone, "auto"
+
     async def run_round(self) -> FastRound | None:
         """Run one round now. Returns None when skipped (silent, busy, or
         the call failed)."""
@@ -302,6 +323,7 @@ class FastLane:
 
         goal = self._goal_store.current
         mode, mode_source = self.effective_mode(goal)
+        tone, tone_source = self.effective_tone(goal)
         observer = not any(l.is_user for l in lines)
         plays_ok = self._cooldown.allow(mode, goal.chattiness)
         kinds = allowed_play_kinds(mode, observer=observer) if plays_ok else ()
@@ -397,6 +419,8 @@ class FastLane:
             gate_notes=gate_notes,
             recent_facts=self._state.recent_fact_bodies(),
             room_notes=self._notes,
+            tone=tone,
+            tone_source=tone_source,
         )
         try:
             provider, sel = self._settings.resolve("fast")
@@ -444,6 +468,12 @@ class FastLane:
         else:
             self._switch_mode(parsed.mode, parsed.mode_confidence)
             parsed.mode = self._mode
+        # Tone: the user's pin wins; otherwise switch with hysteresis.
+        if tone_source == "user":
+            parsed.tone, parsed.tone_confidence = tone, 1.0
+        else:
+            self._switch_tone(parsed.tone, parsed.tone_confidence)
+            parsed.tone = self._tone
         if decision is not None:
             # The gate owns topic changes and lookups; the text model only
             # writes what the gate asked for.
@@ -493,6 +523,9 @@ class FastLane:
                     "mode": parsed.mode,
                     "mode_confidence": parsed.mode_confidence,
                     "mode_source": mode_source,
+                    "tone": parsed.tone,
+                    "tone_confidence": parsed.tone_confidence,
+                    "tone_source": tone_source,
                     "beat_break": parsed.beat_break,
                     "catchup": parsed.catchup,
                     "gist": parsed.gist,
@@ -565,6 +598,12 @@ class FastLane:
         """Hysteresis: leave an established mode only when confident."""
         if mode != self._mode and (self._mode == "unknown" or confidence >= _MODE_SWITCH_CONFIDENCE):
             self._mode = mode
+
+    def _switch_tone(self, tone: str, confidence: float) -> None:
+        """Same hysteresis for tone; there is no "unknown" tone, so the
+        first switch away from the default also needs confidence."""
+        if tone != self._tone and confidence >= _TONE_SWITCH_CONFIDENCE:
+            self._tone = tone
 
     async def _run_gate(
         self,

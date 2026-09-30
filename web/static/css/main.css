@@ -210,6 +210,8 @@ a:hover { color: var(--accent-hover); }
 .recap-meta { margin: 0; font-size: 13px; color: var(--text-3); }
 .recap-mode { padding: 0; border: 0; background: none; color: var(--text-2); font-weight: 500; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
 .recap-mode:hover { color: var(--text); }
+.recap-sep { margin: 0 6px; color: var(--text-3); }
+.recap-tone { font-style: italic; font-weight: 400; }
 .recap-toggle { height: 36px; padding: 0 10px; border: 0; color: var(--text-2); }
 .recap-topic { margin: 0; font: 500 30px/1.25 var(--serif); color: var(--text); text-wrap: balance; overflow-wrap: anywhere; }
 .recap.placeholder .recap-topic { color: var(--text-3); font-size: 22px; }

@@ -15,7 +15,7 @@ import structlog
 
 from ..config import CollabConfig
 from ..event_bus import Topics
-from .modes import CHATTINESS, MODES
+from .modes import CHATTINESS, MODES, TONES
 
 if TYPE_CHECKING:
     from ..event_bus import EventBus
@@ -34,9 +34,16 @@ class Goal:
     text: str = ""
     mode_override: str | None = None
     chattiness: str = "normal"
+    # Pin how plays are written (straight/playful/dry/sharp); null = detect.
+    tone_override: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return {"text": self.text, "mode_override": self.mode_override, "chattiness": self.chattiness}
+        return {
+            "text": self.text,
+            "mode_override": self.mode_override,
+            "chattiness": self.chattiness,
+            "tone_override": self.tone_override,
+        }
 
 
 class GoalStore:
@@ -61,16 +68,20 @@ class GoalStore:
         text: str | None = None,
         mode_override: str | None = _UNSET,
         chattiness: str | None = None,
+        tone_override: str | None = _UNSET,
     ) -> Goal:
         if mode_override is not _UNSET and mode_override is not None and mode_override not in MODES:
             raise GoalError(f"mode_override must be null or one of: {', '.join(MODES)}.")
         if chattiness is not None and chattiness not in CHATTINESS:
             raise GoalError(f"chattiness must be one of: {', '.join(CHATTINESS)}.")
+        if tone_override is not _UNSET and tone_override is not None and tone_override not in TONES:
+            raise GoalError(f"tone_override must be null or one of: {', '.join(TONES)}.")
         new = replace(
             self._current,
             text=self._current.text if text is None else text.strip(),
             mode_override=self._current.mode_override if mode_override is _UNSET else mode_override,
             chattiness=self._current.chattiness if chattiness is None else chattiness,
+            tone_override=self._current.tone_override if tone_override is _UNSET else tone_override,
         )
         self._current = new
         if self._bus is not None:

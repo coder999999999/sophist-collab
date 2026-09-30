@@ -52,6 +52,33 @@ export const MODE_KINDS = {
   support: ["fact", "remind", "ask"],
 };
 
+// Tone: how the room is talking. Detected each round like mode; the user
+// can pin one from the tone chip (goal.tone_override). Four only.
+export const TONES = ["straight", "playful", "dry", "sharp"];
+export const DEFAULT_TONE = "straight";
+
+export const TONE_LABEL = {
+  straight: "straight",
+  playful: "playful",
+  dry: "dry",
+  sharp: "sharp",
+};
+
+export const TONE_HINT = {
+  straight: "Plain and helpful. No jokes, no edge.",
+  playful: "Light, teasing, riffing along.",
+  dry: "Deadpan. A little sarcastic.",
+  sharp: "Pointed and direct. No cushioning.",
+};
+
+export function effectiveTone(store) {
+  const override = store.goal?.tone_override || null;
+  const t = store.topic;
+  if (override) return { tone: override, manual: true, conf: 1 };
+  if (t?.tone_source === "user" && t.tone) return { tone: t.tone, manual: true, conf: 1 };
+  return { tone: t?.tone || DEFAULT_TONE, manual: false, conf: t?.tone_confidence ?? 0 };
+}
+
 export function effectiveMode(store) {
   const override = store.goal?.mode_override || null;
   const t = store.topic;

@@ -15,6 +15,7 @@ import { isBackchannel } from "./logic/transcript.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
+const TONES = ["straight", "playful", "dry", "sharp"];
 const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up", "followup"];
 const VOTES = ["up", "down", "pin", "dismiss"];
 const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup", followup: "answer" };
@@ -55,6 +56,7 @@ export async function createDemoTransport(params) {
   let lastWall = performance.now();
   let counters = { tap: 0, req: 0, call: 0 };
   let detected = { mode: "unknown", mode_confidence: 0 };
+  let detectedTone = { tone: "straight", tone_confidence: 0 };
 
   const srv = {
     utterances: [], plays: [], topic: null, calls: [],
@@ -91,6 +93,14 @@ export async function createDemoTransport(params) {
           d.mode = srv.goal.mode_override;
           d.mode_confidence = 1;
           d.mode_source = "user";
+        }
+        // Fixture rows predate tone; default it so the chip has a word.
+        if (!d.tone) Object.assign(d, { tone: "straight", tone_confidence: 0, tone_source: "auto" });
+        detectedTone = { tone: d.tone, tone_confidence: d.tone_confidence };
+        if (srv.goal.tone_override) {
+          d.tone = srv.goal.tone_override;
+          d.tone_confidence = 1;
+          d.tone_source = "user";
         }
         break;
       case "collab.play": {
@@ -170,6 +180,7 @@ export async function createDemoTransport(params) {
     clockBase = Date.now() - t0 * 1000;
     counters = { tap: 0, req: 0, call: 0 };
     detected = { mode: "unknown", mode_confidence: 0 };
+    detectedTone = { tone: "straight", tone_confidence: 0 };
     srv.utterances = [];
     srv.plays = [];
     srv.topic = null;
@@ -440,9 +451,12 @@ export async function createDemoTransport(params) {
     if ("chattiness" in body && !CHATTINESS.includes(body.chattiness)) {
       throw new ApiError(400, `Chattiness must be quiet, normal, or chatty.`);
     }
-    for (const k of ["text", "mode_override", "chattiness"]) if (k in body) srv.goal[k] = body[k];
+    if ("tone_override" in body && body.tone_override !== null && !TONES.includes(body.tone_override)) {
+      throw new ApiError(400, `Unknown tone "${body.tone_override}". Use one of: ${TONES.join(", ")}.`);
+    }
+    for (const k of ["text", "mode_override", "chattiness", "tone_override"]) if (k in body) srv.goal[k] = body[k];
     emit("collab.goal_changed", clone(srv.goal));
-    if ("mode_override" in body && srv.topic) {
+    if (("mode_override" in body || "tone_override" in body) && srv.topic) {
       const s = session;
       setTimeout(() => {
         if (s !== session || !srv.topic) return;
@@ -451,6 +465,8 @@ export async function createDemoTransport(params) {
         d.ts = iso(scriptT);
         if (srv.goal.mode_override) Object.assign(d, { mode: srv.goal.mode_override, mode_confidence: 1, mode_source: "user" });
         else Object.assign(d, detected, { mode_source: "auto" });
+        if (srv.goal.tone_override) Object.assign(d, { tone: srv.goal.tone_override, tone_confidence: 1, tone_source: "user" });
+        else Object.assign(d, detectedTone, { tone_source: "auto" });
         srv.topic = d;
         emit("collab.topic", d);
       }, 500);

@@ -52,7 +52,7 @@ export function createStore() {
     acts: new Map(),
     ledger: { calls: 0, cost: 0, lanes: { fast: laneBlank(), deep: laneBlank() }, recent: [] },
     settings: null,
-    goal: { text: "", mode_override: null, chattiness: "normal" },
+    goal: { text: "", mode_override: null, chattiness: "normal", tone_override: null },
 
     // session / connection
     capture: { state: "stopped" },

@@ -125,7 +125,7 @@ async function fetchSnapshot(transport) {
     ledger: ledger && ledger.totals ? ledger : null,
     wrap: wrap && Array.isArray(wrap.highlights) ? wrap : null,
     prizes: prizes && Array.isArray(prizes.prizes) ? prizes : null,
-    goal: goal || (legacy ? { text: legacy.text || "", mode_override: legacy.mode_override ?? null, chattiness: legacy.chattiness || "normal" } : null),
+    goal: goal || (legacy ? { text: legacy.text || "", mode_override: legacy.mode_override ?? null, chattiness: legacy.chattiness || "normal", tone_override: legacy.tone_override ?? null } : null),
   };
 }
 

@@ -64,6 +64,8 @@ class CollabGoalUpdate(BaseModel):
     text: str | None = None
     mode_override: str | None = None
     chattiness: str | None = None
+    # Same null-vs-omitted rule as mode_override.
+    tone_override: str | None = None
 
 
 class BrainAct(BaseModel):
@@ -99,6 +101,7 @@ def build_api_router(ctx: Context) -> APIRouter:
                 "text": ctx.config.collab.goal,
                 "mode_override": None,
                 "chattiness": ctx.config.collab.chattiness,
+                "tone_override": None,
             }
             topic = None
             capture = {"state": "stopped"}
@@ -121,11 +124,13 @@ def build_api_router(ctx: Context) -> APIRouter:
 
         p = _pipeline()
         mode_override = update.mode_override if "mode_override" in update.model_fields_set else _UNSET
+        tone_override = update.tone_override if "tone_override" in update.model_fields_set else _UNSET
         try:
             new = await p.goal_store.update(
                 text=update.text,
                 mode_override=mode_override,
                 chattiness=update.chattiness,
+                tone_override=tone_override,
             )
         except GoalError as e:
             raise HTTPException(400, str(e)) from e
