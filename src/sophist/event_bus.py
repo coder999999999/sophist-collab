@@ -154,5 +154,8 @@ class Topics:
     # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
     # LLM call with tokens / latency / dollars.
     BRAIN_CALL = "brain.call"
+    # Jev gate trace: every score behind one gate decision and what the
+    # fast lane did with it (dev console Gate tab).
+    BRAIN_GATE = "brain.gate"
     # Same payload as GET /api/brain/settings, after a runtime change.
     BRAIN_SETTINGS_CHANGED = "brain.settings_changed"

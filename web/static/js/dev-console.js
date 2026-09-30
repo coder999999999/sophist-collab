@@ -1,10 +1,11 @@
-// Dev console — slide-up diagnostic panel with 5 tabs.
+// Dev console — slide-up diagnostic panel with 6 tabs.
 // Spec: docs/dev-console.md.
 //
 // Panel shell, activation (footer "console" button, Ctrl+`, #console=open),
 // tab switching, persistence. Tab contents live in dev-console-tabs.js.
 
-import { initConfigTab, initLogsTab, initLLMTab, initPipelineTab, initSpeakersTab, routeDevConsoleEvent } from "./dev-console-tabs.js?v=8";
+import { initConfigTab, initLogsTab, initLLMTab, initPipelineTab, initSpeakersTab, routeDevConsoleEvent } from "./dev-console-tabs.js?v=9";
+import { initGateTab } from "./dev-console-gate.js?v=1";
 
 // Re-export for app.js to call from its WebSocket handler.
 export { routeDevConsoleEvent };
@@ -27,6 +28,7 @@ function ensureTabs() {
   initSpeakersTab();
   initLLMTab();
   initPipelineTab();
+  initGateTab();
 }
 
 function open() {

@@ -199,6 +199,11 @@ def build_api_router(ctx: Context) -> APIRouter:
         p = _pipeline()
         return p.ledger.snapshot(p.settings, recent=max(0, min(recent, 500)))  # type: ignore[no-any-return]
 
+    @router.get("/brain/gate")
+    async def get_brain_gate(limit: int = 50) -> dict:
+        """Recent `brain.gate` traces, oldest first (dev console Gate tab)."""
+        return {"decisions": _pipeline().gate_log(max(0, min(limit, 100)))}
+
     @router.post("/speakers/rename")
     async def rename_speaker(req: SpeakerRename) -> dict:
         if ctx.speaker_registry is not None:

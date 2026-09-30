@@ -15,7 +15,7 @@ export function routeDevConsoleEvent(topic, data) {
   }
 }
 
-function addEventHandler(topic, fn) {
+export function addEventHandler(topic, fn) {
   let arr = eventHandlers.get(topic);
   if (!arr) { arr = []; eventHandlers.set(topic, arr); }
   arr.push(fn);

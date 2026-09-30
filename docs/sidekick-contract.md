@@ -80,6 +80,27 @@ One per LLM call (ledger row).
 `provider:"typesafe"`, output tokens free). A gated round that finds nothing
 to write has a `gate` row and no `fast` row.
 
+### `brain.gate`
+One per Jev gate call (WP11), for the dev console's Gate tab: every score
+behind the decision and what the fast lane did with it. Kept in a ring of
+100 (`GET /api/brain/gate`); cleared on a new capture session.
+```json
+{"ts":"…","ok":true,"error":null,"total_ms":163,"cost_usd":0.000013,"model":"jev-1.13.0",
+ "new_lines":[{"id":"u12","speaker":"Speaker B","is_user":false,"text":"…"}],"questions":9,
+ "mode":{"choice":"meeting","confidence":0.95},"mode_applied":"meeting",
+ "beat_break":{"score":0.05,"threshold":0.6,"gap_ok":true,"first_topic":false},
+ "terms":[{"line_id":"u12","term":"Postgres 16","score":0.92,"passed":true}],
+ "claims":[{"line_id":"u12","score":0.3,"passed":false}],"lookup_threshold":0.5,"source":"web",
+ "plays":[{"kind":"counter","line_id":"u12","score":0.81,"allowed":false,"passed":false}],"play_threshold":0.6,
+ "picked":{"lookups":["u12"],"source":"web","play":null},
+ "wrote":["lookup"],"outcome":"text"}
+```
+`outcome` is `skipped` (nothing to write, no text call), `text` (`wrote`
+names why: `topic`, `lookup`, `play`, `refresh`) or `fallback` (Jev failed;
+the round ran ungated; only `ts`…`questions` are present). `mode` is null
+when the user set the mode. `allowed:false` marks a play kind the gate's
+mode doesn't permit. Speakers are the brain's pseudonyms.
+
 ### `collab.goal_changed`
 ```json
 {"text":"1:1 with my manager","mode_override":null,"chattiness":"normal"}
@@ -109,6 +130,7 @@ Same payload as `GET /api/brain/settings`.
 | `GET /api/brain/settings` | | see below |
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
 | `GET /api/brain/ledger` | | see below |
+| `GET /api/brain/gate?limit=50` | | `{"decisions":[brain.gate…]}`, oldest first, at most 100 |
 | `GET /api/devices`, `POST /api/capture/start`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
 
 `GET /api/brain/settings`:

@@ -766,6 +766,29 @@ a:hover { color: var(--accent-hover); }
 .devconsole-btn-inline { background: transparent; border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px; color: var(--dim); font: 400 10px var(--mono); cursor: pointer; }
 .devconsole-btn-inline:hover { color: var(--text); border-color: var(--accent); }
 .devconsole-stages { display: grid; gap: 4px; }
+/* Gate tab (WP11 Jev gate traces) */
+.gate-toggle { font: 400 11px var(--mono); color: var(--dim); display: inline-flex; gap: 4px; align-items: center; }
+.gate-list { display: flex; flex-direction: column; gap: 4px; }
+.gate-row { background: var(--raised); border-radius: 4px; border-left: 2px solid var(--accent); }
+.gate-row.outcome-skipped { border-left-color: var(--border); }
+.gate-row.outcome-fallback { border-left-color: var(--danger); }
+.gate-row summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 8px; cursor: pointer; list-style: none; }
+.gate-row summary::-webkit-details-marker { display: none; }
+.gate-ts { color: var(--faint); font-size: 11px; }
+.gate-outcome { color: var(--accent); min-width: 72px; }
+.outcome-skipped .gate-outcome { color: var(--faint); }
+.outcome-fallback .gate-outcome, .gate-error { color: var(--danger); }
+.gate-bit { color: var(--text); }
+.gate-meta { margin-left: auto; color: var(--faint); font-size: 11px; }
+.gate-detail { padding: 4px 8px 8px 16px; display: grid; gap: 6px; }
+.gate-lines { color: var(--text); display: grid; gap: 2px; }
+.gate-id, .gate-thr, .gate-faint { color: var(--faint); }
+.gate-scores td { padding: 2px 8px; }
+.gate-scores tr.gate-pass td { color: var(--text); }
+.gate-bar { position: relative; display: inline-block; width: 80px; height: 6px; background: var(--border); border-radius: 3px; vertical-align: middle; }
+.gate-bar span { position: absolute; inset: 0 auto 0 0; background: var(--dim); border-radius: 3px; }
+.gate-pass .gate-bar span { background: var(--accent); }
+.gate-bar i { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--text); }
 .stage-row { display: grid; grid-template-columns: 100px 220px 1fr 1fr; gap: 12px; align-items: center; padding: 4px 8px; background: var(--raised); border-radius: 4px; }
 .stage-row.stage-high .stage-name { color: var(--danger); }
 .stage-row.stage-idle { opacity: 0.6; }

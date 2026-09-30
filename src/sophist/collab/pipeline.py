@@ -189,6 +189,9 @@ class CollabPipeline:
     def utterances(self, limit: int = 300) -> list[dict[str, Any]]:
         return list(self.state.utterances)[-limit:] if limit > 0 else []
 
+    def gate_log(self, limit: int = 50) -> list[dict[str, Any]]:
+        return list(self.state.gate_log)[-limit:] if limit > 0 else []
+
     def act(
         self, action: str, anchor_utterance_id: str | None, text: str | None, play_id: str | None = None
     ) -> str:

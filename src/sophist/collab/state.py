@@ -22,6 +22,7 @@ from .plays import BufferedLine, Play
 
 UTTERANCE_RING = 300
 PLAY_RING = 200
+GATE_RING = 100
 
 ANON_USER_LABEL = "You"
 
@@ -46,6 +47,7 @@ class BrainState:
         self.lines: deque[BufferedLine] = deque(maxlen=UTTERANCE_RING)
         self.plays: deque[dict[str, Any]] = deque(maxlen=PLAY_RING)
         self.topic: dict[str, Any] | None = None
+        self.gate_log: deque[dict[str, Any]] = deque(maxlen=GATE_RING)
         self.capture: dict[str, Any] = {"state": "stopped"}
         self._play_ids = itertools.count(1)
         self._request_ids = itertools.count(1)
@@ -58,6 +60,7 @@ class BrainState:
         self.utterances.clear()
         self.lines.clear()
         self.plays.clear()
+        self.gate_log.clear()
         self.topic = None
         self._pseudonyms.clear()
         self._next_pseudonym = itertools.count()
@@ -156,6 +159,10 @@ class BrainState:
         """Pseudonym -> speaker_label, so the UI (never the brain) can put
         real names back on "Speaker A" in quotes and gist points."""
         return {pseudonym: label for label, pseudonym in self._pseudonyms.items()}
+
+    async def publish_gate(self, payload: dict[str, Any]) -> None:
+        self.gate_log.append(payload)
+        await self._bus.publish(Topics.BRAIN_GATE, payload)
 
     async def publish_topic(self, payload: dict[str, Any]) -> None:
         payload = {**payload, "speakers": self.speaker_map()}
