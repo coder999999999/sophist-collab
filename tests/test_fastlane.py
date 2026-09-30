@@ -107,8 +107,8 @@ async def test_topic_published_with_contract_shape_and_verified_catchup() -> Non
     (ev,) = await _drain(q)
     topic = ev.payload
     assert set(topic) == {
-        "topic", "mode", "mode_confidence", "mode_source", "beat_break", "catchup", "gist", "open_question",
-        "speakers", "anchor_utterance_id", "latency_ms", "ts",
+        "topic", "mode", "mode_confidence", "mode_source", "tone", "tone_confidence", "tone_source",
+        "beat_break", "catchup", "gist", "open_question", "speakers", "anchor_utterance_id", "latency_ms", "ts",
     }
     assert topic["speakers"] == {"Speaker A": "L_Alice", "Speaker B": "L_Bob"}
     assert topic["mode"] == "meeting" and topic["mode_source"] == "auto"

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from ..event_bus import EventBus, Topics
-from .modes import budget_factor
+from .modes import DEFAULT_TONE, TONE_FRAGMENTS, budget_factor
 from .plays import (
     QUOTE_MAX,
     TITLE_MAX,
@@ -605,10 +605,13 @@ class DeepLane:
             raise ActionError("Nothing to respond to yet.")
         run = _Run()
         goal = self._goal_store.current
-        mode = goal.mode_override or str((self._state.topic or {}).get("mode") or "unknown")
+        topic = self._state.topic or {}
+        mode = goal.mode_override or str(topic.get("mode") or "unknown")
+        tone = goal.tone_override or str(topic.get("tone") or DEFAULT_TONE)
         focus = f'\nFOCUS ON: "{text}"' if text else ""
         user = (
-            f"{self._goal_line()}USER: {ANON_USER_LABEL}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}"
+            f"{self._goal_line()}USER: {ANON_USER_LABEL}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}\n"
+            f"{TONE_FRAGMENTS.get(tone, TONE_FRAGMENTS[DEFAULT_TONE])}"
             f"{focus}\n\nTRANSCRIPT:\n{_transcript(context, anchor.id)}"
         )
         data = await self._call(run, action="respond", system=_RESPOND_SYSTEM, user=user, schema=_RESPOND_SCHEMA)

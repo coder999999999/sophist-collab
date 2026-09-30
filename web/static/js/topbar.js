@@ -4,7 +4,7 @@
 
 import { $, h, fmtClock, fmtMs, fmtUsd, fmtUsdPrecise, shortModel, openPopover, togglePopover, toast, tsMs } from "./dom.js";
 import { cloudProviders, laneWords } from "./capture.js";
-import { MODE_HINT, MODE_LABEL, MODE_WORDS, effectiveMode } from "./modes.js";
+import { MODE_HINT, MODE_LABEL, MODE_WORDS, TONES, TONE_HINT, TONE_LABEL, effectiveMode, effectiveTone } from "./modes.js";
 import { presenceFrom } from "./logic/presence.js";
 
 export function initTopbar(ctx) {
@@ -17,67 +17,95 @@ export function initTopbar(ctx) {
   const cloudChip = $("cloud-chip");
   const startBtn = $("start-btn");
 
-  // ── Mode ──────────────────────────────────────────────────────────────────
+  // ── Mode + tone chips ─────────────────────────────────────────────────────
+  // Both are the same control: a word in the recap meta line that shows
+  // what was detected, and a popover of radios (Auto + the fixed set) to
+  // pin one. Tap the chip, pick, done. No settings panel.
+
+  function chipPicker({ chip, label, pop, name, title, goalKey, options, wordFor, labelFor, effective, detected }) {
+    function render() {
+      const e = effective(store);
+      const text = labelFor(e.value);
+      label.textContent = wordFor(e.value);
+      const short = name[0].toUpperCase() + name.slice(1);
+      chip.setAttribute("aria-label", `${short}: ${text}${e.manual ? " (set by you)" : ""}. Change ${name}`);
+      chip.title = `${text}${e.manual ? " · set by you" : ""}`;
+      if (!pop.hidden) sync();
+    }
+
+    function build() {
+      const fs = h("fieldset", { class: "mode-list" }, h("legend", { class: "pop-title", text: title }));
+      const all = [["auto", "Auto", "Detect it from the conversation."], ...options];
+      for (const [value, optLabel, hint] of all) {
+        const input = h("input", { type: "radio", name, value, id: `${name}-${value}` });
+        const lab = h("label", { class: "mode-opt", for: `${name}-${value}` }, input,
+          h("span", { class: "mode-opt-text" }, h("span", { class: "mode-opt-label", text: optLabel }), h("span", { class: "mode-opt-hint", text: hint })));
+        input.addEventListener("change", () => set(value === "auto" ? null : value));
+        // A pointer pick closes the popover; arrow keys just move the choice.
+        lab.addEventListener("pointerup", () => setTimeout(() => togglePopover(pop, chip), 140));
+        fs.append(lab);
+      }
+      pop.replaceChildren(fs, h("p", { class: "pop-foot", id: `${name}-detected` }));
+    }
+
+    function sync() {
+      const value = store.goal?.[goalKey] || "auto";
+      const input = pop.querySelector(`input[value="${value}"]`);
+      if (input) input.checked = true;
+      const det = $(`${name}-detected`);
+      if (det) det.textContent = detected(store.topic);
+    }
+
+    async function set(value) {
+      const before = store.goal[goalKey] ?? null;
+      store.goal = { ...store.goal, [goalKey]: value };
+      render();
+      try {
+        const g = await transport.send("PUT", "/api/collab/goal", { [goalKey]: value });
+        if (g) store.goal = { ...store.goal, ...g };
+        render();
+      } catch (err) {
+        store.goal = { ...store.goal, [goalKey]: before };
+        render();
+        toast(`Couldn't change ${name}: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+      }
+    }
+
+    chip.addEventListener("click", () => {
+      if (pop.hidden) {
+        build();
+        sync();
+        openPopover(pop, chip, { focus: false });
+        pop.querySelector("input:checked")?.focus({ preventScroll: true });
+      } else {
+        togglePopover(pop, chip);
+      }
+    });
+    return render;
+  }
+
+  const renderModeChip = chipPicker({
+    chip: modeChip, label: modeLabel, pop: modePop, name: "mode", title: "Conversation mode", goalKey: "mode_override",
+    options: Object.keys(MODE_HINT).map((k) => [k, MODE_LABEL[k], MODE_HINT[k]]),
+    wordFor: (m) => MODE_WORDS[m] || MODE_LABEL[m] || m,
+    labelFor: (m) => MODE_LABEL[m] || m,
+    effective: (s) => { const m = effectiveMode(s); return { value: m.mode, manual: m.manual }; },
+    detected: (t) => t && t.mode_source !== "user" ? `Detected: ${MODE_LABEL[t.mode] || t.mode} (${(t.mode_confidence ?? 0).toFixed(2)})` : "Detection runs every few seconds while listening.",
+  });
+
+  const renderToneChip = chipPicker({
+    chip: $("tone-chip"), label: $("tone-label"), pop: $("tone-pop"), name: "tone", title: "Tone", goalKey: "tone_override",
+    options: TONES.map((k) => [k, TONE_LABEL[k], TONE_HINT[k]]),
+    wordFor: (t) => TONE_LABEL[t] || t,
+    labelFor: (t) => TONE_LABEL[t] || t,
+    effective: (s) => { const t = effectiveTone(s); return { value: t.tone, manual: t.manual }; },
+    detected: (t) => t && t.tone_source !== "user" && t.tone ? `Detected: ${TONE_LABEL[t.tone] || t.tone} (${(t.tone_confidence ?? 0).toFixed(2)})` : "Read from how people are talking, every few seconds.",
+  });
 
   function renderMode() {
-    const m = effectiveMode(store);
-    const label = MODE_LABEL[m.mode] || m.mode;
-    modeLabel.textContent = MODE_WORDS[m.mode] || label;
-    modeChip.setAttribute("aria-label", `Mode: ${label}${m.manual ? " (set by you)" : ""}. Change mode`);
-    modeChip.title = `${label}${m.manual ? " · set by you" : ""}`;
-    if (!modePop.hidden) syncModePop();
+    renderModeChip();
+    renderToneChip();
   }
-
-  function buildModePop() {
-    const fs = h("fieldset", { class: "mode-list" }, h("legend", { class: "pop-title", text: "Conversation mode" }));
-    const options = [["auto", "Auto", "Detect it from the conversation."], ...Object.keys(MODE_HINT).map((k) => [k, MODE_LABEL[k], MODE_HINT[k]])];
-    for (const [value, label, hint] of options) {
-      const input = h("input", { type: "radio", name: "mode", value, id: `mode-${value}` });
-      const lab = h("label", { class: "mode-opt", for: `mode-${value}` }, input,
-        h("span", { class: "mode-opt-text" }, h("span", { class: "mode-opt-label", text: label }), h("span", { class: "mode-opt-hint", text: hint })));
-      input.addEventListener("change", () => setMode(value === "auto" ? null : value));
-      // A pointer pick closes the popover; arrow keys just move the choice.
-      lab.addEventListener("pointerup", () => setTimeout(() => togglePopover(modePop, modeChip), 140));
-      fs.append(lab);
-    }
-    modePop.replaceChildren(fs, h("p", { class: "pop-foot", id: "mode-detected" }));
-  }
-
-  function syncModePop() {
-    const override = store.goal?.mode_override || null;
-    const value = override || "auto";
-    const input = modePop.querySelector(`input[value="${value}"]`);
-    if (input) input.checked = true;
-    const t = store.topic;
-    const det = $("mode-detected");
-    if (det) det.textContent = t && t.mode_source !== "user" ? `Detected: ${MODE_LABEL[t.mode] || t.mode} (${(t.mode_confidence ?? 0).toFixed(2)})` : "Detection runs every few seconds while listening.";
-  }
-
-  async function setMode(mode) {
-    const before = store.goal.mode_override ?? null;
-    store.goal = { ...store.goal, mode_override: mode };
-    renderMode();
-    try {
-      const g = await transport.send("PUT", "/api/collab/goal", { mode_override: mode });
-      if (g) store.goal = { ...store.goal, ...g };
-      renderMode();
-    } catch (err) {
-      store.goal = { ...store.goal, mode_override: before };
-      renderMode();
-      toast(`Couldn't change mode: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
-    }
-  }
-
-  modeChip.addEventListener("click", () => {
-    if (modePop.hidden) {
-      buildModePop();
-      syncModePop();
-      openPopover(modePop, modeChip, { focus: false });
-      modePop.querySelector("input:checked")?.focus({ preventScroll: true });
-    } else {
-      togglePopover(modePop, modeChip);
-    }
-  });
 
   // ── Meter + ledger ────────────────────────────────────────────────────────
 

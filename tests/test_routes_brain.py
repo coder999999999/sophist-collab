@@ -92,17 +92,22 @@ async def test_goal_get_put_partial_and_validation(api: Any) -> None:
     client, ctx = api
     q = await ctx.bus.open_queue([Topics.COLLAB_GOAL_CHANGED])
     r = await client.get("/api/collab/goal")
-    assert r.json() == {"text": "", "mode_override": None, "chattiness": "normal"}
+    assert r.json() == {"text": "", "mode_override": None, "chattiness": "normal", "tone_override": None}
     r = await client.put("/api/collab/goal", json={"mode_override": "debate", "text": "1:1 with my manager"})
-    assert r.json() == {"text": "1:1 with my manager", "mode_override": "debate", "chattiness": "normal"}
+    assert r.json() == {"text": "1:1 with my manager", "mode_override": "debate", "chattiness": "normal", "tone_override": None}
     r = await client.put("/api/collab/goal", json={"chattiness": "quiet"})
     assert r.json()["mode_override"] == "debate"  # omitted → unchanged
     r = await client.put("/api/collab/goal", json={"mode_override": None})
-    assert r.json() == {"text": "1:1 with my manager", "mode_override": None, "chattiness": "quiet"}
+    assert r.json() == {"text": "1:1 with my manager", "mode_override": None, "chattiness": "quiet", "tone_override": None}
     assert (await client.put("/api/collab/goal", json={"chattiness": "loud"})).status_code == 400
     assert (await client.put("/api/collab/goal", json={"mode_override": "argue"})).status_code == 400
     assert q.qsize() == 3
-    assert set(q.get_nowait().payload) == {"text", "mode_override", "chattiness"}
+    assert set(q.get_nowait().payload) == {"text", "mode_override", "chattiness", "tone_override"}
+    # Tone pin: set, keep across an unrelated update, clear, reject garbage.
+    assert (await client.put("/api/collab/goal", json={"tone_override": "dry"})).json()["tone_override"] == "dry"
+    assert (await client.put("/api/collab/goal", json={"chattiness": "normal"})).json()["tone_override"] == "dry"
+    assert (await client.put("/api/collab/goal", json={"tone_override": None})).json()["tone_override"] is None
+    assert (await client.put("/api/collab/goal", json={"tone_override": "snarky"})).status_code == 400
 
 
 async def test_state_topic_utterances_plays_and_ledger(api: Any) -> None:
@@ -114,7 +119,7 @@ async def test_state_topic_utterances_plays_and_ledger(api: Any) -> None:
     state = (await client.get("/api/state")).json()
     assert state["topic"] is None
     assert state["capture"]["state"] == "listening"
-    assert state["collab"] == {"text": "", "mode_override": None, "chattiness": "normal"}
+    assert state["collab"] == {"text": "", "mode_override": None, "chattiness": "normal", "tone_override": None}
     utts = (await client.get("/api/collab/utterances?limit=10")).json()["utterances"]
     assert [u["id"] for u in utts] == ["u1"] and utts[0]["is_user"] is False
     assert (await client.get("/api/collab/plays")).json() == {"plays": []}

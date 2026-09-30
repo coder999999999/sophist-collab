@@ -38,6 +38,7 @@ An empty `text` means the partial for that stream ended (clear the live line).
 Published by the fast lane every round that produced output.
 ```json
 {"topic":"Whether to ship the Atlas migration this sprint","mode":"debate","mode_confidence":0.82,"mode_source":"auto|user",
+ "tone":"dry","tone_confidence":0.7,"tone_source":"auto|user",
  "beat_break":false,"catchup":["Speaker A: \"we tested rollback on staging\"","Speaker B: \"staging traffic isn't realistic\""],
  "gist":["Speaker A: rollback was tested on staging","Speaker B: says staging traffic isn't realistic"],
  "open_question":"Speaker B: is staging traffic realistic enough?",
@@ -46,6 +47,7 @@ Published by the fast lane every round that produced output.
 ```
 `catchup` is verbatim quotes; `gist` is 0-3 short summary points (≤ 110 chars) for the headline ticker. Both use the brain's pseudonyms ("You", "Speaker A"…); `speakers` maps each pseudonym to a `speaker_label` so the UI can show real names. Real names never reach a model.
 `open_question` is one unanswered question from the buffer (≤ 90 chars, same pseudonyms as `gist`) or null; the UI hides the row when it is null or absent.
+`tone` is how the room is talking (`straight | playful | dry | sharp`), detected each round with the same hysteresis as `mode`; `tone_source` is `user` when `goal.tone_override` pins it. Every play (fast and deep) is written in that register. Added 2026-09-29.
 `beat_break: true` means a topic shift happened at `anchor_utterance_id`; the UI draws a topic divider before that utterance.
 
 ### `collab.play`
@@ -103,7 +105,7 @@ mode doesn't permit. Speakers are the brain's pseudonyms.
 
 ### `collab.goal_changed`
 ```json
-{"text":"1:1 with my manager","mode_override":null,"chattiness":"normal"}
+{"text":"1:1 with my manager","mode_override":null,"chattiness":"normal","tone_override":null}
 ```
 
 ### `brain.settings_changed`
@@ -123,8 +125,8 @@ Same payload as `GET /api/brain/settings`.
 | `GET /api/collab/topic` | | latest `collab.topic` payload or `{}` |
 | `GET /api/collab/plays?limit=50` | | `{"plays":[collab.play…]}` newest last, ring buffer for reconnect |
 | `GET /api/collab/utterances?limit=300` | | `{"utterances":[transcript.utterance…]}` newest last, ring buffer for reconnect |
-| `GET /api/collab/goal` | | `{"text","mode_override","chattiness"}` |
-| `PUT /api/collab/goal` | any subset of `{"text":str, "mode_override":Mode\|null, "chattiness":Chattiness}` | the full goal |
+| `GET /api/collab/goal` | | `{"text","mode_override","chattiness","tone_override"}` |
+| `PUT /api/collab/goal` | any subset of `{"text":str, "mode_override":Mode\|null, "chattiness":Chattiness, "tone_override":Tone\|null}` | the full goal |
 | `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null, "play_id":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"`. `followup` needs `play_id` (the card) and `text` (the question) and yields an `answer` play with `parent_id` |
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
