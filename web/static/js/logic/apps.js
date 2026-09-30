@@ -15,17 +15,23 @@ export function appName(exe) {
 }
 
 // The app to listen to, or null for a device. raw.app is undefined until
-// the user picks something, null once they pick a device.
+// the user picks something, null once they pick a device. A saved app is
+// kept even when the app list failed or says unsupported: the backend
+// then fails or falls back loudly, instead of us quietly hearing
+// everything.
 export function resolveApp(raw, apps) {
-  if (!apps?.supported) return null;
   if (raw?.app === undefined) {
+    if (!apps?.supported) return null;
     return (apps.apps || []).some((a) => sameExe(a.exe, DEFAULT_APP)) ? DEFAULT_APP : null;
   }
   return raw.app || null;
 }
 
 export function appOptions(apps, selected) {
-  if (!apps?.supported) return [];
+  if (!apps?.supported) {
+    // Keep a saved choice visible (and changeable) when one-app capture is off.
+    return selected ? [{ value: APP_PREFIX + selected, label: `${appName(selected)} (unavailable)` }] : [];
+  }
   const opts = (apps.apps || []).map((a) => ({
     value: APP_PREFIX + a.exe,
     label: a.name + (a.active ? " · playing" : ""),
