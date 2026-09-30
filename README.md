@@ -106,7 +106,8 @@ own recordings, see [`sophist bench`](#benchmarking-model-setups-sophist-bench).
 
 ## Your data
 
-Audio is never saved. Transcripts are saved to `sessions/` so you can
+Audio isn't saved unless you turn on `recording.audio` (for testing
+speech recognition on real calls). Transcripts are saved to `sessions/` so you can
 look back and benchmark, and are deleted after 30 days
 (`recording.retention_days`; `0` keeps them). To delete them all now,
 stop Sophist and run:

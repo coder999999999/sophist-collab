@@ -172,7 +172,7 @@ export function initCapture(ctx) {
   frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? "none" : Number(frMic.value) }));
   frStart.addEventListener("click", start);
   $("fr-headsup").addEventListener("click", async () => {
-    const msg = headsUpMessage(cloudProviders(store.settings).map((c) => c.label));
+    const msg = headsUpMessage(cloudProviders(store.settings).map((c) => c.label), store.recording);
     if (await copyText(msg)) toast("Heads-up copied. Paste it in the call chat.", { timeout: 5000 });
     else toast(`Couldn't copy. Here it is: ${msg}`, { timeout: 30000 });
   });

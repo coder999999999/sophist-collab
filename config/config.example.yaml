@@ -528,11 +528,15 @@ server:
 recording:
   # Session recording: every capture session writes
   # sessions/<timestamp>/{meta.json, transcript.jsonl, events.jsonl} so the
-  # brain can be replayed and benchmarked later. Transcript TEXT only —
-  # audio is never written. sessions/ is gitignored. Opt out with false.
+  # brain can be replayed and benchmarked later. Transcript TEXT only
+  # unless `audio` below is on. sessions/ is gitignored. Opt out with false.
   enabled: true
   dir: "sessions"
-  # Reserved for the STT bench (not wired yet). Leave false.
+  # Also keep a WAV clip of every utterance in <session>/audio/<id>.wav
+  # (16 kHz mono, the exact audio it was transcribed from, ~115 MB per hour
+  # of speech) so speech-to-text models can be compared on real calls.
+  # That's everyone's voice: the Discord bot's notice and the heads-up
+  # message say so while this is on. Turn it on for the calls you need.
   audio: false
   # Delete sessions older than this many days (checked at startup and at
   # each new session). 0 = keep forever. `sophist forget` deletes them all.

@@ -32,6 +32,29 @@ class DisclosureError(RuntimeError):
     """The bot couldn't tell the channel it's transcribing. Fail closed."""
 
 
+# The default disclosure's audio clause. Swapped when audio clips are kept,
+# so the notice never says "audio is not" while it is.
+_NO_AUDIO_CLAUSE = "Transcripts are saved there; audio is not."
+
+
+def disclosure_text(message: str, *, audio_saved: bool, retention_days: int) -> str:
+    """The notice to post: `message`, made true about audio.
+
+    With `recording.audio` on, the default "audio is not" clause is replaced
+    and any other wording gets a sentence appended, so people always hear
+    that their voice is being kept and for how long."""
+    if not audio_saved:
+        return message
+    kept = f"for {retention_days} days" if retention_days > 0 else "until they delete it"
+    audio_clause = (
+        "Transcripts and audio clips are saved there (the audio to test "
+        f"speech recognition, kept {kept})."
+    )
+    if _NO_AUDIO_CLAUSE in message:
+        return message.replace(_NO_AUDIO_CLAUSE, audio_clause)
+    return f"{message.rstrip()} {audio_clause}"
+
+
 async def post_disclosure(
     bot: Any,
     disclosure_text: str,

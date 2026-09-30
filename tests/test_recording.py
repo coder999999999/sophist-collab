@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import wave
 from pathlib import Path
+
+import numpy as np
 
 from sophist.config import Config, DiscordBotConfig, RecordingConfig
 from sophist.event_bus import EventBus, Topics
@@ -54,7 +57,8 @@ async def test_session_lifecycle_writes_parseable_files(tmp_path: Path) -> None:
     assert all("ts" in e and "data" in e for e in events)
     meta = json.loads((session / "meta.json").read_text("utf-8"))
     assert meta["stopped_at"] is not None
-    assert meta["counts"] == {"utterances": 1, "events": 2, "feedback": 1}
+    assert meta["counts"] == {"utterances": 1, "events": 2, "feedback": 1, "audio": 0}
+    assert not (session / "audio").exists()
     # Secrets are masked in the snapshot.
     assert meta["config"]["discord_bot"]["token"].startswith("sup")
     assert "secret" not in meta["config"]["discord_bot"]["token"]
@@ -166,3 +170,49 @@ def test_forget_cli_asks_first_and_can_be_declined(tmp_path: Path) -> None:
     assert accepted.exit_code == 0, accepted.output
     assert "Deleted 1 session" in accepted.output
     assert not (root / "2026-09-16T15-31-22").exists()
+
+
+async def test_audio_clips_saved_per_utterance_when_on(tmp_path: Path) -> None:
+    bus = EventBus()
+    rec = SessionRecorder(bus, _config(tmp_path, audio=True))
+    await rec.open()
+    try:
+        # Before a session opens there's nowhere to put it.
+        assert await rec.record_audio("early", np.zeros(160, np.float32).tobytes()) is None
+        await bus.publish(Topics.CAPTURE_STATE, {"state": "listening"})
+        await _settle()
+        session = rec.current_dir
+        assert session is not None
+        pcm = np.array([0.0, 0.5, -0.5, 2.0], dtype=np.float32)
+        clip = await rec.record_audio("3f2a9c1e-uuid", pcm.tobytes())
+        assert clip == session / "audio" / "3f2a9c1e-uuid.wav"
+        # Ids never become paths outside audio/.
+        assert await rec.record_audio("../../evil", pcm.tobytes()) is None
+        await bus.publish(Topics.CAPTURE_STATE, {"state": "stopped"})
+        await _settle()
+    finally:
+        await rec.close()
+
+    with wave.open(str(clip), "rb") as wav:
+        assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16000)
+        frames = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+    # Clipped to [-1, 1] and scaled to int16.
+    assert frames.tolist() == [0, 16383, -16383, 32767]
+    assert [p.name for p in (session / "audio").iterdir()] == ["3f2a9c1e-uuid.wav"]
+    meta = json.loads((session / "meta.json").read_text("utf-8"))
+    assert meta["counts"]["audio"] == 1
+
+
+async def test_audio_off_writes_nothing(tmp_path: Path) -> None:
+    bus = EventBus()
+    rec = SessionRecorder(bus, _config(tmp_path))
+    await rec.open()
+    try:
+        await bus.publish(Topics.CAPTURE_STATE, {"state": "listening"})
+        await _settle()
+        session = rec.current_dir
+        assert session is not None
+        assert await rec.record_audio("u1", np.zeros(160, np.float32).tobytes()) is None
+        assert not (session / "audio").exists()
+    finally:
+        await rec.close()

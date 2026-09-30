@@ -109,6 +109,11 @@ def build_api_router(ctx: Context) -> APIRouter:
             "collab": collab_block,
             "topic": topic,
             "capture": capture,
+            # The heads-up message has to say when audio clips are kept.
+            "recording": {
+                "audio": ctx.config.recording.enabled and ctx.config.recording.audio,
+                "retention_days": ctx.config.recording.retention_days,
+            },
             "version": "0.1.0",
         }
 

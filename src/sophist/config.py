@@ -602,14 +602,19 @@ class RecordingConfig(BaseModel):
     `<dir>/<local-timestamp>/` with `meta.json` (masked config snapshot),
     `transcript.jsonl` (every transcript.utterance) and `events.jsonl`
     (every collab.* and brain.* event). Feedback votes land in
-    `feedback.jsonl`. Transcript text only — audio is never written unless
-    `audio: true` (reserved for the STT bench; not wired yet).
+    `feedback.jsonl`. Transcript text only unless `audio: true`, which
+    also writes `audio/<utterance id>.wav` for every utterance (the exact
+    PCM it was transcribed from) so STT backends can be compared on real
+    calls.
     """
 
     enabled: bool = True
     # Relative paths resolve against the current working directory (the
     # repo root when launched via `uv run sophist start`). Gitignored.
     dir: str = "sessions"
+    # Keep a WAV clip of every utterance (16 kHz mono, ~115 MB per hour of
+    # speech). Other people's voices: the Discord notice and the heads-up
+    # message say so while this is on. Only takes effect with enabled.
     audio: bool = False
     # Sessions older than this many days are deleted at startup and when a
     # new session starts. 0 keeps them forever. Transcripts are other

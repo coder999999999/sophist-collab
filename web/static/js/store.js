@@ -56,6 +56,7 @@ export function createStore() {
 
     // session / connection
     capture: { state: "stopped" },
+    recording: null, // {audio, retention_days} from /api/state
     devices: null,
     connection: "connecting",
     loadedMidSession: false,
@@ -105,6 +106,7 @@ export function createStore() {
       if (!utts.length || !prevIds.has(utts[0].id)) store.breaks = new Map();
 
       if (snap.capture) store.capture = snap.capture;
+      if (snap.recording) store.recording = snap.recording;
       if (snap.goal) store.goal = { ...store.goal, ...snap.goal };
       store.settings = snap.settings || store.settings;
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;

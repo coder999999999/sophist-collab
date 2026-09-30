@@ -413,3 +413,20 @@ def test_recording_nickname_fits_discords_limit() -> None:
     assert recording_nickname("[TRANSCRIBING]", "Sophist") == "[TRANSCRIBING] Sophist"
     assert len(recording_nickname("[TRANSCRIBING]", "x" * 40)) == 32
     assert recording_nickname("[TRANSCRIBING]", "[TRANSCRIBING] Sophist") == "[TRANSCRIBING] Sophist"
+
+
+def test_disclosure_says_when_audio_is_kept() -> None:
+    from sophist.config import DiscordBotConfig
+    from sophist.integrations.discord_bot.consent import disclosure_text
+
+    default = DiscordBotConfig().disclosure_message
+    assert disclosure_text(default, audio_saved=False, retention_days=30) == default
+
+    on = disclosure_text(default, audio_saved=True, retention_days=30)
+    assert "audio is not" not in on
+    assert "Transcripts and audio clips are saved there" in on
+    assert "kept for 30 days" in on
+
+    custom = disclosure_text("We transcribe this call.", audio_saved=True, retention_days=0)
+    assert custom.startswith("We transcribe this call. ")
+    assert "audio clips" in custom and "until they delete it" in custom

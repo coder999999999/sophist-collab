@@ -12,7 +12,8 @@ to delete it. For what you owe the people on your calls, read
 
 | What | Where | How long |
 |---|---|---|
-| Call audio | Memory only, while it's transcribed | Seconds. Never written to disk. |
+| Call audio | Memory only, while it's transcribed | Seconds. Not written to disk unless you turn on `recording.audio`. |
+| Audio clips (off by default) | `sessions/<timestamp>/audio/` | Only with `recording.audio: true`, for testing speech recognition. Same 30-day deletion as transcripts. |
 | Voice embeddings (who's speaking) | Memory only | Until you stop listening. Never written to disk or sent anywhere. |
 | Transcripts, notes, lookups, feedback votes | `sessions/<timestamp>/` | 30 days by default (`recording.retention_days`), then deleted automatically |
 | LLM call log (dev console) | Memory only | Last 200 calls, until you quit |

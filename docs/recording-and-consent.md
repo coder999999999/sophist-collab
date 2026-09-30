@@ -18,6 +18,12 @@ recording, and **getting consent is on you**.
 3. Don't keep transcripts longer than you need them. Sessions are
    deleted after 30 days by default (`recording.retention_days`), and
    `sophist forget` deletes them all now.
+4. Audio is off by default. `recording.audio: true` keeps a WAV clip
+   of every utterance so speech recognition can be tested on real
+   calls. That's everyone's voice, and in some places (Illinois BIPA,
+   the GDPR) a voice recording counts as more sensitive than text.
+   The Discord notice and the heads-up message say so while it's on.
+   Turn it on for the calls you need, then off again.
 
 ## United States
 

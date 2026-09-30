@@ -44,6 +44,7 @@ def _make_ctx() -> SimpleNamespace:
         turn_aggregator=turn_aggregator,
         pipeline=MagicMock(),  # only asserted-on by `assert ctx.pipeline is not None`
         metrics=None,
+        recorder=SimpleNamespace(record_audio=AsyncMock()),
     )
 
 
@@ -68,6 +69,9 @@ async def test_mic_chunk_emits_user_label_and_mic_source():
     assert payload["source"] == "mic"
     assert payload["display_name"] == "You"
     assert payload["is_user"] is True
+
+    # With recording.audio on, the clip is saved under the utterance's id.
+    ctx.recorder.record_audio.assert_awaited_once_with(payload["id"], _silence_chunk_bytes())
 
 
 @pytest.mark.asyncio

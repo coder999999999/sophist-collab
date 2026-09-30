@@ -7,6 +7,10 @@ Every capture session becomes a directory the bench (WP3) can replay:
         transcript.jsonl  one transcript.utterance payload per line
         events.jsonl      every collab.* and brain.* event: {"topic","data","ts"}
         feedback.jsonl    play votes from POST /api/collab/feedback (WP9)
+        audio/<id>.wav    only with `recording.audio: true`: the exact PCM
+                          each utterance was transcribed from, named by the
+                          utterance id in transcript.jsonl (16 kHz mono
+                          int16). For `scripts/stt_eval` on real calls.
 
 The recorder is always subscribed to the bus (wildcard) and follows
 `capture.state`: "listening" opens a new session directory, "stopped"
@@ -14,8 +18,11 @@ closes it. Because a single subscription sees events in publish order,
 every utterance published after the "listening" state lands in the new
 session — no race with the orchestrator.
 
-Transcript text only. Audio is never written (`recording.audio` is
-reserved for the STT bench and not wired yet).
+Transcript text only by default. Audio is written only when
+`recording.audio` is true; the orchestrators hand each utterance's PCM to
+`record_audio()` right after publishing it. Audio clips are other people's
+voices: they follow the same retention and `sophist forget` as transcripts,
+and the Discord disclosure and heads-up message say they're being kept.
 
 Retention: sessions older than `recording.retention_days` are deleted when
 the recorder opens and whenever a new session starts. `sophist forget`
@@ -29,10 +36,12 @@ import asyncio
 import json
 import re
 import shutil
+import wave
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
+import numpy as np
 import structlog
 
 from .config import Config, masked_config_dump
@@ -44,6 +53,9 @@ _EVENT_PREFIXES = ("collab.", "brain.")
 _STAMP_FORMAT = "%Y-%m-%dT%H-%M-%S"
 # `<stamp>` or `<stamp>-<n>` for same-second collisions (see start_session).
 _SESSION_DIR = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:-\d+)?$")
+# Utterance ids are UUIDs; anything else never becomes a file name.
+_CLIP_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+AUDIO_SAMPLE_RATE = 16000
 
 
 def session_dirs(root: Path) -> list[Path]:
@@ -104,7 +116,7 @@ class SessionRecorder:
         self._transcript: IO[str] | None = None
         self._events: IO[str] | None = None
         self._meta: dict[str, Any] = {}
-        self._counts = {"utterances": 0, "events": 0, "feedback": 0}
+        self._counts = _zero_counts()
 
     # ── Lifecycle ───────────────────────────────────────────────────────────
 
@@ -160,7 +172,7 @@ class SessionRecorder:
             )
             raise
         self._dir = path
-        self._counts = {"utterances": 0, "events": 0, "feedback": 0}
+        self._counts = _zero_counts()
         self._meta = {
             "started_at": _utc_now(),
             "stopped_at": None,
@@ -168,6 +180,8 @@ class SessionRecorder:
             "config": masked_config_dump(self._config),
         }
         self._write_meta()
+        if self._rec_cfg.audio:
+            (path / "audio").mkdir()
         # Line-buffered so a crash loses at most the line being written.
         self._transcript = (path / "transcript.jsonl").open("a", encoding="utf-8", buffering=1)
         self._events = (path / "events.jsonl").open("a", encoding="utf-8", buffering=1)
@@ -206,6 +220,32 @@ class SessionRecorder:
         line = {"topic": topic, "data": payload, "ts": _utc_now()}
         self._events.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
         self._counts["events"] += 1
+
+    async def record_audio(
+        self, utterance_id: str, pcm: bytes, sample_rate: int = AUDIO_SAMPLE_RATE
+    ) -> Path | None:
+        """Save the float32 mono PCM an utterance was transcribed from as
+        `audio/<utterance_id>.wav`. No-op (None) unless `recording.audio` is
+        on and a session is open. Never raises: a failed clip is logged and
+        capture carries on."""
+        if not self._rec_cfg.audio or self._dir is None:
+            return None
+        if not _CLIP_ID.match(utterance_id):
+            logger.warning("recording.audio_bad_id", utterance_id=utterance_id)
+            return None
+        path = self._dir / "audio" / f"{utterance_id}.wav"
+        try:
+            await asyncio.to_thread(_write_wav, path, pcm, sample_rate)
+        except Exception as e:
+            logger.warning(
+                "recording.audio_write_failed",
+                path=str(path),
+                error=str(e),
+                hint="Check free disk space and that recording.dir is writable, or set recording.audio: false.",
+            )
+            return None
+        self._counts["audio"] += 1
+        return path
 
     def append_feedback(self, record: dict[str, Any]) -> bool:
         """Append one vote to feedback.jsonl. False when not recording."""
@@ -258,6 +298,20 @@ class SessionRecorder:
             json.dumps(self._meta, indent=2, ensure_ascii=False, default=str),
             encoding="utf-8",
         )
+
+
+def _zero_counts() -> dict[str, int]:
+    return {"utterances": 0, "events": 0, "feedback": 0, "audio": 0}
+
+
+def _write_wav(path: Path, pcm: bytes, sample_rate: int) -> None:
+    samples = np.frombuffer(pcm, dtype=np.float32)
+    ints = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2")
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(ints.tobytes())
 
 
 def _utc_now() -> str:

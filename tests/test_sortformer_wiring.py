@@ -163,6 +163,7 @@ def _ctx(diarizer: Any, bus: EventBus) -> SimpleNamespace:
         turn_aggregator=None,
         collab_pipeline=None,
         metrics=None,
+        recorder=None,
     )
 
 

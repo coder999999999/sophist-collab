@@ -30,7 +30,13 @@ import structlog
 from ...config import DiscordBotConfig
 from ...event_bus import EventBus, Topics
 from .audio_router import AudioRouter
-from .consent import DisclosureError, post_disclosure, restore_nickname, set_recording_nickname
+from .consent import (
+    DisclosureError,
+    disclosure_text,
+    post_disclosure,
+    restore_nickname,
+    set_recording_nickname,
+)
 from .poster import ResultPoster
 from .voice import (
     join_voice_channel,
@@ -227,9 +233,14 @@ class DiscordBotClient:
 
         # Tell the channel. Required by Discord's developer terms and by
         # all-party-consent laws, so it fails closed: no notice, no bot.
+        recording = self.ctx.config.recording
         posted = await post_disclosure(
             self._bot,
-            self.config.disclosure_message,
+            disclosure_text(
+                self.config.disclosure_message,
+                audio_saved=recording.enabled and recording.audio,
+                retention_days=recording.retention_days,
+            ),
             self.config.disclosure_text_channel_id,
             voice_channel=channel,
             reply_ctx=reply_ctx,

@@ -62,6 +62,7 @@ def _orch(rpc: DiscordRPCClient, segments: list[SpeakerSegment], bus: EventBus) 
         turn_aggregator=None,
         collab_pipeline=None,
         metrics=None,
+        recorder=None,
     )
     return CaptureOrchestrator(ctx)  # type: ignore[arg-type]
 

@@ -246,6 +246,11 @@ async def _run(ctx: Context) -> None:
     await ctx.recorder.open()
     if cfg.recording.enabled:
         console.print(f"[green]✓[/green] Session recording on → {cfg.recording.dir}/")
+        if cfg.recording.audio:
+            console.print(
+                f"[yellow]![/yellow] Audio clips are saved too ({cfg.recording.dir}/<session>/audio/). "
+                "That's everyone's voice: tell the call. Set recording.audio: false when you're done testing."
+            )
 
     # Discord RPC: optional, fails open. If the user configured Discord
     # credentials we attempt to connect; if Discord isn't running, we log

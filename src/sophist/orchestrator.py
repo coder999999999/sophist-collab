@@ -510,6 +510,8 @@ class CaptureOrchestrator:
                     "is_user": utterance.speaker_label == USER_LABEL,
                 },
             )
+            if ctx.recorder is not None:
+                await ctx.recorder.record_audio(str(utterance.id), seg_audio.tobytes())
 
             # Route the utterance to the turn aggregator. The aggregator
             # buffers same-speaker chunks and fires analysis on the whole
@@ -629,6 +631,8 @@ class CaptureOrchestrator:
                 "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
+        if ctx.recorder is not None:
+            await ctx.recorder.record_audio(str(utterance.id), chunk_bytes)
 
         # Route through the turn aggregator (same path as the full-chunk
         # flow) so bypass utterances get folded into the same turn as
@@ -705,6 +709,8 @@ class CaptureOrchestrator:
                 "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
+        if ctx.recorder is not None:
+            await ctx.recorder.record_audio(str(utterance.id), chunk_bytes)
         logger.info("mic.utterance_published", id=str(utterance.id))
 
         if ctx.turn_aggregator is not None:

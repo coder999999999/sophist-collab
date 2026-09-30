@@ -331,7 +331,9 @@ and `PRIVACY.md`):
 - The Discord bot posts a public notice on join and wears a
   `[TRANSCRIBING]` nickname; it refuses to run if it can't do either.
 - Transcripts auto-delete after `recording.retention_days` (30);
-  `sophist forget` deletes them all. Audio is never written.
+  `sophist forget` deletes them all. Audio is written only with the
+  opt-in `recording.audio` (per-utterance clips for STT evaluation),
+  under the same retention; the bot's notice and the heads-up say so.
 - Voice embeddings stay in memory for the session only (Illinois
   BIPA treats voiceprints as biometric data). Persisting them would
   need opt-in, a notice and a delete control.

@@ -26,6 +26,15 @@ No recorded sessions existed yet, so the audio is synthetic
 - Two conditions: `clean` (raw TTS) and `degraded` (300 to 3400 Hz band-limit
   plus brown noise at 12 dB SNR, a rough proxy for a bad call leg).
 
+**Blind spot: accents.** Every SAPI voice is a native English speaker, and
+Parakeet v2 was picked on this set. Real Discord calls with European and
+other non-native speakers came out much worse (2026-09-29). To measure
+that, turn on `recording.audio: true` for a call: every utterance is saved
+as `sessions/<ts>/audio/<utterance id>.wav`, the exact 16 kHz audio it was
+transcribed from, next to the hypothesis in `transcript.jsonl`. Correct a
+sample of those lines by hand to get references; feeding them to
+`bench_stt.py` is the next step.
+
 Reproduce: `uv run python scripts/stt_eval/build_eval_set.py` then
 `uv run python scripts/stt_eval/bench_stt.py`. Generated WAVs and results go
 to `scripts/stt_eval/out/` (gitignored).

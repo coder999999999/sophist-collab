@@ -118,6 +118,7 @@ async function fetchSnapshot(transport) {
   const legacy = state?.collab || null;
   return {
     capture: state?.capture || null,
+    recording: state?.recording || null,
     topic: topic?.topic ? topic : state?.topic || null,
     utterances: Array.isArray(utts?.utterances) ? utts.utterances : [],
     plays: Array.isArray(plays?.plays) ? plays.plays : [],

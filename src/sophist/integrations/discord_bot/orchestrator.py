@@ -297,6 +297,8 @@ class BotCaptureOrchestrator:
                 "is_user": bool(self._self_user_id) and user_id == self._self_user_id,
             },
         )
+        if ctx.recorder is not None:
+            await ctx.recorder.record_audio(str(utterance.id), chunk.pcm)
 
         if ctx.turn_aggregator is not None:
             await ctx.turn_aggregator.add(utterance)
