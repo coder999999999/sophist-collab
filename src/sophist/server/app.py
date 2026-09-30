@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from pathlib import Path
 
@@ -32,6 +33,38 @@ class RevalidatingStaticFiles(StaticFiles):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """StaticFiles under /v/<build>/: the URL changes whenever the files do."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
+def build_id(static_dir: Path) -> str:
+    """Hash of every UI script and stylesheet; changes on any upgrade."""
+    digest = hashlib.sha256()
+    for sub in ("js", "css"):
+        for f in sorted((static_dir / sub).rglob("*")):
+            if f.is_file():
+                digest.update(f.relative_to(static_dir).as_posix().encode())
+                digest.update(f.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def versioned_index(html: str, build: str) -> str:
+    """Point index.html's entry script and stylesheet at /v/<build>/.
+
+    Relative imports resolve against the importing module's URL, so every
+    module the page loads comes from the same build. A browser can then never
+    link a new module against an old one it still has cached; hand-bumped
+    ?v= queries on single imports can't guarantee that.
+    """
+    return html.replace('src="js/', f'src="/v/{build}/js/').replace('href="css/', f'href="/v/{build}/css/')
 
 
 def create_app(ctx: Context, static_dir: Path) -> FastAPI:
@@ -66,12 +99,16 @@ def create_app(ctx: Context, static_dir: Path) -> FastAPI:
     # than by StaticFiles so it can carry the token.
     index = static_dir / "index.html"
     if index.exists():
+        build = build_id(static_dir)
+        app.state.build_id = build
 
         @app.get("/", include_in_schema=False)
         @app.get("/index.html", include_in_schema=False)
         async def index_page() -> HTMLResponse:
-            html = render_index(index.read_text(encoding="utf-8"), token)
+            html = render_index(versioned_index(index.read_text(encoding="utf-8"), build), token)
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+        app.mount(f"/v/{build}", ImmutableStaticFiles(directory=static_dir), name="versioned")
 
     if static_dir.exists():
         app.mount("/", RevalidatingStaticFiles(directory=static_dir, html=True), name="static")

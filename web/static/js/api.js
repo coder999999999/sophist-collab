@@ -41,6 +41,17 @@ async function readDetail(r) {
   return text.slice(0, 200) || `Request failed (HTTP ${r.status}).`;
 }
 
+// A restarted server has a new token (and maybe new code). A page left open
+// across the restart would keep failing on its old token, so reload it.
+async function reloadIfServerRestarted() {
+  if (!TOKEN) return;
+  try {
+    const html = await (await fetch("/", { cache: "no-store" })).text();
+    const now = html.match(/<meta name="sophist-token" content="([^"]+)"/)?.[1];
+    if (now && now !== TOKEN) location.reload();
+  } catch { /* server still down; the reconnect loop retries */ }
+}
+
 export function createLiveTransport() {
   let ws = null;
   let backoff = 800;
@@ -60,6 +71,7 @@ export function createLiveTransport() {
     });
     ws.addEventListener("close", () => {
       handlers.onClose?.();
+      reloadIfServerRestarted();
       setTimeout(open, backoff);
       backoff = Math.min(backoff * 2, 8000);
     });
