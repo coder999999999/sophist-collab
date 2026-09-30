@@ -11,6 +11,7 @@ from .event_bus import EventBus
 if TYPE_CHECKING:
     from .analysis.synthesizer import ConversationSynthesizer
     from .analysis.turn_aggregator import TurnAggregator
+    from .capture.app_capture import AppCapture
     from .capture.vad import VadSegmenter
     from .capture.windows import WasapiCapture
     from .diarization.embedder import SpeakerEmbedder
@@ -36,6 +37,9 @@ class Context:
     bus: EventBus
     capture_loopback: WasapiCapture | None = field(default=None, repr=False)
     capture_mic: WasapiCapture | None = field(default=None, repr=False)
+    # Per-app capture (sophist-capture.exe). None when the helper exe is
+    # missing; the orchestrator then listens to everything instead.
+    capture_app: AppCapture | None = field(default=None, repr=False)
     transcriber: Transcriber | None = field(default=None, repr=False)
     diarizer: Diarizer | None = field(default=None, repr=False)
     embedder: SpeakerEmbedder | None = field(default=None, repr=False)

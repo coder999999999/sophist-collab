@@ -15,6 +15,7 @@ import uvicorn
 from rich.console import Console
 from rich.table import Table
 
+from .capture.app_capture import HELPER_PATH, AppCapture, helper_available
 from .capture.vad import VadSegmenter
 from .capture.windows import WasapiCapture
 from .config import Config, DiarizationConfig, TranscriptionConfig, load_config
@@ -136,6 +137,10 @@ async def _run(ctx: Context) -> None:
     # even if their config has mic_device_index: null.
     ctx.capture_loopback = WasapiCapture(sample_rate=cfg.capture.sample_rate, kind="loopback")
     ctx.capture_mic = WasapiCapture(sample_rate=cfg.capture.sample_rate, kind="input")
+    if helper_available():
+        ctx.capture_app = AppCapture(sample_rate=cfg.capture.sample_rate)
+    else:
+        logger.warning("app_capture.helper_missing", path=str(HELPER_PATH))
 
     ctx.transcriber = build_transcriber(cfg.transcription)
     await ctx.transcriber.load()
