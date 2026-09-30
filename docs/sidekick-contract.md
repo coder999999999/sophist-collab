@@ -134,6 +134,12 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
+| `GET /api/collab/lookups` | | `{"sources":[{"id":"notes"\|"wikipedia"\|"web","label","hint","enabled":bool,"available":bool,"reason":str\|null}], "notes":{"path":str\|null,"state":"off"\|"waiting"\|"indexing"\|"ready"\|"empty"\|"failed","files","passages","error"}, "lookup_budget_per_minute":int, "glossary":[str]}` |
+| `PUT /api/collab/lookups` | any subset of `{"sources":[…], "notes_path":str\|null, "lookup_budget_per_minute":1–60, "glossary":[str]}` | the snapshot, or `400` with an actionable `detail` (folder not found, notes without a folder…). Applies live; picking a folder turns notes on and starts indexing |
+| `GET /api/privacy` | | `{"recording_enabled", "retention_days", "dir", "sessions":{"count","oldest","newest","bytes"}, "recording_now"}` |
+| `PUT /api/privacy` | `{"recording_enabled"?:bool, "retention_days"?:0–3650}` | the snapshot. Off closes the open session now; on starts with the next call |
+| `POST /api/privacy/forget` | | `{"deleted","failed","kept_current", …snapshot}`: deletes every saved session except the one being written |
+| `POST /api/privacy/open-folder` | | `204`; opens the sessions folder in File Explorer |
 | `GET /api/keys` | | `{"keys":[{"name":"OPENROUTER_API_KEY","label","used_for","url","source":"saved"\|"env"\|null,"hint":"…7f2c"\|null}]}`. Never returns a key |
 | `PUT /api/keys/{name}` | `{"value":str}` | the entry plus `"verified":true\|null` (null: couldn't reach the service). Checked with the service first; `400` with an actionable `detail` when it rejects the key. Saved to Windows Credential Manager as `Sophist/{name}`; publishes `brain.settings_changed` |
 | `DELETE /api/keys/{name}` | | the entry (may fall back to the env var); publishes `brain.settings_changed` |
@@ -143,7 +149,7 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `POST /api/capture/start` | existing, plus `"app":str\|null` (exe name) | existing; `400` with an actionable `detail` when that app isn't running. On Windows too old for it, starts on everything and publishes an `error` |
 | `GET /api/devices`, `POST /api/capture/stop`, `/api/speakers*` | | existing |
 
-An accepted `PUT /api/brain/settings` (and a `PUT /api/collab/goal` that changes `text` or `chattiness`) is saved to `config/settings.yaml`, which `load_config` lays over `config/config.yaml` at the next start. Only the changed keys are written. `mode_override` and `tone_override` are per conversation and are not saved. If the write fails, the change still applies and an `error` event (`source: "settings"`) says it won't survive a restart.
+An accepted `PUT /api/brain/settings` (and a `PUT /api/collab/goal` that changes `text` or `chattiness`, and any change through `PUT /api/collab/lookups` or `PUT /api/privacy`) is saved to `config/settings.yaml`, which `load_config` lays over `config/config.yaml` at the next start. Only the changed keys are written. `mode_override` and `tone_override` are per conversation and are not saved. If the write fails, the change still applies and an `error` event (`source: "settings"`) says it won't survive a restart.
 
 `GET /api/brain/settings`:
 ```json

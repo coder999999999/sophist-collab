@@ -10,7 +10,7 @@
 //             &discord=1         pretend Discord RPC is connected (presence, speaking names)
 
 import { ApiError } from "./api.js";
-import { snippet } from "./dom.js";
+import { snippet, toast } from "./dom.js";
 import { isBackchannel } from "./logic/transcript.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
@@ -64,6 +64,15 @@ export async function createDemoTransport(params) {
     capture: { state: "stopped", device_name: "" },
     wrap: null,
     prizes: { prizes: [], changed: [], utterance_id: null },
+    // Settings → Lookups and Privacy. A notes folder containing "missing"
+    // is rejected; any other path indexes in about two seconds.
+    lookups: {
+      sources: ["wikipedia"], notes_path: null, notes_state: "off", budget: 6, glossary: ["Atlas", "Priya"],
+    },
+    privacy: {
+      recording_enabled: true, retention_days: 30, dir: String.raw`C:\Users\you\sophist-collab\sessions`,
+      sessions: { count: 12, oldest: "2026-09-02T10:14:00", newest: "2026-09-29T16:40:00", bytes: 1_380_000 },
+    },
     // Settings → Keys. OpenRouter comes from the environment so the cloud
     // presets work; the rest start empty. A key starting "bad" is rejected.
     keys: [
@@ -440,6 +449,10 @@ export async function createDemoTransport(params) {
         return clone(srv.settings);
       case "/api/keys":
         return { keys: clone(srv.keys) };
+      case "/api/collab/lookups":
+        return lookupsSnapshot();
+      case "/api/privacy":
+        return privacySnapshot();
       case "/api/brain/ledger":
         return ledger();
       case "/api/devices":
@@ -645,6 +658,76 @@ export async function createDemoTransport(params) {
     return { ok: true, source: "wasapi" };
   }
 
+  const SOURCE_INFO = {
+    notes: ["Your notes", "Markdown files in a folder on this PC."],
+    wikipedia: ["Wikipedia", "Looks up names and terms on Wikipedia."],
+    web: ["Web", "Web search."],
+  };
+
+  function lookupsSnapshot() {
+    const L = srv.lookups;
+    return {
+      sources: Object.entries(SOURCE_INFO).map(([id, [label, hint]]) => ({
+        id, label, hint,
+        enabled: L.sources.includes(id) && (id !== "notes" || !!L.notes_path),
+        available: id !== "notes" || !!L.notes_path,
+        reason: id === "notes" && !L.notes_path ? "Pick a notes folder first." : null,
+      })),
+      notes: { path: L.notes_path, state: L.notes_path ? L.notes_state : "off", files: L.notes_state === "ready" ? 38 : 0, passages: L.notes_state === "ready" ? 412 : 0, error: null },
+      lookup_budget_per_minute: L.budget,
+      glossary: [...L.glossary],
+    };
+  }
+
+  function putLookups(body = {}) {
+    const L = srv.lookups;
+    if ("notes_path" in body) {
+      const p = body.notes_path;
+      if (p && p.includes("missing")) throw new ApiError(400, `${p} isn't a folder on this PC. Copy the path from File Explorer's address bar.`);
+      if (p && !/^[A-Za-z]:\\/.test(p)) throw new ApiError(400, String.raw`Use the full folder path, like C:\Users\you\Documents\Notes.`);
+      if (p && p !== L.notes_path) {
+        L.notes_state = "indexing";
+        setTimeout(() => { L.notes_state = "ready"; }, 2200);
+        if (!L.sources.includes("notes") && !body.sources) L.sources = ["notes", ...L.sources];
+      }
+      if (!p) L.sources = L.sources.filter((s) => s !== "notes");
+      L.notes_path = p || null;
+    }
+    if (body.sources) {
+      if (body.sources.includes("notes") && !L.notes_path) throw new ApiError(400, "Pick a notes folder before turning on your notes.");
+      L.sources = [...body.sources];
+    }
+    if ("lookup_budget_per_minute" in body) {
+      const n = body.lookup_budget_per_minute;
+      if (!Number.isInteger(n) || n < 1 || n > 60) throw new ApiError(400, "Look-ups per minute must be a whole number from 1 to 60.");
+      L.budget = n;
+    }
+    if (body.glossary) {
+      const seen = new Set();
+      L.glossary = body.glossary.map((t) => t.trim()).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
+    }
+    return lookupsSnapshot();
+  }
+
+  function privacySnapshot() {
+    return { ...clone(srv.privacy), recording_now: srv.capture.state === "listening" && srv.privacy.recording_enabled };
+  }
+
+  function putPrivacy(body = {}) {
+    if (typeof body.recording_enabled === "boolean") srv.privacy.recording_enabled = body.recording_enabled;
+    if (Number.isInteger(body.retention_days)) srv.privacy.retention_days = body.retention_days;
+    return privacySnapshot();
+  }
+
+  function forget() {
+    const now = privacySnapshot().recording_now;
+    const deleted = srv.privacy.sessions.count - (now ? 1 : 0);
+    srv.privacy.sessions = now
+      ? { count: 1, oldest: srv.privacy.sessions.newest, newest: srv.privacy.sessions.newest, bytes: 24_000 }
+      : { count: 0, oldest: null, newest: null, bytes: 0 };
+    return { deleted, failed: 0, kept_current: now, ...privacySnapshot() };
+  }
+
   // The provider a key unlocks, so saving or removing it flips availability
   // the way the real server's brain.settings_changed does.
   const KEY_PROVIDER = { OPENROUTER_API_KEY: "openrouter", OPENAI_API_KEY: "openai" };
@@ -682,6 +765,15 @@ export async function createDemoTransport(params) {
         return putGoal(body);
       case "PUT /api/brain/settings":
         return putSettings(body);
+      case "PUT /api/collab/lookups":
+        return putLookups(body);
+      case "PUT /api/privacy":
+        return putPrivacy(body);
+      case "POST /api/privacy/forget":
+        return forget();
+      case "POST /api/privacy/open-folder":
+        toast("Demo: this would open the sessions folder in File Explorer.");
+        return null;
       case "POST /api/brain/act":
         return act(body);
       case "POST /api/collab/feedback":

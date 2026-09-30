@@ -1,5 +1,6 @@
 // Settings dialog (gear in the top bar). A section list on the left
-// (Conversation, Audio, Models, Keys, Display, Advanced) and one section at a
+// (Conversation, Audio, Models, Lookups, Keys, Privacy, Display, Advanced)
+// and one section at a
 // time on the right. Every control saves as soon as it changes: goal,
 // chattiness and model choices go to the server, which keeps them in
 // config/settings.yaml across restarts; audio and display choices are
@@ -7,7 +8,7 @@
 
 import { $, h, icon, closePopover, isPopoverOpen, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
-import { fillCallAudio, fillDeviceSelect } from "./capture.js";
+import { cloudProviders, copyHeadsUp, fillCallAudio, fillDeviceSelect, laneWords } from "./capture.js";
 import { parseCallAudio } from "./logic/apps.js";
 import { toggleDevConsole } from "./dev-console.js?v=10";
 import { WRAP_KEY } from "./logic/wrap.js";
@@ -191,6 +192,83 @@ export function initSettings(ctx) {
     el.keysList = h("div", { class: "set-keys" });
     el.keysMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't manage keys yet (GET /api/keys is missing). Use setx in PowerShell for now." });
 
+    // Lookups: filled from GET /api/collab/lookups when the section opens.
+    el.src = {};
+    const sourceItems = [
+      ["notes", "Your notes", "Markdown files in a folder on this PC. Searched locally; nothing leaves the PC."],
+      ["wikipedia", "Wikipedia", "Looks up names and terms on Wikipedia."],
+      ["web", "Web", "Brave Search with a key (Settings → Keys), else a DuckDuckGo scrape that often gets blocked."],
+    ].map(([id, label, hint]) => {
+      const t = toggle(`set-src-${id}`, label, hint, () => saveSources());
+      el.src[id] = t.input;
+      return t.item;
+    });
+    el.notesPath = h("input", { id: "set-notes-path", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\Users\\you\\Documents\\Notes" });
+    el.notesPath.addEventListener("change", () => putLookups({ notes_path: el.notesPath.value.trim() || null }, el.notesStatus));
+    el.notesPath.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.notesPath.blur(); } });
+    el.notesStatus = h("span", { class: "set-status", role: "status" });
+    el.notesInfo = h("p", { class: "set-hint" });
+    el.budget = h("input", { id: "set-budget", type: "number", min: "1", max: "60", step: "1", inputmode: "numeric", class: "set-number" });
+    el.budgetStatus = h("span", { class: "set-status", role: "status" });
+    el.budget.addEventListener("change", () => {
+      const n = Number(el.budget.value);
+      putLookups({ lookup_budget_per_minute: Number.isInteger(n) ? n : 0 }, el.budgetStatus);
+    });
+    el.glossary = h("textarea", { id: "set-glossary", rows: "5", spellcheck: "false", placeholder: "Atlas\nJev\nPriya Raman" });
+    el.glossaryStatus = h("span", { class: "set-status", role: "status" });
+    el.glossary.addEventListener("change", () => putLookups({ glossary: parseTerms(el.glossary.value) }, el.glossaryStatus));
+    el.lookupsError = h("p", { class: "set-error", role: "alert", hidden: true });
+    el.lookupsMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't change lookups yet (GET /api/collab/lookups is missing). Edit config.yaml for now." });
+    el.lookupsBody = h("div", { class: "set-panel-body" },
+      h("div", { class: "set-items" }, ...sourceItems),
+      h("div", { class: "set-field-block" },
+        h("label", { class: "set-label", for: "set-notes-path" }, "Notes folder"),
+        el.notesPath,
+        h("div", { class: "set-row" }, el.notesInfo, el.notesStatus)),
+      field("Look-ups per minute", el.budget, { forId: "set-budget", hint: "Automatic look-ups, at normal chattiness. The ones you tap don't count.", status: el.budgetStatus }),
+      field("Names and terms", el.glossary, { forId: "set-glossary", hint: "One per line. Names speech-to-text mishears; the recap and plays use these spellings.", status: el.glossaryStatus }),
+      el.lookupsError);
+
+    // Privacy: filled from GET /api/privacy when the section opens.
+    const rec = toggle("set-rec", "Save transcripts", "Keep each call's transcript on this PC so you can look back. Audio is never saved.",
+      (on) => putPrivacy({ recording_enabled: on }));
+    el.rec = rec.input;
+    el.retention = h("select", { id: "set-retention" });
+    el.retention.addEventListener("change", () => putPrivacy({ retention_days: Number(el.retention.value) }));
+    el.sessionsInfo = h("p", { class: "set-hint" });
+    el.privacyStatus = h("span", { class: "set-status", role: "status" });
+    const openFolder = h("button", { class: "btn btn-quiet", type: "button" }, "Open folder");
+    openFolder.addEventListener("click", async () => {
+      try {
+        await transport.send("POST", "/api/privacy/open-folder");
+      } catch (err) {
+        toast(`Couldn't open the folder: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+      }
+    });
+    el.forgetBtn = h("button", { class: "btn btn-quiet btn-danger", type: "button" }, "Delete all transcripts…");
+    el.forgetConfirm = h("div", { class: "set-confirm", role: "group", "aria-label": "Confirm delete", hidden: true });
+    el.forgetBtn.addEventListener("click", () => confirmForget());
+    el.cloudInfo = h("p", { class: "set-hint" });
+    const toModels = h("button", { class: "btn-link", type: "button", onClick: () => { show("models"); tabs.models.focus(); } }, "Change in Models");
+    const copyBtn = h("button", { class: "btn btn-quiet", type: "button" }, icon("copy", 14), "Copy");
+    copyBtn.addEventListener("click", () => copyHeadsUp(ctx));
+    el.privacyError = h("p", { class: "set-error", role: "alert", hidden: true });
+    el.privacyMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't change privacy settings yet (GET /api/privacy is missing). Edit recording: in config.yaml, and use sophist forget." });
+    el.privacyBody = h("div", { class: "set-panel-body" },
+      h("div", { class: "set-items" }, rec.item),
+      field("Keep transcripts for", el.retention, { forId: "set-retention", hint: "Older ones are deleted when Sophist starts and when a call starts.", status: el.privacyStatus }),
+      h("div", { class: "set-field-block" },
+        h("span", { class: "set-label", text: "Saved transcripts" }),
+        el.sessionsInfo,
+        h("div", { class: "set-actions" }, openFolder, el.forgetBtn),
+        el.forgetConfirm),
+      h("div", { class: "set-field-block" },
+        h("span", { class: "set-label", text: "Cloud" }),
+        h("p", { class: "set-hint" }, el.cloudInfo, " ", toModels)),
+      h("div", { class: "set-items" },
+        actionItem("Heads-up message", "A message for the call chat: that you're transcribing, what's kept, and where text goes.", copyBtn)),
+      el.privacyError);
+
     // Display
     const theme = segmented("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], "set-theme-label", (v) => {
       storageSet(THEME_KEY, v);
@@ -252,8 +330,12 @@ export function initSettings(ctx) {
         el.audioHint),
       panel("models", "Which models write the recap, plays and look-ups. Saved on this PC and kept after a restart.",
         el.modelsBody, el.modelsMissing),
+      panel("lookups", "Where Sophist looks things up, and the names it should spell right. Saved on this PC and kept after a restart.",
+        el.lookupsBody, el.lookupsMissing),
       panel("keys", "Keys for cloud services. Stored in Windows Credential Manager for your Windows account, never in config files or logs. Each key is checked with its service before it's saved.",
         el.keysList, el.keysMissing),
+      panel("privacy", "What's kept on this PC and what leaves it. Saved on this PC and kept after a restart.",
+        el.privacyBody, el.privacyMissing),
       panel("display", "How the conversation looks. Kept in this browser.",
         field("Theme", theme.group, { labelId: "set-theme-label" }),
         h("div", { class: "set-items" }, wrap.item, strip.item, costs.item)),
@@ -280,6 +362,8 @@ export function initSettings(ctx) {
     }
     panels[current].parentElement.scrollTop = 0;
     if (current === "keys") loadKeys();
+    if (current === "lookups") loadLookups();
+    if (current === "privacy") loadPrivacy();
   }
 
   // ── Keys ──────────────────────────────────────────────────────────────────
@@ -366,6 +450,152 @@ export function initSettings(ctx) {
     const next = keyRow(k, note);
     row.replaceWith(next);
     next.querySelector("input").focus({ preventScroll: true });
+  }
+
+  // ── Lookups ───────────────────────────────────────────────────────────────
+
+  let lookupsPoll = null;
+
+  async function loadLookups() {
+    const r = await transport.get("/api/collab/lookups");
+    el.lookupsMissing.hidden = !!r;
+    el.lookupsBody.hidden = !r;
+    if (r) fillLookups(r);
+  }
+
+  function fillLookups(r) {
+    for (const s of r.sources) {
+      const input = el.src[s.id];
+      if (!input) continue;
+      input.checked = s.enabled;
+      input.disabled = !s.available && !s.enabled;
+      input.title = s.reason || "";
+    }
+    if (document.activeElement !== el.notesPath) el.notesPath.value = r.notes.path || "";
+    el.notesInfo.textContent = notesLine(r.notes);
+    if (document.activeElement !== el.budget) el.budget.value = String(r.lookup_budget_per_minute);
+    if (document.activeElement !== el.glossary) el.glossary.value = r.glossary.join("\n");
+    // Indexing takes a few seconds; check back while the section is open.
+    clearTimeout(lookupsPoll);
+    if (r.notes.state === "indexing") {
+      lookupsPoll = setTimeout(() => { if (dlg.open && current === "lookups") loadLookups(); }, 2000);
+    }
+  }
+
+  function notesLine(n) {
+    if (!n.path) return "Pick a folder of .md files to search your own notes.";
+    switch (n.state) {
+      case "waiting": return "Indexes on the first look-up.";
+      case "indexing": return "Indexing…";
+      case "ready": return `Indexed ${n.passages} ${n.passages === 1 ? "passage" : "passages"} from ${n.files} ${n.files === 1 ? "file" : "files"}.`;
+      case "empty": return "No markdown (.md) text in this folder.";
+      case "failed": return n.error || "Indexing failed; see the log.";
+      default: return "Your notes are off.";
+    }
+  }
+
+  // Names and terms: one per line; commas also split, for pasted lists.
+  function parseTerms(text) {
+    return text.split(/[\n,]/).map((t) => t.trim()).filter(Boolean);
+  }
+
+  function saveSources() {
+    const sources = Object.entries(el.src).filter(([, input]) => input.checked).map(([id]) => id);
+    putLookups({ sources }, null);
+  }
+
+  async function putLookups(body, statusEl) {
+    el.lookupsError.hidden = true;
+    try {
+      const r = await transport.send("PUT", "/api/collab/lookups", body);
+      if (r) fillLookups(r);
+      if (statusEl) flash(statusEl, "Saved");
+    } catch (err) {
+      el.lookupsError.textContent = err.status === 404 ? "This Sophist backend can't change lookups yet." : err.detail || err.message;
+      el.lookupsError.hidden = false;
+      const r = await transport.get("/api/collab/lookups");
+      if (r) fillLookups(r);
+    }
+  }
+
+  // ── Privacy ───────────────────────────────────────────────────────────────
+
+  const RETENTION = [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "1 year"], [0, "Until I delete them"]];
+
+  async function loadPrivacy() {
+    const r = await transport.get("/api/privacy");
+    el.privacyMissing.hidden = !!r;
+    el.privacyBody.hidden = !r;
+    fillCloud();
+    if (r) fillPrivacy(r);
+  }
+
+  function fillPrivacy(r) {
+    el.privacy = r;
+    el.rec.checked = r.recording_enabled;
+    const opts = RETENTION.some(([d]) => d === r.retention_days) ? RETENTION : [...RETENTION, [r.retention_days, `${r.retention_days} days`]];
+    el.retention.replaceChildren(...opts.map(([d, label]) => h("option", { value: String(d) }, label)));
+    el.retention.value = String(r.retention_days);
+    el.retention.disabled = !r.recording_enabled && r.sessions.count === 0;
+    const s = r.sessions;
+    el.sessionsInfo.replaceChildren(
+      s.count
+        ? `${s.count} ${s.count === 1 ? "session" : "sessions"} · ${fmtBytes(s.bytes)} · since ${fmtDay(s.oldest)}. `
+        : "None saved. ",
+      "In ", h("code", { text: r.dir }), ".",
+      r.recording_enabled ? "" : " Saving is off; nothing new is written.");
+    el.forgetBtn.disabled = s.count === 0 || (s.count === 1 && r.recording_now);
+    el.forgetConfirm.hidden = true;
+  }
+
+  function fillCloud() {
+    const cloud = cloudProviders(store.settings);
+    el.cloudInfo.textContent = cloud.length
+      ? `Transcript text (never audio) goes to ${cloud.map((c) => `${c.label} (${laneWords(c.lanes)})`).join(", ")}.`
+      : "All models are local. Nothing leaves this PC.";
+  }
+
+  function confirmForget() {
+    const r = el.privacy;
+    if (!r) return;
+    const n = r.sessions.count - (r.recording_now ? 1 : 0);
+    const yes = h("button", { class: "btn btn-danger-solid", type: "button" }, `Delete ${n} ${n === 1 ? "session" : "sessions"}`);
+    const no = h("button", { class: "btn btn-quiet", type: "button" }, "Cancel");
+    no.addEventListener("click", () => { el.forgetConfirm.hidden = true; el.forgetBtn.focus(); });
+    yes.addEventListener("click", async () => {
+      yes.disabled = true;
+      no.disabled = true;
+      try {
+        const out = await transport.send("POST", "/api/privacy/forget");
+        fillPrivacy(out);
+        const kept = out.kept_current ? " The call you're on keeps going." : "";
+        const failed = out.failed ? ` ${out.failed} couldn't be deleted; a file is probably open.` : "";
+        flash(el.privacyStatus, `Deleted ${out.deleted}.${kept}${failed}`, 6000);
+        el.forgetBtn.focus();
+      } catch (err) {
+        el.privacyError.textContent = err.detail || err.message;
+        el.privacyError.hidden = false;
+        el.forgetConfirm.hidden = true;
+      }
+    });
+    el.forgetConfirm.replaceChildren(
+      h("p", { class: "set-hint", text: `Permanently delete ${n} saved ${n === 1 ? "transcript" : "transcripts"}${r.recording_now ? " (not the call you're on)" : ""}? This can't be undone.` }),
+      h("div", { class: "set-actions" }, yes, no));
+    el.forgetConfirm.hidden = false;
+    no.focus();
+  }
+
+  async function putPrivacy(body) {
+    el.privacyError.hidden = true;
+    try {
+      const r = await transport.send("PUT", "/api/privacy", body);
+      if (r) fillPrivacy(r);
+      flash(el.privacyStatus, "Saved");
+    } catch (err) {
+      el.privacyError.textContent = err.status === 404 ? "This Sophist backend can't change privacy settings yet." : err.detail || err.message;
+      el.privacyError.hidden = false;
+      loadPrivacy();
+    }
   }
 
   function providerById(id) {
@@ -456,9 +686,20 @@ export function initSettings(ctx) {
 
   // ── Saves ─────────────────────────────────────────────────────────────────
 
-  function flash(statusEl, text) {
+  function flash(statusEl, text, ms = 2500) {
     statusEl.textContent = text;
-    setTimeout(() => { if (statusEl.textContent === text) statusEl.textContent = ""; }, 2500);
+    setTimeout(() => { if (statusEl.textContent === text) statusEl.textContent = ""; }, ms);
+  }
+
+  function fmtBytes(n) {
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function fmtDay(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   }
 
   async function putGoal(body, statusEl) {
@@ -577,7 +818,7 @@ export function initSettings(ctx) {
   store.on("goal", () => { if (built) fillGoal(); });
   store.on("devices", () => { if (built) fillAudio(); });
   store.on("capture", () => { if (built) fillAudio(); });
-  store.on("settings", () => { if (built) fillModelsSection(); });
+  store.on("settings", () => { if (built) { fillModelsSection(); fillCloud(); } });
   store.on("reset", () => { if (built && dlg.open) fillAll(); });
 
   return { open };

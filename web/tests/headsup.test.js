@@ -14,3 +14,13 @@ test("cloud lanes are named, once each", () => {
   assert.match(m, /sent to OpenRouter and OpenAI/);
   assert.doesNotMatch(m, /Nothing leaves/);
 });
+
+test("says how long transcripts are kept, or that nothing is saved", () => {
+  assert.match(headsUpMessage([], { days: 30 }), /saved there for 30 days; audio isn't/);
+  assert.match(headsUpMessage([], { days: 1 }), /for 1 day;/);
+  assert.match(headsUpMessage([], { days: 0 }), /saved there; audio isn't/);
+  const off = headsUpMessage(["OpenRouter"], { saved: false });
+  assert.match(off, /Nothing is saved, transcript or audio/);
+  assert.doesNotMatch(off, /saved there/);
+  assert.match(off, /sent to OpenRouter/);
+});

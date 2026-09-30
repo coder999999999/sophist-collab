@@ -4,7 +4,8 @@
 # NVIDIA RTX setup.
 #
 # Changes made in the app's Settings panel (models, cloud consent, goal,
-# chattiness) are saved to config/settings.yaml next to this file and
+# chattiness, lookups, glossary, transcript saving) are saved to
+# config/settings.yaml next to this file and
 # override the values here. Delete settings.yaml to go back to this file.
 
 capture:

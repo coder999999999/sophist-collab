@@ -36,6 +36,15 @@ class LookupBudget:
         self._clock = clock
         self._stamps: deque[float] = deque()
 
+    @property
+    def per_minute(self) -> int:
+        return self._per_minute
+
+    @per_minute.setter
+    def per_minute(self, value: int) -> None:
+        # Settings → Lookups; recent look-ups still count against the new cap.
+        self._per_minute = max(1, value)
+
     def allow(self, factor: float = 1.0) -> bool:
         """`factor` scales the cap for this call (chattiness); never below 1."""
         now = self._clock()

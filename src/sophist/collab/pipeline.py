@@ -31,6 +31,7 @@ from .fastlane import FastLane
 from .goal import Goal, GoalStore
 from .jev import JevClient
 from .lexicon import RoomLexicon
+from .lookups import LookupSettings
 from .ledger import BrainLedger
 from .providers import BrainSettings, LLMProvider, build_providers
 from .retrieval import LookupSource, build_sources
@@ -72,6 +73,8 @@ class CollabPipeline:
         brain = ctx_config.brain
         saved = ctx_config.user_settings_path
         persist = UserSettingsFile(saved, bus) if saved is not None else None
+        # One writer for settings.yaml; the privacy routes save through it too.
+        self.persist = persist
         self.settings = BrainSettings(
             brain,
             providers if providers is not None else build_providers(brain, client=self._http),
@@ -85,6 +88,7 @@ class CollabPipeline:
         self._sources: dict[str, LookupSource] = (
             sources if sources is not None else build_sources(ctx_config.collab)
         )
+        budget = LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute, clock=clock)
         self.deep = DeepLane(
             bus=bus,
             settings=self.settings,
@@ -92,7 +96,7 @@ class CollabPipeline:
             state=self.state,
             goal_store=self.goal_store,
             sources=self._sources,
-            budget=LookupBudget(per_minute=ctx_config.collab.lookup_budget_per_minute, clock=clock),
+            budget=budget,
             dedup=LookupDedup(clock=clock),
         )
         self.lexicon = RoomLexicon(ctx_config.collab.glossary)
@@ -107,6 +111,9 @@ class CollabPipeline:
             clock=clock,
             gate_config=brain.jev,
             lexicon=self.lexicon,
+        )
+        self.lookups = LookupSettings(
+            ctx_config.collab, self._sources, budget=budget, lexicon=self.lexicon, fast=self.fast, persist=persist
         )
         self.wrap = WrapTally()
         self.wrap_payload: dict[str, Any] | None = None

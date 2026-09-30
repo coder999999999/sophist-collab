@@ -506,7 +506,7 @@ class DeepLane:
             query, quote = await self._pick_query(run, action, context, anchor)
         order = self._order(action)
         if not order:
-            raise ActionError("No lookup sources are enabled; add notes, wikipedia or web to collab.sources.")
+            raise ActionError("No lookup sources are on; turn one on in Settings → Lookups.")
         verb = "Checking" if action == "fact_check" else "Looking up"
         where = order[0] if len(order) == 1 else " / ".join(order)
         await self._act_state(
@@ -659,7 +659,7 @@ class DeepLane:
         await self._act_state(request_id, "explain", anchor_id, "running", f'Explaining "{clip(term, 60)}"…')
         order = self._order("explain")
         if not order:
-            raise ActionError("No lookup sources are enabled; add notes, wikipedia or web to collab.sources.")
+            raise ActionError("No lookup sources are on; turn one on in Settings → Lookups.")
         source_name, passages = await self._retrieve(term, order)
         if not passages:
             # Without a source the model can only paraphrase the transcript

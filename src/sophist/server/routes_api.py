@@ -7,20 +7,23 @@ frozen contract in docs/sidekick-contract.md.
 from __future__ import annotations
 
 import asyncio
+import os
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
 import structlog
 from fastapi import APIRouter, Body, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..capture.app_capture import EXIT_UNSUPPORTED, AppCaptureError, exit_message
 from ..config import masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
 from ..keys import DEFAULT_STORE, CredentialStore, KeySpec, KeyStoreError, check_key, key_specs, masked, resolve_key
+from ..recording import forget_sessions, session_dirs, sessions_summary
 
 logger = structlog.get_logger(__name__)
 
@@ -72,6 +75,12 @@ class CollabGoalUpdate(BaseModel):
     chattiness: str | None = None
     # Same null-vs-omitted rule as mode_override.
     tone_override: str | None = None
+
+
+class PrivacyUpdate(BaseModel):
+    recording_enabled: bool | None = None
+    # 0 keeps sessions forever; ten years is plenty of "forever".
+    retention_days: int | None = Field(default=None, ge=0, le=3650)
 
 
 class KeyUpdate(BaseModel):
@@ -215,6 +224,80 @@ def build_api_router(
             return await _pipeline().settings.update(body)  # type: ignore[no-any-return]
         except SettingsError as e:
             raise HTTPException(400, str(e)) from e
+
+    # ── Lookups (Settings → Lookups) ───────────────────────────────────────
+
+    @router.get("/collab/lookups")
+    async def get_lookups() -> dict[str, Any]:
+        return _pipeline().lookups.snapshot()  # type: ignore[no-any-return]
+
+    @router.put("/collab/lookups")
+    async def put_lookups(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        from ..collab.lookups import LookupSettingsError
+
+        try:
+            return await _pipeline().lookups.update(body)  # type: ignore[no-any-return]
+        except LookupSettingsError as e:
+            raise HTTPException(400, str(e)) from e
+
+    # ── Privacy (Settings → Privacy) ───────────────────────────────────────
+
+    def _sessions_root() -> Path:
+        return Path(ctx.config.recording.dir).resolve()
+
+    def _privacy() -> dict[str, Any]:
+        rec = ctx.config.recording
+        current = ctx.recorder.current_dir if ctx.recorder is not None else None
+        return {
+            "recording_enabled": rec.enabled,
+            "retention_days": rec.retention_days,
+            "dir": str(_sessions_root()),
+            "sessions": sessions_summary(_sessions_root()),
+            "recording_now": current is not None,
+        }
+
+    @router.get("/privacy")
+    async def get_privacy() -> dict[str, Any]:
+        return _privacy()
+
+    @router.put("/privacy")
+    async def put_privacy(body: PrivacyUpdate) -> dict[str, Any]:
+        rec = ctx.config.recording
+        saved: dict[str, Any] = {}
+        if body.retention_days is not None and body.retention_days != rec.retention_days:
+            rec.retention_days = body.retention_days
+            saved["retention_days"] = body.retention_days
+        if body.recording_enabled is not None and body.recording_enabled != rec.enabled:
+            if ctx.recorder is not None:
+                await ctx.recorder.set_enabled(body.recording_enabled)
+            else:
+                rec.enabled = body.recording_enabled
+            saved["enabled"] = body.recording_enabled
+        persist = getattr(ctx.collab_pipeline, "persist", None)
+        if saved and persist is not None:
+            await persist.save({"recording": saved})
+        return _privacy()
+
+    @router.post("/privacy/forget")
+    async def forget_transcripts() -> dict[str, Any]:
+        """Delete every saved session except the one being written now."""
+        root = _sessions_root()
+        current = ctx.recorder.current_dir if ctx.recorder is not None else None
+        found = [p for p in session_dirs(root) if current is None or p.resolve() != current.resolve()]
+        deleted = forget_sessions(root, keep=current)
+        return {
+            "deleted": len(deleted),
+            "failed": len(found) - len(deleted),
+            "kept_current": current is not None,
+            **_privacy(),
+        }
+
+    @router.post("/privacy/open-folder", status_code=204)
+    async def open_sessions_folder() -> Response:
+        root = _sessions_root()
+        root.mkdir(parents=True, exist_ok=True)
+        os.startfile(root)  # noqa: S606 — opens File Explorer on this PC
+        return Response(status_code=204)
 
     # ── API keys (Settings → Keys) ─────────────────────────────────────────
     # Values are write-only: responses carry the source and the last four

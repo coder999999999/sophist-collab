@@ -224,6 +224,10 @@ class FastLane:
         self._last_topic_at: float | None = None
         self._last_text_at: float | None = None
 
+    def set_sources(self, sources: Sequence[str]) -> None:
+        """Settings → Lookups changed which sources exist; next round uses them."""
+        self._sources = list(sources)
+
     def reset(self) -> None:
         self._reset_cadence()
         self._reset_gate()
