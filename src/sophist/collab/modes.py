@@ -43,7 +43,7 @@ CHATTINESS: tuple[str, ...] = get_args(Chattiness)
 
 MODE_PLAY_KINDS: dict[str, tuple[str, ...]] = {
     "unknown": (),
-    "casual": ("fact", "remind"),
+    "casual": ("fact", "remind", "ask", "point"),
     "debate": ("fact", "counter", "steelman", "point", "ask"),
     "interview_candidate": ("scaffold", "ask", "fact"),
     "interview_interviewer": ("ask", "remind", "point"),
@@ -54,11 +54,11 @@ MODE_PLAY_KINDS: dict[str, tuple[str, ...]] = {
 # One-line emphasis per mode, pasted into the fast-lane prompt.
 MODE_FRAGMENTS: dict[str, str] = {
     "unknown": "Not classified yet. Decide the register now from what the speakers are doing (ignore mic checks and one-word lines) and name the topic.",
-    "casual": "Casual chat: banter, stories, nobody arguing a claim. Stay very quiet. At most a fact about a name someone dropped, or a reminder of something said earlier.",
+    "casual": "Hanging out: banter, stories, loose plans, nobody arguing a claim. Be sparing, and when you do speak be fun: a follow-up that keeps a story going, a callback to something said earlier, a light take on what was just said, a fact about a name someone dropped. Nothing that sounds like work.",
     "debate": "Debate: people disagree and argue claims, even loosely or between strangers. Useful: evidence for or against a specific claim, a line that presses a weak spot in another speaker's claim (counter), a sharper way to say the user's own point (steelman).",
     "interview_candidate": "The user is being interviewed. Useful: 2-3 openers for answering the question just asked (scaffold), a question the user could ask them, a fact about the company or product mentioned.",
     "interview_interviewer": "The user is interviewing someone. Useful: a follow-up question, an inconsistency with an earlier answer (remind), an area not yet covered.",
-    "meeting": "Meeting. Useful: context on a name, ticket or term (fact), a decision or action item said earlier that matters now (remind), a clarifying question.",
+    "meeting": "Meeting someone is running. Useful: context on a name, ticket or term (fact), something decided earlier that bears on this (remind), a question that moves the discussion along. Not: assigning owners or asking who will do what.",
     "support": "Support conversation. Useful: account facts from notes, the next step, a question that unblocks the issue.",
 }
 

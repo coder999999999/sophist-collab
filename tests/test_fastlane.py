@@ -472,6 +472,26 @@ async def test_triggers_for_names_already_said_or_looked_up_are_dropped() -> Non
     assert parsed is not None and any(r.startswith("trigger:seen:") for r in parsed.rejected)
 
 
+# ── Voice ───────────────────────────────────────────────────────────────────
+
+
+def test_fast_prompt_has_a_voice_and_does_not_assign_work() -> None:
+    from sophist.collab.fastlane import FAST_SYSTEM
+
+    assert "Match the room" in FAST_SYSTEM
+    assert "Never assign work" in FAST_SYSTEM
+    assert "running one" in FAST_SYSTEM  # meeting = someone is visibly running one
+
+
+def test_casual_mode_may_speak() -> None:
+    from sophist.collab.modes import MODE_FRAGMENTS, allowed_play_kinds
+
+    assert set(allowed_play_kinds("casual", observer=False)) == {"fact", "remind", "ask", "point"}
+    assert set(allowed_play_kinds("casual", observer=True)) == {"fact", "remind", "ask"}
+    assert "Stay very quiet" not in MODE_FRAGMENTS["casual"]
+    assert "action item" not in MODE_FRAGMENTS["meeting"]
+
+
 async def test_topic_moves_only_on_beat_break_and_gap() -> None:
     provider = ScriptedProvider()
     provider.replies = [

@@ -106,11 +106,11 @@ user can override with one tap on the mode chip. Mode changes what
 
 | Mode | Detected from | Plays emphasized | Quietness |
 |---|---|---|---|
-| `casual` | banter, jokes, no agenda | references, "did you know", a name someone dropped | very quiet |
+| `casual` | banter, jokes, stories, loose plans; the default for friends talking, even about work | a fun follow-up, a callback to something said earlier, a light take, a name someone dropped | quiet |
 | `debate` | disagreement markers, claims + rebuttals | evidence for/against, weak-claim flags, counters, steelman of *your* last point | medium |
 | `interview_candidate` | Q&A rhythm, you answering | answer scaffolds (3 bullets, not a script), "ask them" questions, facts about the company/product mentioned | medium |
 | `interview_interviewer` | you asking, they answering | follow-ups, inconsistencies with earlier answers, unexplored areas | medium |
-| `meeting` | agenda words, decisions, tickets, names | lookups for names/tickets/terms, decisions + action items, "you said earlier…" | medium |
+| `meeting` | someone is visibly running one: agenda, round the room, explicit action items or tickets | lookups for names/tickets/terms, "you said earlier…", a question that moves it along (never assigning owners) | medium |
 | `support` | customer/account language | account facts from notes, next steps | medium |
 | `unknown` | first 15 s or ambiguous | topic + auto lookups, no plays | quiet |
 
