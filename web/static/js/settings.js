@@ -296,9 +296,24 @@ export function initSettings(ctx) {
     devBtn.addEventListener("click", () => { dlg.close(); toggleDevConsole(); });
     const stackLink = h("a", { class: "btn btn-quiet", href: "stack.html", target: "_blank", rel: "noopener" }, "Open", icon("external", 12));
     const where = h("p", { class: "set-hint" },
-      "Conversation and model settings: ", h("code", { text: "config\\settings.yaml" }),
+      "Changes made here: ", h("code", { text: "config\\settings.yaml" }),
       " on this PC. It overrides ", h("code", { text: "config.yaml" }),
-      "; delete it to go back. Audio and display: this browser.");
+      "; delete it to go back. Keys: Windows Credential Manager. Audio and display: this browser.");
+
+    // All settings: generated from the config schema (see loadAll).
+    el.allSearch = h("input", { type: "search", id: "set-all-search", autocomplete: "off", spellcheck: "false",
+      placeholder: "Filter settings", "aria-label": "Filter settings" });
+    el.allSearch.addEventListener("input", () => filterAll());
+    el.restartBanner = h("p", { class: "set-restart", role: "status", hidden: true });
+    el.allList = h("div", { class: "set-groups" });
+    el.allEmpty = h("p", { class: "set-hint", hidden: true, text: "No setting matches." });
+    el.allMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't list its settings yet (GET /api/settings/schema is missing)." });
+    el.allBody = h("div", { class: "set-panel-body" },
+      h("div", { class: "set-field-block" },
+        h("span", { class: "set-label", text: "All settings" }),
+        h("p", { class: "set-hint", text: "More of config.yaml. Changes save to settings.yaml; Reset goes back to config.yaml." }),
+        el.allSearch),
+      el.restartBanner, el.allList, el.allEmpty);
 
     // Frame
     const close = h("button", { class: "icon-btn", type: "button", "aria-label": "Close settings" }, icon("x", 16));
@@ -343,7 +358,8 @@ export function initSettings(ctx) {
         h("div", { class: "set-items" },
           actionItem("Dev console", "Pipeline, speakers, model calls, gate decisions, logs and the running config. Ctrl+` toggles it.", devBtn),
           actionItem("What's in the box", "The speech, diarization and model stack Sophist runs on.", stackLink),
-          actionItem("Where settings are kept", where, null))));
+          actionItem("Where settings are kept", where, null)),
+        el.allBody, el.allMissing));
 
     dlg.replaceChildren(
       h("div", { class: "pop-head settings-head" }, h("h2", { class: "pop-title", id: "settings-title", text: "Settings" }), close),
@@ -364,6 +380,7 @@ export function initSettings(ctx) {
     if (current === "keys") loadKeys();
     if (current === "lookups") loadLookups();
     if (current === "privacy") loadPrivacy();
+    if (current === "advanced") loadAll();
   }
 
   // ── Keys ──────────────────────────────────────────────────────────────────
@@ -596,6 +613,125 @@ export function initSettings(ctx) {
       el.privacyError.hidden = false;
       loadPrivacy();
     }
+  }
+
+  // ── All settings (Advanced) ───────────────────────────────────────────────
+  // Rendered from GET /api/settings/schema: the server says each field's
+  // type, range, choices and whether it applies now or at the next start,
+  // so nothing here is specific to one setting.
+
+  let schema = null;
+
+  async function loadAll() {
+    const r = await transport.get("/api/settings/schema");
+    el.allMissing.hidden = !!r;
+    el.allBody.hidden = !r;
+    if (r) renderAll(r);
+  }
+
+  function renderAll(r, focusPath) {
+    schema = r;
+    const byPath = new Map(r.groups.flatMap((g) => g.fields.map((f) => [f.path, f])));
+    const pendingLabels = r.restart_pending.map((p) => byPath.get(p)?.label || p);
+    el.restartBanner.hidden = pendingLabels.length === 0;
+    el.restartBanner.textContent = `Restart Sophist to apply: ${pendingLabels.join(", ")}.`;
+    el.allList.replaceChildren(...r.groups.map((g) =>
+      h("section", { class: "set-group", "aria-label": g.label },
+        h("h4", { class: "set-group-title", text: g.label }),
+        h("div", { class: "set-items" }, ...g.fields.map(schemaRow)))));
+    filterAll();
+    if (focusPath) document.getElementById(fieldId(focusPath))?.focus({ preventScroll: true });
+  }
+
+  const fieldId = (path) => `set-f-${path.replaceAll(".", "-")}`;
+
+  function fmtValue(f, v) {
+    if (v === null || v === undefined) return "none";
+    if (f.type === "bool") return v ? "on" : "off";
+    return String(v);
+  }
+
+  function schemaRow(f) {
+    const id = fieldId(f.path);
+    let control;
+    if (f.type === "bool") {
+      control = h("input", { type: "checkbox", role: "switch", class: "switch", id });
+      control.checked = !!f.value;
+    } else if (f.type === "choice") {
+      control = h("select", { id, class: "set-compact" }, ...f.choices.map((c) => h("option", { value: c }, String(c))));
+      control.value = f.value;
+    } else if (f.type === "int" || f.type === "float") {
+      control = h("input", { type: "number", id, class: "set-compact", inputmode: f.type === "int" ? "numeric" : "decimal",
+        step: f.type === "int" ? "1" : "any", min: f.min ?? null, max: f.max ?? null,
+        placeholder: f.nullable ? "none" : null });
+      control.value = f.value ?? "";
+    } else {
+      control = h("input", { type: "text", id, class: "set-compact", autocomplete: "off", spellcheck: "false" });
+      control.value = f.value ?? "";
+    }
+    const status = h("span", { class: "set-status", role: "status" });
+    const note = h("p", { class: "key-note key-note-error", role: "alert" });
+    const meta = [`Default ${fmtValue(f, f.default)}`];
+    if (f.min != null && f.max != null) meta.push(`${f.min}–${f.max}`);
+    if (!f.live) meta.push("applies at the next start");
+    const badges = [];
+    if (f.restart_pending) badges.push(h("span", { class: "set-badge set-badge-restart", text: "Restart needed" }));
+    if (f.saved) {
+      badges.push(h("button", { class: "btn-link set-reset", type: "button", "aria-label": `Reset ${f.label} to config.yaml`,
+        onClick: () => patchAll({ reset: [f.path] }, f.path, status, note) }, "Reset"));
+    }
+    control.addEventListener("change", () => {
+      let v;
+      if (f.type === "bool") v = control.checked;
+      else if (f.type === "int" || f.type === "float") v = control.value.trim() === "" ? (f.nullable ? null : control.value) : Number(control.value);
+      else v = control.value;
+      patchAll({ set: { [f.path]: v } }, f.path, status, note);
+    });
+    if (control.tagName === "INPUT" && control.type !== "checkbox") {
+      control.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); control.blur(); } });
+    }
+    return h("div", { class: "set-item set-item-schema", dataset: { search: `${f.label} ${f.help} ${f.path}`.toLowerCase() } },
+      h("div", { class: "set-item-text" },
+        h("div", { class: "set-item-head" }, h("label", { class: "set-item-label", for: id, text: f.label }), ...badges),
+        h("p", { class: "set-hint", text: f.help }),
+        h("p", { class: "set-meta", text: meta.join(" · ") }),
+        note),
+      h("div", { class: "set-item-control" }, control, status));
+  }
+
+  async function patchAll(body, path, status, note) {
+    note.textContent = "";
+    try {
+      const r = await transport.send("PATCH", "/api/settings", body);
+      renderAll(r, path);
+      const row = document.getElementById(fieldId(path))?.closest(".set-item");
+      const s = row?.querySelector(".set-status");
+      if (s) flash(s, "Saved");
+    } catch (err) {
+      note.textContent = err.status === 404 ? "This Sophist backend can't change these settings yet." : err.detail || err.message;
+      if (schema) {
+        // Put the control back to what's saved; keep the reason on screen.
+        const text = note.textContent;
+        renderAll(schema, path);
+        const row = document.getElementById(fieldId(path))?.closest(".set-item");
+        const n = row?.querySelector(".key-note");
+        if (n) n.textContent = text;
+      }
+    }
+  }
+
+  function filterAll() {
+    const q = el.allSearch.value.trim().toLowerCase();
+    for (const group of el.allList.children) {
+      let shown = 0;
+      for (const row of group.querySelectorAll(".set-item-schema")) {
+        const hit = !q || row.dataset.search.includes(q);
+        row.hidden = !hit;
+        if (hit) shown++;
+      }
+      group.hidden = shown === 0;
+    }
+    el.allEmpty.hidden = !q || [...el.allList.children].some((g) => !g.hidden);
   }
 
   function providerById(id) {

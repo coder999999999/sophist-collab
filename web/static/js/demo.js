@@ -73,6 +73,9 @@ export async function createDemoTransport(params) {
       recording_enabled: true, retention_days: 30, dir: String.raw`C:\Users\you\sophist-collab\sessions`,
       sessions: { count: 12, oldest: "2026-09-02T10:14:00", newest: "2026-09-29T16:40:00", bytes: 1_380_000 },
     },
+    // Settings → Advanced → All settings (fixture generated from the real
+    // schema: settings_schema.describe on a default Config).
+    schema: clone(fx.settings_schema),
     // Settings → Keys. OpenRouter comes from the environment so the cloud
     // presets work; the rest start empty. A key starting "bad" is rejected.
     keys: [
@@ -453,6 +456,8 @@ export async function createDemoTransport(params) {
         return lookupsSnapshot();
       case "/api/privacy":
         return privacySnapshot();
+      case "/api/settings/schema":
+        return clone(srv.schema);
       case "/api/brain/ledger":
         return ledger();
       case "/api/devices":
@@ -709,6 +714,41 @@ export async function createDemoTransport(params) {
     return lookupsSnapshot();
   }
 
+  // Same rules as the server: range and choice checks, live fields apply
+  // now, the rest wait for a restart; reset goes back to the default here
+  // (the demo has no config.yaml).
+  function patchSchema(body = {}) {
+    const fields = srv.schema.groups.flatMap((g) => g.fields);
+    const find = (path) => {
+      const f = fields.find((x) => x.path === path);
+      if (!f) throw new ApiError(400, `${path} can't be changed from Settings.`);
+      return f;
+    };
+    const next = [];
+    for (const [path, raw] of Object.entries(body.set || {})) {
+      const f = find(path);
+      let v = raw;
+      if (f.type === "int" || f.type === "float") {
+        if (v === null && f.nullable) { next.push([f, null]); continue; }
+        v = Number(v);
+        if (!Number.isFinite(v) || (f.type === "int" && !Number.isInteger(v))) throw new ApiError(400, `${f.label} must be ${f.type === "int" ? "a whole number" : "a number"}.`);
+        if (f.min != null && v < f.min) throw new ApiError(400, `${f.label} must be at least ${f.min}.`);
+        if (f.max != null && v > f.max) throw new ApiError(400, `${f.label} must be at most ${f.max}.`);
+      }
+      if (f.type === "choice" && !f.choices.includes(v)) throw new ApiError(400, `${f.label} must be one of: ${f.choices.join(", ")}.`);
+      next.push([f, v]);
+    }
+    for (const path of body.reset || []) next.push([find(path), undefined]);
+    for (const [f, v] of next) {
+      const reset = v === undefined;
+      f.value = reset ? f.default : v;
+      f.saved = !reset;
+      f.restart_pending = !f.live && f.value !== f.default;
+    }
+    srv.schema.restart_pending = fields.filter((f) => f.restart_pending).map((f) => f.path).sort();
+    return clone(srv.schema);
+  }
+
   function privacySnapshot() {
     return { ...clone(srv.privacy), recording_now: srv.capture.state === "listening" && srv.privacy.recording_enabled };
   }
@@ -769,6 +809,8 @@ export async function createDemoTransport(params) {
         return putLookups(body);
       case "PUT /api/privacy":
         return putPrivacy(body);
+      case "PATCH /api/settings":
+        return patchSchema(body);
       case "POST /api/privacy/forget":
         return forget();
       case "POST /api/privacy/open-folder":

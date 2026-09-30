@@ -19,11 +19,20 @@ from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from ..capture.app_capture import EXIT_UNSUPPORTED, AppCaptureError, exit_message
-from ..config import masked_config_dump
+from ..config import Config, load_config, masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
 from ..keys import DEFAULT_STORE, CredentialStore, KeySpec, KeyStoreError, check_key, key_specs, masked, resolve_key
 from ..recording import forget_sessions, session_dirs, sessions_summary
+from ..settings_schema import (
+    BY_PATH,
+    SettingsSchemaError,
+    as_tree,
+    describe,
+    get_value,
+    set_value,
+    validate_changes,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -81,6 +90,13 @@ class PrivacyUpdate(BaseModel):
     recording_enabled: bool | None = None
     # 0 keeps sessions forever; ten years is plenty of "forever".
     retention_days: int | None = Field(default=None, ge=0, le=3650)
+
+
+class SettingsPatch(BaseModel):
+    # {path: value} to change, and paths to reset to config.yaml. Separate
+    # so null can be a real value (e.g. max_speakers: null = no cap).
+    set: dict[str, Any] = Field(default_factory=dict)
+    reset: list[str] = Field(default_factory=list)
 
 
 class KeyUpdate(BaseModel):
@@ -224,6 +240,61 @@ def build_api_router(
             return await _pipeline().settings.update(body)  # type: ignore[no-any-return]
         except SettingsError as e:
             raise HTTPException(400, str(e)) from e
+
+    # ── All settings (Settings → Advanced), generated from the config models ─
+    # `pending`: settings changed this session that apply at the next start.
+    # The running app keeps its values; the UI shows the saved one plus a
+    # "restart needed" marker.
+
+    pending: dict[str, Any] = {}
+
+    def _persist() -> Any:
+        return getattr(ctx.collab_pipeline, "persist", None)
+
+    def _schema() -> dict[str, Any]:
+        persist = _persist()
+        saved = persist.saved_paths() if persist is not None else set()
+        out = describe(ctx.config, saved=saved, pending=pending)
+        out["saved_to"] = str(persist.path) if persist is not None else None
+        return out
+
+    def _apply(path: str, value: Any) -> None:
+        if BY_PATH[path].live:
+            set_value(ctx.config, path, value)
+        elif value == get_value(ctx.config, path):
+            pending.pop(path, None)
+        else:
+            pending[path] = value
+
+    @router.get("/settings/schema")
+    async def get_settings_schema() -> dict[str, Any]:
+        return _schema()
+
+    @router.patch("/settings")
+    async def patch_settings(body: SettingsPatch) -> dict[str, Any]:
+        try:
+            values = validate_changes(ctx.config, body.set)
+        except SettingsSchemaError as e:
+            raise HTTPException(400, str(e)) from e
+        bad = [p for p in body.reset if p not in BY_PATH]
+        if bad:
+            raise HTTPException(400, f"{bad[0]} can't be changed from Settings.")
+        persist = _persist()
+        if values:
+            for path, value in values.items():
+                _apply(path, value)
+            if persist is not None:
+                await persist.save(as_tree(values))
+            logger.info("settings.changed", keys=sorted(values))
+        if body.reset:
+            if persist is not None:
+                await persist.remove(body.reset)
+            # What applies without the override: config.yaml (as saved now).
+            fallback = load_config(ctx.config.config_path) if ctx.config.config_path else Config()
+            for path in body.reset:
+                _apply(path, get_value(fallback, path))
+            logger.info("settings.reset", keys=sorted(body.reset))
+        return _schema()
 
     # ── Lookups (Settings → Lookups) ───────────────────────────────────────
 

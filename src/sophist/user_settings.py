@@ -12,6 +12,7 @@ quietly reverting. Only these keys are ever written:
 - collab.sources, collab.notes_path, collab.lookup_budget_per_minute,
   collab.glossary (Settings → Lookups)
 - recording.enabled, recording.retention_days (Settings → Privacy)
+- anything listed in settings_schema.SETTINGS (Settings → Advanced)
 
 Delete the file to go back to config.yaml as written.
 """
@@ -108,17 +109,55 @@ class UserSettingsFile:
                     await self._bus.publish(Topics.ERROR, {"source": "settings", "message": message})
                 return False
 
+    def saved_paths(self) -> set[str]:
+        """Dotted paths currently overridden here."""
+        try:
+            return set(flatten_keys(read_user_settings(self.path)))
+        except ValueError:
+            return set()
+
+    async def remove(self, paths: list[str]) -> bool:
+        """Drop overrides so config.yaml applies again. False on a failed write."""
+        async with self._lock:
+            try:
+                await asyncio.to_thread(self._remove, paths)
+                return True
+            except OSError as e:
+                logger.error("user_settings.save_failed", path=str(self.path), error=str(e))
+                return False
+
+    def _remove(self, paths: list[str]) -> None:
+        current = read_user_settings(self.path)
+        for path in paths:
+            *parents, leaf = path.split(".")
+            chain = [current]
+            for part in parents:
+                nxt = chain[-1].get(part)
+                if not isinstance(nxt, dict):
+                    break
+                chain.append(nxt)
+            else:
+                chain[-1].pop(leaf, None)
+                # Prune the now-empty parents.
+                for parent, part in zip(reversed(chain[:-1]), reversed(parents), strict=True):
+                    if parent.get(part) == {}:
+                        parent.pop(part)
+        self._dump(current)
+        logger.info("user_settings.removed", path=str(self.path), keys=paths)
+
     def _write(self, patch: dict[str, Any]) -> None:
         try:
             current = read_user_settings(self.path)
         except ValueError:
             # A broken file was already reported at startup; replace it.
             current = {}
-        merged = deep_merge(current, patch)
+        self._dump(deep_merge(current, patch))
+        logger.info("user_settings.saved", path=str(self.path), keys=flatten_keys(patch))
+
+    def _dump(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".yaml.tmp")
         with tmp.open("w", encoding="utf-8") as f:
             f.write(_HEADER)
-            yaml.safe_dump(merged, f, sort_keys=True, allow_unicode=True)
+            yaml.safe_dump(data, f, sort_keys=True, allow_unicode=True)
         os.replace(tmp, self.path)
-        logger.info("user_settings.saved", path=str(self.path), keys=flatten_keys(patch))

@@ -140,6 +140,8 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `PUT /api/privacy` | `{"recording_enabled"?:bool, "retention_days"?:0–3650}` | the snapshot. Off closes the open session now; on starts with the next call |
 | `POST /api/privacy/forget` | | `{"deleted","failed","kept_current", …snapshot}`: deletes every saved session except the one being written |
 | `POST /api/privacy/open-folder` | | `204`; opens the sessions folder in File Explorer |
+| `GET /api/settings/schema` | | `{"groups":[{"id","label","fields":[{"path","label","help","type":"bool"\|"int"\|"float"\|"str"\|"choice","choices","nullable","min","max","default","value","live","saved","restart_pending"}]}], "restart_pending":[path], "saved_to":str\|null}`. Generated from `settings_schema.SETTINGS` + the config models |
+| `PATCH /api/settings` | `{"set":{path:value}, "reset":[path]}` | the schema. Validated whole by the config models (`400` names the setting and the rule). `live` fields apply at once; the rest are saved and marked `restart_pending`. `reset` drops the override so config.yaml applies |
 | `GET /api/keys` | | `{"keys":[{"name":"OPENROUTER_API_KEY","label","used_for","url","source":"saved"\|"env"\|null,"hint":"…7f2c"\|null}]}`. Never returns a key |
 | `PUT /api/keys/{name}` | `{"value":str}` | the entry plus `"verified":true\|null` (null: couldn't reach the service). Checked with the service first; `400` with an actionable `detail` when it rejects the key. Saved to Windows Credential Manager as `Sophist/{name}`; publishes `brain.settings_changed` |
 | `DELETE /api/keys/{name}` | | the entry (may fall back to the env var); publishes `brain.settings_changed` |
