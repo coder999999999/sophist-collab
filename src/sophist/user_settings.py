@@ -9,6 +9,9 @@ quietly reverting. Only these keys are ever written:
 - brain.cloud_transcript_consent
 - brain.jev.enabled
 - collab.goal, collab.chattiness
+- collab.sources, collab.notes_path, collab.lookup_budget_per_minute,
+  collab.glossary (Settings → Lookups)
+- recording.enabled, recording.retention_days (Settings → Privacy)
 
 Delete the file to go back to config.yaml as written.
 """

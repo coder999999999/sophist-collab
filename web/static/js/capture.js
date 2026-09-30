@@ -94,6 +94,18 @@ export function resolveMic(raw, devices) {
   return autoMic(devices, raw.loopback);
 }
 
+// Copy the heads-up message with what's true right now: cloud lanes, and
+// whether (and how long) transcripts are kept.
+export async function copyHeadsUp(ctx) {
+  const privacy = await ctx.transport.get("/api/privacy");
+  const msg = headsUpMessage(cloudProviders(ctx.store.settings).map((c) => c.label), {
+    saved: privacy?.recording_enabled !== false,
+    days: privacy?.retention_days ?? null,
+  });
+  if (await copyText(msg)) toast("Heads-up copied. Paste it in the call chat.", { timeout: 5000 });
+  else toast(`Couldn't copy. Here it is: ${msg}`, { timeout: 30000 });
+}
+
 export function initCapture(ctx) {
   const { store, transport } = ctx;
   const firstrun = $("firstrun");
@@ -196,11 +208,7 @@ export function initCapture(ctx) {
   frLoop.addEventListener("change", () => setPrefs(parseCallAudio(frLoop.value)));
   frMic.addEventListener("change", () => setPrefs({ mic: frMic.value === "" ? "none" : Number(frMic.value) }));
   frStart.addEventListener("click", start);
-  $("fr-headsup").addEventListener("click", async () => {
-    const msg = headsUpMessage(cloudProviders(store.settings).map((c) => c.label));
-    if (await copyText(msg)) toast("Heads-up copied. Paste it in the call chat.", { timeout: 5000 });
-    else toast(`Couldn't copy. Here it is: ${msg}`, { timeout: 30000 });
-  });
+  $("fr-headsup").addEventListener("click", () => copyHeadsUp(ctx));
 
   store.on("devices", renderDevices);
   for (const t of ["reset", "utterance", "capture", "settings"]) store.on(t, render);

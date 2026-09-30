@@ -75,6 +75,26 @@ def forget_sessions(root: Path, *, keep: Path | None = None) -> list[Path]:
     return _delete([p for p in session_dirs(root) if keep is None or p.resolve() != keep.resolve()])
 
 
+def sessions_summary(root: Path) -> dict[str, Any]:
+    """What's on disk, for Settings → Privacy: count, first/last start
+    (local time, ISO), and total size in bytes."""
+    dirs = session_dirs(root)
+    size = 0
+    for d in dirs:
+        for f in d.rglob("*"):
+            try:
+                if f.is_file():
+                    size += f.stat().st_size
+            except OSError:
+                continue
+    return {
+        "count": len(dirs),
+        "oldest": _started(dirs[0]).isoformat() if dirs else None,
+        "newest": _started(dirs[-1]).isoformat() if dirs else None,
+        "bytes": size,
+    }
+
+
 def _delete(paths: list[Path]) -> list[Path]:
     deleted = []
     for path in paths:
@@ -135,6 +155,16 @@ class SessionRecorder:
     @property
     def current_dir(self) -> Path | None:
         return self._dir
+
+    async def set_enabled(self, enabled: bool) -> None:
+        """Settings → Privacy. Off closes the open session now; on starts
+        recording with the next call."""
+        self._rec_cfg.enabled = enabled
+        if enabled:
+            await self.open()
+        else:
+            await self.close()
+        logger.info("recording.enabled_changed", enabled=enabled)
 
     # ── Session files ───────────────────────────────────────────────────────
 

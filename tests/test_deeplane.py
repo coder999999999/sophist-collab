@@ -140,7 +140,7 @@ async def test_tap_error_states_are_actionable() -> None:
     errors = [e.payload for e in await _events(q) if e.payload["state"] == "error"]
     messages = sorted(e["message"] for e in errors)
     assert any("no longer in memory" in m for m in messages)
-    assert any("No lookup sources are enabled" in m for m in messages)
+    assert any("No lookup sources are on" in m for m in messages)
     assert provider.calls == []
 
 

@@ -43,6 +43,31 @@ class NotesSource(LookupSource):
         self._chunks: list[tuple[str, str, Path]] = []  # (title, body, path)
         self._loaded: bool = False
         self._load_lock: asyncio.Lock = asyncio.Lock()
+        # For Settings → Lookups: waiting (indexes on first look-up),
+        # indexing, ready, empty (no .md text found), failed.
+        self._state = "waiting"
+        self._error: str | None = None
+        self._files = 0
+
+    @property
+    def notes_path(self) -> Path:
+        return self._notes_path
+
+    def status(self) -> dict[str, object]:
+        return {
+            "state": self._state,
+            "files": self._files,
+            "passages": len(self._chunks),
+            "error": self._error,
+        }
+
+    async def warm(self) -> None:
+        """Index now instead of on the first look-up."""
+        await self._load()
+
+    def _fail(self, message: str) -> None:
+        self._state = "failed"
+        self._error = message
 
     async def query(self, text: str, k: int = 3) -> list[Passage]:
         if not text.strip():
@@ -83,6 +108,7 @@ class NotesSource(LookupSource):
             if self._loaded:
                 return
             self._loaded = True  # latch even on failure — don't retry on every query
+            self._state = "indexing"
             try:
                 # Lazy import: keeps test environments without the GPU stack
                 # from paying the load cost (and surfaces the missing dep
@@ -96,6 +122,7 @@ class NotesSource(LookupSource):
                     "collab.notes.sentence_transformers_missing",
                     hint="pip install sentence-transformers",
                 )
+                self._fail("sentence-transformers isn't installed; run uv sync.")
                 return
             try:
                 model = await asyncio.get_running_loop().run_in_executor(
@@ -104,12 +131,18 @@ class NotesSource(LookupSource):
                 )
             except Exception:
                 logger.exception("collab.notes.model_load_failed", model=_MODEL_NAME)
+                self._fail(f"Couldn't load the {_MODEL_NAME} embedding model; see the log.")
                 return
             self._model = model
 
             chunks = self._collect_chunks()
+            self._files = len({c[2] for c in chunks})
             if not chunks:
                 logger.info("collab.notes.no_chunks", path=str(self._notes_path))
+                if self._notes_path.is_dir():
+                    self._state = "empty"
+                else:
+                    self._fail(f"{self._notes_path} isn't a folder Sophist can read.")
                 return
             try:
                 texts = [c[1] for c in chunks]
@@ -118,9 +151,11 @@ class NotesSource(LookupSource):
                 )
             except Exception:
                 logger.exception("collab.notes.index_embed_failed")
+                self._fail("Indexing the notes failed; see the log.")
                 return
             self._chunks = chunks
             self._matrix = matrix
+            self._state = "ready"
             logger.info(
                 "collab.notes.indexed",
                 chunks=len(chunks),

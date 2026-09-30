@@ -25,7 +25,7 @@ def build_sources(cfg: CollabConfig) -> dict[str, LookupSource]:
     out: dict[str, LookupSource] = {}
     for name in cfg.sources:
         try:
-            source = _build_one(name, cfg)
+            source = build_one(name, cfg)
         except Exception:
             logger.exception("collab.retrieval.build_failed", source=name)
             continue
@@ -35,7 +35,7 @@ def build_sources(cfg: CollabConfig) -> dict[str, LookupSource]:
     return out
 
 
-def _build_one(name: str, cfg: CollabConfig) -> LookupSource | None:
+def build_one(name: str, cfg: CollabConfig) -> LookupSource | None:
     if name == "notes":
         if cfg.notes_path is None:
             logger.info("collab.retrieval.notes_skipped", reason="no notes_path")
@@ -52,4 +52,4 @@ def _build_one(name: str, cfg: CollabConfig) -> LookupSource | None:
     return None
 
 
-__all__ = ["LookupSource", "Passage", "build_sources"]
+__all__ = ["LookupSource", "Passage", "build_one", "build_sources"]
