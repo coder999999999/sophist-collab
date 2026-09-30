@@ -124,7 +124,7 @@
 
       <article class="card">
         <h2>Speech-to-text <span>04</span></h2>
-        <p>Configurable. Either faster-whisper (Whisper via CTranslate2) or NVIDIA Parakeet TDT 0.6B v3 through ONNX Runtime, chosen by <code>transcription.backend</code>. Both run on your GPU; English only.</p>
+        <p>Configurable. Either faster-whisper (Whisper via CTranslate2) or NVIDIA Parakeet TDT 0.6B (v2, English, by default) through ONNX Runtime, chosen by <code>transcription.backend</code>. Both run on your GPU; English only.</p>
         <div class="chips">
           <span class="chip">backend <span class="v" data-live="transcription.backend">…</span></span>
           <span class="chip">model <span class="v" data-live="transcription.model">…</span></span>
@@ -173,7 +173,7 @@
           <span class="chip">provider <span class="v" data-brain="deep.provider">…</span></span>
           <span class="chip">model <span class="v" data-brain="deep.model">…</span></span>
         </div>
-        <div class="lib">every call is metered: tokens, latency, and cost in the top bar</div>
+        <div class="lib">every call is metered: tokens, latency, and cost. See them in the top bar with gear → Show costs and speed</div>
         <div class="badges" data-lane-badges="deep"></div>
       </article>
 
