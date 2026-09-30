@@ -882,7 +882,7 @@ a:hover { color: var(--accent-hover); }
 }
 .prize-bit {
   position: absolute; left: 7px; top: 6px; width: 6px; height: 9px; border-radius: 1.5px;
-  pointer-events: none; animation: prize-pop 1400ms cubic-bezier(0.15, 0.6, 0.35, 1) forwards;
+  pointer-events: none; animation: prize-pop 2400ms cubic-bezier(0.12, 0.55, 0.3, 1) forwards;
 }
 .prize-shout {
   position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 6;
@@ -901,7 +901,7 @@ a:hover { color: var(--accent-hover); }
 @keyframes prize-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(3.2); } }
 @keyframes prize-pop {
   70% { opacity: 1; }
-  to { opacity: 0; transform: translate(var(--x), calc(var(--y) + 26px)) rotate(var(--r)); }
+  to { opacity: 0; transform: translate(var(--x), calc(var(--y) + 44px)) rotate(calc(var(--r) * 2)); }
 }
 @keyframes prize-shout {
   0% { opacity: 0; transform: translate(-50%, 8px) scale(0.5); }

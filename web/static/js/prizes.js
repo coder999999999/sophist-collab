@@ -28,14 +28,15 @@ export function initPrizes(ctx) {
   }
 
   // The moment a prize is won: bounce + ring, a confetti burst, and a
-  // label floating up. About two seconds, then just the quiet badge.
+  // label floating up; the confetti drifts down for about 2.5 s, then
+  // just the quiet badge remains.
   function party(el, kind) {
     el.classList.add("won");
     setTimeout(() => el.classList.remove("won"), 1000);
     for (const b of confettiBits()) {
       const bit = h("span", { class: "prize-bit", style: `--x:${b.x}px;--y:${b.y}px;--r:${b.r}deg;background:${b.color}` });
       el.append(bit);
-      setTimeout(() => bit.remove(), 1500);
+      setTimeout(() => bit.remove(), 2500);
     }
     const shout = h("span", { class: "prize-shout", text: PRIZE_SHOUTS[kind] || "Prize!" });
     el.append(shout);
