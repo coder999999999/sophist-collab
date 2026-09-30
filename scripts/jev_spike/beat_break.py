@@ -84,6 +84,13 @@ WRITER_SYSTEM = """You name what a live conversation is about right now. Reply w
 
 
 WRITERS["new"] = WRITER_SYSTEM
+# Told what the old topic was, so it doesn't just name it again.
+WRITERS["movedon"] = (
+    "You name what a live conversation is about right now. The speakers have moved on from the PREVIOUS TOPIC. "
+    "Reply with JSON {\"topic\": \"...\"}: one short sentence naming the subject they are discussing now, over the "
+    "recent lines as a whole (not a single remark), built only from words in the transcript. Do not repeat the "
+    "PREVIOUS TOPIC; no filler words, greetings or jokes as the subject."
+)
 # After a beat break: the subject just changed, so name the NEW subject
 # (the whole-buffer writer tends to name the old one that fills the window).
 WRITERS["break"] = (
@@ -149,11 +156,19 @@ class Config:
     cooldown: float
     writer: str = "new"
     guard: bool = False
+    # "segment": a beat break opens a pending change at its first new line;
+    # the topic is written from the new subject's own lines once it has
+    # `min_seg` of them.
+    min_seg: int = 0
+    # Lines the topic writer sees on a rewrite (the first topic always uses 20).
+    window: int = 20
 
     @property
     def label(self) -> str:
         g = " guard" if self.guard else ""
-        return f"{self.wording} >{self.threshold:g} gap {self.cooldown:g}s writer={self.writer}{g}"
+        seg = f" segment>={self.min_seg}" if self.min_seg else ""
+        win = f" window={self.window}" if self.window != 20 else ""
+        return f"{self.wording} >{self.threshold:g} gap {self.cooldown:g}s writer={self.writer}{g}{seg}{win}"
 
 
 def _ts(line: dict[str, Any]) -> float:
@@ -166,11 +181,42 @@ def _ts(line: dict[str, Any]) -> float:
         return 0.0
 
 
-async def write_topic(provider: Any, r: dict[str, Any], writer: str = "new") -> tuple[str, float]:
+SEGMENT_WRITER = (
+    "You name what a live conversation is about right now. The speakers moved to a new subject at the lines "
+    "marked <SEG. Reply with JSON {\"topic\": \"...\"}: one short sentence naming the subject of the <SEG lines "
+    "taken together (not a single remark), built only from words in the transcript. Earlier lines are context "
+    "only; no filler words, greetings or jokes as the subject."
+)
+
+
+async def write_segment_topic(
+    provider: Any, r: dict[str, Any], line_index: dict[str, int], start: int
+) -> tuple[str, float]:
+    text = "\n".join(
+        f"[{l['id'][:8]}] {l['speaker']}: {l['text']}{' <SEG' if line_index[l['id']] >= start else ''}"
+        for l in r["lines"][-20:]
+    )
+    res = await provider.complete_json(
+        model=WRITER,
+        system=SEGMENT_WRITER,
+        user=text,
+        schema={"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]},
+        schema_name="topic",
+        max_tokens=400,
+        temperature=0.2,
+    )
+    return ((res.data or {}).get("topic") or "").strip(), res.usage.cost_usd
+
+
+async def write_topic(
+    provider: Any, r: dict[str, Any], writer: str = "new", window: int = 20, previous: str | None = None
+) -> tuple[str, float]:
     new_ids = js._new_ids(r)
     text = "\n".join(
-        f"[{l['id'][:8]}] {l['speaker']}: {l['text']}{' <NEW' if l['id'] in new_ids else ''}" for l in r["lines"][-20:]
+        f"[{l['id'][:8]}] {l['speaker']}: {l['text']}{' <NEW' if l['id'] in new_ids else ''}" for l in r["lines"][-window:]
     )
+    if writer == "movedon" and previous:
+        text = f"PREVIOUS TOPIC: {previous}\n\n{text}"
     res = await provider.complete_json(
         model=WRITER,
         system=WRITERS[writer],
@@ -198,14 +244,29 @@ async def closed_loop(
     blocked: list[dict[str, Any]] = []
     writer_usd = 0.0
     jev_tokens = 0
+    pending: int | None = None
     for r in rounds:
         new_ids = js._new_ids(r)
         last = max(new_ids, key=lambda i: line_index[i])
         now = _ts(next(l for l in r["lines"] if l["id"] == last))
         if topic is None:
-            topic, usd = await write_topic(provider, r, "recent" if cfg.writer == "break" else cfg.writer)
+            topic, usd = await write_topic(provider, r, "recent" if cfg.writer in ("break", "movedon") else cfg.writer)
             writer_usd += usd
             last_rewrite = now
+            continue
+        if pending is not None:
+            if line_index[last] - pending + 1 >= cfg.min_seg:
+                old = topic
+                new, usd = await write_segment_topic(provider, r, line_index, pending)
+                writer_usd += usd
+                fire = {"round": r["i"], "line": line_index[last], "start": pending, "score": None, "from": old, "to": new}
+                pending = None
+                if cfg.guard and new and same_subject(new, old):
+                    blocked.append(fire)
+                    continue
+                topic = new or old
+                last_rewrite = now
+                fires.append(fire)
             continue
         body = {
             "model": js.JEV_MODEL,
@@ -221,9 +282,24 @@ async def closed_loop(
             continue
         jev_tokens += a["usage"]["input_tokens"]
         score = a["answers"]["beat_break"]["noul"]
+        if score > cfg.threshold and now - last_rewrite >= cfg.cooldown and cfg.min_seg:
+            pending = min(line_index[i] for i in new_ids)
+            if line_index[last] - pending + 1 >= cfg.min_seg:
+                old = topic
+                new, usd = await write_segment_topic(provider, r, line_index, pending)
+                writer_usd += usd
+                fire = {"round": r["i"], "line": line_index[last], "start": pending, "score": round(score, 2), "from": old, "to": new}
+                pending = None
+                if cfg.guard and new and same_subject(new, old):
+                    blocked.append(fire)
+                    continue
+                topic = new or old
+                last_rewrite = now
+                fires.append(fire)
+            continue
         if score > cfg.threshold and now - last_rewrite >= cfg.cooldown:
             old = topic
-            new, usd = await write_topic(provider, r, cfg.writer)
+            new, usd = await write_topic(provider, r, cfg.writer, cfg.window, old)
             writer_usd += usd
             fire = {"round": r["i"], "line": line_index[last], "score": round(score, 2), "from": old, "to": new}
             if cfg.guard and new and same_subject(new, old):
@@ -257,7 +333,31 @@ async def run_one(run: Path, providers: dict[str, Any], key: str, grid: str = "w
     bounds = await reference(run, rounds, provider)
     truth = json.loads((run / "truth.json").read_text(encoding="utf-8"))
 
-    if grid == "writer":
+    if grid == "replicate":
+        base = [
+            Config("v1", 0.6, 30.0, "recent"),
+            Config("v1", 0.6, 30.0, "recent", guard=True),
+            Config("v1", 0.6, 60.0, "recent", guard=True),
+            Config("v1", 0.6, 30.0, "break", guard=True),
+            Config("v1", 0.6, 30.0, "recent", guard=True, min_seg=4),
+        ]
+        configs = base * 3
+    elif grid == "window":
+        configs = [
+            Config("v1", 0.6, 60.0, "recent", guard=True),
+            Config("v1", 0.6, 60.0, "recent", guard=True, window=12),
+            Config("v1", 0.6, 60.0, "recent", guard=True, window=8),
+            Config("v1", 0.6, 60.0, "movedon", guard=True, window=12),
+            Config("v1", 0.6, 60.0, "movedon", guard=True),
+        ]
+    elif grid == "segment":
+        configs = [
+            Config("v1", 0.6, 60.0, "recent", guard=True),
+            Config("v1", 0.6, 60.0, "recent", guard=True, min_seg=3),
+            Config("v1", 0.6, 60.0, "recent", guard=True, min_seg=4),
+            Config("v1", 0.6, 30.0, "recent", guard=True, min_seg=4),
+        ]
+    elif grid == "writer":
         configs = [
             Config("v1", 0.6, 30.0, "recent"),
             Config("v1", 0.6, 60.0, "recent", guard=True),
@@ -279,7 +379,9 @@ async def run_one(run: Path, providers: dict[str, Any], key: str, grid: str = "w
         results = await asyncio.gather(
             *(closed_loop(c, rounds, line_index, provider, client, key, sem) for c in configs)
         )
-    name = {"guard": "beat_break-guard", "writer": "beat_break-writer"}.get(grid, "beat_break-recent")
+    name = {"guard": "beat_break-guard", "writer": "beat_break-writer", "segment": "beat_break-segment", "window": "beat_break-window", "replicate": "beat_break-replicate"}.get(
+        grid, "beat_break-recent"
+    )
     (run / f"{name}.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
 
     # Baseline: the recorded fast lane's own beat_break flags.
@@ -317,7 +419,7 @@ async def main() -> None:
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--config", default="config/config.yaml")
     ap.add_argument("--yes-send-transcript", action="store_true")
-    ap.add_argument("--grid", choices=("wording", "guard", "writer"), default="wording")
+    ap.add_argument("--grid", choices=("wording", "guard", "writer", "segment", "window", "replicate"), default="wording")
     args = ap.parse_args()
     cfg = load_config(args.config)
     if not (cfg.brain.cloud_transcript_consent or args.yes_send_transcript):
