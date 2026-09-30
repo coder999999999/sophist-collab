@@ -70,6 +70,18 @@ Streams:
   so each user would need a streamer, and all of them would share one
   `PartialGate`.
 
+How the UI shows a partial (`web/static/js/logic/typing.js`, wired in
+`beats.js`): the live line is typed out word by word rather than replaced
+per tick. Each new partial keeps the leading words that still match (case
+and punctuation aside), drops the ones that changed, and queues the rest,
+paced to drain just before the next partial is due (35-110 ms per word,
+from the observed interval between partials). When the final utterance
+arrives it settles into the same spot: the words already on screen stay,
+the remainder types in fast (about 300 ms), and if that would take longer
+than half a second the final just lands. `prefers-reduced-motion` turns
+all of this off. Only `transcript.partial` and `transcript.utterance` are
+involved; the brain still never sees a partial.
+
 What a partial costs:
 
 - One Parakeet call on at most 10 s of audio, because the VAD force-yields at
