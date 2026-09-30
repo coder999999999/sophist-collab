@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -37,11 +38,17 @@ class VadChunk:
     `generation` identifies the speech run this chunk closed (see
     `VadSegmenter.generation`). Streaming partials use it to know which live
     line the chunk's final utterance replaces.
+
+    `ended_at` is the `time.monotonic()` moment the chunk's last sample was
+    heard (trailing silence excluded). Discord speaker attribution is timed
+    against it: the chunk is processed seconds later, when someone else may
+    already be talking. None means "now".
     """
 
     pcm: bytes
     bypass_diarize: bool = False
     generation: int = 0
+    ended_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +152,10 @@ class VadSegmenter:
             if len(self._buffer) >= max_bytes and self._speech_active:
                 logger.info("vad.chunk_force_yield", duration_s=MAX_CHUNK_SECONDS)
                 chunk = VadChunk(
-                    pcm=bytes(self._buffer), bypass_diarize=False, generation=self._generation
+                    pcm=bytes(self._buffer),
+                    bypass_diarize=False,
+                    generation=self._generation,
+                    ended_at=time.monotonic(),
                 )
                 self._buffer = bytearray()
                 frame_count = 0
@@ -198,7 +208,7 @@ class VadSegmenter:
 
             if silence_since_last >= self._silence_threshold:
                 end_byte = int(last_end * SAMPLE_RATE) * 4
-                maybe = self._yield_for(self._buffer[:end_byte])
+                maybe = self._yield_for(self._buffer[:end_byte], tail_seconds=silence_since_last)
                 self._buffer = bytearray(self._buffer[end_byte:])
                 frame_count = 0
                 self._end_run()
@@ -213,19 +223,27 @@ class VadSegmenter:
             if final is not None:
                 yield final
 
-    def _yield_for(self, buf: bytes | bytearray) -> VadChunk | None:
+    def _yield_for(self, buf: bytes | bytearray, tail_seconds: float = 0.0) -> VadChunk | None:
         """Decide what to emit for a completed speech buffer (the current run).
 
         - >= min_chunk_bytes: normal chunk (full diarization)
         - >= min_bypass_bytes: bypass chunk (orchestrator skips diarize)
         - else: pure noise, drop
+
+        `tail_seconds` is audio heard after `buf` ends (the silence that
+        closed it), so `ended_at` marks the end of `buf`, not of the buffer.
         """
         chunk_dur = len(buf) / (SAMPLE_RATE * 4)
+        ended_at = time.monotonic() - tail_seconds
         if len(buf) >= self._min_chunk_bytes:
             logger.info("vad.chunk_ready", duration_s=round(chunk_dur, 2))
-            return VadChunk(pcm=bytes(buf), bypass_diarize=False, generation=self._generation)
+            return VadChunk(
+                pcm=bytes(buf), bypass_diarize=False, generation=self._generation, ended_at=ended_at
+            )
         if len(buf) >= self._min_bypass_bytes:
             logger.info("vad.chunk_bypass", duration_s=round(chunk_dur, 2))
-            return VadChunk(pcm=bytes(buf), bypass_diarize=True, generation=self._generation)
+            return VadChunk(
+                pcm=bytes(buf), bypass_diarize=True, generation=self._generation, ended_at=ended_at
+            )
         logger.info("vad.chunk_dropped_short", duration_s=round(chunk_dur, 2))
         return None

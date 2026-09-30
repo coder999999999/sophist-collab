@@ -231,14 +231,15 @@ class CaptureOrchestrator:
         task.add_done_callback(self._pending.discard)
         return task
 
-    def _discord_single_speaker(self, pcm: bytes) -> bool:
+    def _discord_single_speaker(self, pcm: bytes, ended_at: float | None = None) -> bool:
         rpc = self._ctx.discord_rpc
         if rpc is None or not rpc.is_active():
             return False
         import time
 
         duration_s = len(pcm) / 4 / 16000.0  # float32 mono @ 16 kHz
-        return len(rpc.speakers_during(time.monotonic(), duration_s)) == 1
+        end = time.monotonic() if ended_at is None else ended_at
+        return len(rpc.speakers_during(end, duration_s)) == 1
 
     async def _guarded_process(
         self,
@@ -252,12 +253,14 @@ class CaptureOrchestrator:
                 try:
                     if source == "mic":
                         await self._process_mic_chunk(chunk.pcm)
-                    elif chunk.bypass_diarize or self._discord_single_speaker(chunk.pcm):
+                    elif chunk.bypass_diarize or self._discord_single_speaker(
+                        chunk.pcm, chunk.ended_at
+                    ):
                         # One known Discord speaker covers the whole chunk:
                         # skip the GPU diarizer + embedder, attribute directly.
-                        await self._process_bypass(chunk.pcm)
+                        await self._process_bypass(chunk.pcm, chunk.ended_at)
                     else:
-                        await self._process_chunk(chunk.pcm)
+                        await self._process_chunk(chunk.pcm, chunk.ended_at)
                 except Exception:
                     logger.exception("orchestrator.chunk_error", source=source)
         finally:
@@ -374,7 +377,7 @@ class CaptureOrchestrator:
                 text=utterance.text[:80],
             )
 
-    async def _process_chunk(self, chunk_bytes: bytes) -> None:
+    async def _process_chunk(self, chunk_bytes: bytes, ended_at: float | None = None) -> None:
         ctx = self._ctx
         assert ctx.diarizer is not None
         assert ctx.transcriber is not None
@@ -387,6 +390,11 @@ class CaptureOrchestrator:
 
         # Metrics: track diarize timing for the Pipeline tab (§5f).
         import time
+        # When the chunk's first sample was heard, on the Discord RPC clock.
+        # Captured before any GPU work so queueing never shifts it.
+        chunk_start = (time.monotonic() if ended_at is None else ended_at) - (
+            len(chunk_bytes) / 4 / 16000.0
+        )
         t_diar = time.monotonic()
         try:
             diar = await ctx.diarizer.diarize(chunk_bytes)
@@ -429,9 +437,12 @@ class CaptureOrchestrator:
             embedding = None  # only computed if we need the registry
 
             if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
+                # Ask about the moment this segment was spoken, not "now":
+                # by now the chunk has queued behind the GPU and the next
+                # person may already be talking.
                 seg_duration = seg.end_seconds - seg.start_seconds
                 discord_member = ctx.discord_rpc.speaker_during(
-                    time.monotonic(),
+                    chunk_start + seg.end_seconds,
                     window_duration_seconds=seg_duration,
                 )
                 if discord_member is not None:
@@ -518,7 +529,7 @@ class CaptureOrchestrator:
             {"speakers": ctx.speaker_registry.snapshot()},
         )
 
-    async def _process_bypass(self, chunk_bytes: bytes) -> None:
+    async def _process_bypass(self, chunk_bytes: bytes, ended_at: float | None = None) -> None:
         """Fast path for chunks too short for stable diarization.
 
         Embeds the whole chunk as a single segment and lets the speaker
@@ -545,7 +556,7 @@ class CaptureOrchestrator:
 
         if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
             discord_member = ctx.discord_rpc.speaker_during(
-                time.monotonic(),
+                time.monotonic() if ended_at is None else ended_at,
                 window_duration_seconds=duration_s,
             )
             if discord_member is not None:
