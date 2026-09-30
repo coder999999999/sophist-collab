@@ -312,3 +312,56 @@ def askable_play_kinds(*, observer: bool) -> list[str]:
 
 def _line(l: BufferedLine) -> dict[str, Any]:
     return {"id": l.id, "speaker": l.speaker, "is_user": l.is_user, "text": l.text}
+
+
+def explain(
+    req: GateRequest,
+    answers: dict[str, dict[str, Any]],
+    cfg: JevGateConfig,
+    *,
+    allowed_kinds: Iterable[str],
+) -> dict[str, Any]:
+    """Every score behind one decision, for the dev console's Gate tab
+    (the `brain.gate` payload minus the round's outcome)."""
+
+    def noul(qid: str) -> float:
+        try:
+            return round(float(answers[qid]["noul"]), 3)
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+
+    m = answers.get("mode")
+    mode = None
+    if isinstance(m, dict) and "choice" in m:
+        mode = {"choice": m.get("choice"), "confidence": round(float(m.get("confidence") or 0.0), 3)}
+    allowed = set(allowed_kinds)
+    plays: list[dict[str, Any]] = []
+    for qid in req.questions:
+        if qid.startswith("play_"):
+            _, kind, line_id = qid.split("_", 2)
+            s = noul(qid)
+            ok = kind in allowed
+            plays.append(
+                {"kind": kind, "line_id": line_id, "score": s, "allowed": ok, "passed": ok and s > cfg.play_threshold}
+            )
+    plays.sort(key=lambda p: -p["score"])
+    src = answers.get("lookup_source")
+    return {
+        "new_lines": list(req.state["new_lines"]),
+        "questions": len(req.questions),
+        "mode": mode,
+        "beat_break": {"score": noul("beat_break"), "threshold": cfg.beat_break_threshold},
+        "terms": [
+            {"line_id": line_id, "term": term, "score": noul(qid), "passed": noul(qid) > cfg.lookup_threshold}
+            for qid, (line_id, term) in req.terms.items()
+        ],
+        "claims": [
+            {"line_id": i, "score": noul(f"claim_{i}"), "passed": noul(f"claim_{i}") > cfg.lookup_threshold}
+            for i in req.new_ids
+            if f"claim_{i}" in req.questions
+        ],
+        "lookup_threshold": cfg.lookup_threshold,
+        "source": src.get("choice") if isinstance(src, dict) else None,
+        "plays": plays,
+        "play_threshold": cfg.play_threshold,
+    }

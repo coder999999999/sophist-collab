@@ -22,7 +22,7 @@ import { initRecap } from "./recap.js";
 import { initTray } from "./tray.js";
 import { initDiscord } from "./discord.js";
 import { speakingName } from "./logic/presence.js";
-import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=9";
+import { initDevConsole, routeDevConsoleEvent } from "./dev-console.js?v=10";
 
 async function main() {
   const params = new URLSearchParams(location.search);

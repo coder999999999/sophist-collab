@@ -290,6 +290,63 @@ async def test_gate_calls_land_in_the_ledger() -> None:
     assert [r["lane"] for r in snap["recent"]] == ["gate", "fast"]
 
 
+# ── Debug trace (brain.gate) ────────────────────────────────────────────────
+
+
+async def test_each_gate_call_publishes_its_trace() -> None:
+    jev = FakeJev(with_(term_0=0.95))
+    provider = ScriptedProvider()
+    provider.default = fast_reply()
+    p, clock = gated(jev, provider, sources={"wikipedia": FakeSource("wikipedia")})
+    p.deep.submit_trigger = lambda t: True  # type: ignore[method-assign]
+    await p.ingest(utt("u1", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+    clock.advance(10)
+    await p.ingest(utt("u2", "Bob", "moving to Postgres 16 next week " + LONG))
+    await p.fast.run_round()
+    clock.advance(10)
+    await p.ingest(utt("u3", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+
+    first, looked, skipped = p.gate_log()
+    assert first["outcome"] == "text" and "topic" in first["wrote"]
+    assert first["beat_break"]["first_topic"] is True
+    assert looked["outcome"] == "text" and looked["wrote"] == ["lookup"]
+    assert looked["terms"] == [{"line_id": "u2", "term": "Postgres 16", "score": 0.95, "passed": True}]
+    assert looked["picked"]["lookups"] == ["u2"]
+    assert looked["mode"] == {"choice": "meeting", "confidence": 0.95}
+    assert looked["new_lines"][0]["id"] == "u2"
+    assert skipped["outcome"] == "skipped" and skipped["wrote"] == []
+    assert skipped["beat_break"] == {"score": 0.05, "threshold": 0.6, "gap_ok": False, "first_topic": False}
+
+
+async def test_play_scores_show_kinds_the_mode_disallows() -> None:
+    jev = FakeJev(with_(play_counter_u2=0.9))
+    provider = ScriptedProvider()
+    provider.default = fast_reply()
+    p, clock = gated(jev, provider)
+    await p.ingest(utt("u1", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+    clock.advance(10)
+    await p.ingest(utt("u2", "Bob", LONG + " " + LONG))
+    await p.fast.run_round()
+    trace = p.gate_log()[-1]
+    top = trace["plays"][0]
+    assert (top["kind"], top["score"]) == ("counter", 0.9)
+    assert top["passed"] is (top["allowed"] is True)
+
+
+async def test_jev_failure_is_traced_as_fallback() -> None:
+    jev = FakeJev(lambda q: None)
+    provider = ScriptedProvider(replies=[fast_reply()])
+    p, _ = gated(jev, provider)
+    await p.ingest(utt("u1", "Alice", LONG + " " + LONG))
+    await p.fast.run_round()
+    (trace,) = p.gate_log()
+    assert trace["outcome"] == "fallback" and trace["ok"] is False
+    assert trace["new_lines"][0]["id"] == "u1"
+
+
 # ── Settings switch ─────────────────────────────────────────────────────────
 
 

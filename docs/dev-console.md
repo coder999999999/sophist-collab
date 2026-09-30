@@ -34,7 +34,7 @@ it back down.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Five tabs. Each is a focused diagnostic surface.
+Six tabs. Each is a focused diagnostic surface.
 
 ## Tab 1: Pipeline
 
@@ -174,6 +174,19 @@ diarization:
   max_speakers: 6
   ...
 ```
+
+## Tab 6: Gate
+
+Only has rows when the Jev gate (WP11) is on. One row per gate call,
+newest first, from `GET /api/brain/gate` then live `brain.gate` events.
+The summary line gives the outcome (skipped / text call / Jev failed),
+mode, beat-break score against its threshold, picked lookups and play,
+and what the text call was asked to write. Expand a row for the new
+lines, why the topic did or didn't change (threshold, 30 s gap), and a
+score table: every candidate term, claim and play question with its
+score, a bar with the threshold tick, and why it didn't pass (including
+"kind not allowed in this mode"). Toolbar: skip rate, failures, p50
+latency, and "hide skipped".
 
 ## Event bus additions
 

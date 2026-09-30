@@ -651,6 +651,11 @@ the hangout; Jev ≈ $0.05–0.08 per hour of talk vs $0.26 for the
   full round, logged, never a silent skip.
 - Refresh: with the gate on, still run one full text round at least
   every `brain.jev.refresh_seconds` (60) so gist/catchup don't go stale.
+- Debug: each gate call publishes `brain.gate` (every term / claim /
+  play score, beat break vs threshold and gap, mode, and what the round
+  wrote or skipped), kept in a ring of 100 behind `GET /api/brain/gate`,
+  shown in the dev console's Gate tab (`dev-console-gate.js`,
+  `logic/gate-trace.js`). Use it to tune the thresholds on real calls.
 - Acceptance: `tests/test_jev_gate.py` with a scripted Jev fake proves:
   switch off = no Jev calls; nothing to write ⇒ no text call; topic kept
   unless beat break + gap; only the gated play kind reaches the prompt;

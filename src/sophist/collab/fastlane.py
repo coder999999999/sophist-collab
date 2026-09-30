@@ -175,6 +175,7 @@ class FastLane:
 
     def _reset_gate(self) -> None:
         self._fired_terms: set[str] = set()
+        self._gate_trace: dict[str, Any] = {}
         self._last_topic_at: float | None = None
         self._last_text_at: float | None = None
 
@@ -313,12 +314,21 @@ class FastLane:
                 self._switch_mode(decision.mode, decision.mode_confidence)
                 mode = self._mode
             gcfg = self._gate_cfg
-            need_topic = self._topic is None or (
-                decision.beat_break_score > gcfg.beat_break_threshold
-                and (self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds)
-            )
+            gap_ok = self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds
+            need_topic = self._topic is None or (decision.beat_break_score > gcfg.beat_break_threshold and gap_ok)
             lookup = triggers_ok and bool(decision.lookups)
             refresh = self._last_text_at is None or now - self._last_text_at >= gcfg.refresh_seconds
+            await self._publish_gate(
+                decision,
+                mode=mode,
+                gap_ok=gap_ok,
+                wrote={
+                    "topic": need_topic,
+                    "lookup": lookup,
+                    "play": bool(decision.play_kind),
+                    "refresh": refresh,
+                },
+            )
             if not (need_topic or lookup or decision.play_kind or refresh):
                 self.rounds_gated += 1
                 await self._republish_mode(mode, decision.mode_confidence, mode_source)
@@ -537,8 +547,20 @@ class FastLane:
         )
         result = await jev.ask(req.state, req.questions)
         await self._ledger.record(lane="gate", action="gate", result=result.as_completion())
+        u = result.usage
+        self._gate_trace = {
+            "ts": datetime.now(UTC).isoformat(),
+            "ok": result.answers is not None,
+            "error": u.error,
+            "total_ms": round(u.total_ms),
+            "cost_usd": u.cost_usd,
+            "model": u.model,
+        }
         if result.answers is None:
-            logger.info("brain.gate.fallback_full_round", error=result.usage.error)
+            logger.info("brain.gate.fallback_full_round", error=u.error)
+            await self._state.publish_gate(
+                {**self._gate_trace, "new_lines": req.state["new_lines"], "questions": len(req.questions), "outcome": "fallback"}
+            )
             return None
         # Allowed play kinds follow the mode the gate itself lands on.
         gate_mode = mode
@@ -548,7 +570,30 @@ class FastLane:
             if self._mode == "unknown" or confidence >= _MODE_SWITCH_CONFIDENCE:
                 gate_mode = str(answer["choice"])
         allowed = allowed_play_kinds(gate_mode, observer=observer) if plays_ok else ()
+        self._gate_trace.update(gate_mod.explain(req, result.answers, self._gate_cfg, allowed_kinds=allowed))
         return gate_mod.decide(req, result.answers, self._gate_cfg, lookup_sources=sources, allowed_kinds=allowed)
+
+    async def _publish_gate(self, decision: GateDecision, *, mode: str, gap_ok: bool, wrote: dict[str, bool]) -> None:
+        """The dev console's `brain.gate` row: the scores (from _run_gate)
+        plus what this round did with them."""
+        trace = self._gate_trace
+        trace["beat_break"] = {**trace.get("beat_break", {}), "gap_ok": gap_ok, "first_topic": self._topic is None}
+        written = [k for k, on in wrote.items() if on]
+        await self._state.publish_gate(
+            {
+                **trace,
+                "mode_applied": mode,
+                "picked": {
+                    "lookups": [g.line_id for g in decision.lookups],
+                    "source": decision.source,
+                    "play": (
+                        {"kind": decision.play_kind, "line_id": decision.play_line_id} if decision.play_kind else None
+                    ),
+                },
+                "wrote": written,
+                "outcome": "text" if written else "skipped",
+            }
+        )
 
     async def _republish_mode(self, mode: str, confidence: float, mode_source: str) -> None:
         """A gated round writes no text, but a new mode must reach the UI."""

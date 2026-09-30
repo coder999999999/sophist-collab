@@ -5,7 +5,7 @@
 import { $, h, icon, openPopover, togglePopover, toast, storageGet, storageSet } from "./dom.js";
 import { THEME_KEY, applyTheme, normalizeTheme } from "./theme.js";
 import { fillDeviceSelect } from "./capture.js";
-import { toggleDevConsole } from "./dev-console.js?v=9";
+import { toggleDevConsole } from "./dev-console.js?v=10";
 import { WRAP_KEY } from "./logic/wrap.js";
 import { jevPatch, jevSwitch } from "./logic/jev.js";
 
