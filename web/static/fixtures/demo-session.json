@@ -75,7 +75,7 @@
     "label": "OpenAI",
     "cloud": true,
     "available": false,
-    "reason": "Set the OPENAI_API_KEY environment variable and restart.",
+    "reason": "Add your OpenAI key in Settings → Keys (or set the OPENAI_API_KEY environment variable).",
     "models": [
      "gpt-5.4-mini",
      "gpt-5.6-luna"

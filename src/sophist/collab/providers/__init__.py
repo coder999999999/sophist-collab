@@ -147,7 +147,8 @@ class BrainSettings:
             if not ok:
                 env_name = getattr(getattr(provider, "_preset", None), "api_key_env", "the API key variable")
                 errors.append(
-                    f"brain.{lane}.provider is {sel.provider!r} but {env_name} is not set. Run "
+                    f"brain.{lane}.provider is {sel.provider!r} but there's no {provider.label} key (none saved "
+                    f"in Settings → Keys, and {env_name} is not set). Run "
                     f'setx {env_name} "<your key>" in PowerShell, open a new terminal, and start again '
                     f"(or set brain.{lane}.provider: ollama)."
                 )
@@ -162,7 +163,8 @@ class BrainSettings:
             if not ok:
                 env_name = self._cfg.jev.api_key_env
                 errors.append(
-                    f"brain.jev.enabled is true but {env_name} is not set. Run setx {env_name} \"<your key>\" "
+                    f"brain.jev.enabled is true but there's no TypeSafe key (none saved in Settings → Keys, "
+                    f"and {env_name} is not set). Run setx {env_name} \"<your key>\" "
                     "in PowerShell and start again (or set brain.jev.enabled: false)."
                 )
         return errors

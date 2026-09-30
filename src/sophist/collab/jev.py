@@ -21,6 +21,7 @@ import httpx
 import structlog
 
 from ..config import JevGateConfig
+from ..keys import api_key, missing_key_hint
 from .providers import CallUsage, CompletionResult
 
 logger = structlog.get_logger(__name__)
@@ -63,17 +64,11 @@ class JevClient:
     def _key(self) -> str:
         if self._env is not None:  # tests inject an explicit env
             return self._env.get(self._cfg.api_key_env, "").strip()
-        from .._winenv import getenv_fresh
-
-        return getenv_fresh(self._cfg.api_key_env)
+        return api_key(self._cfg.api_key_env)
 
     def availability(self) -> tuple[bool, str | None]:
         if not self._key():
-            name = self._cfg.api_key_env
-            return False, (
-                f"Set the {name} environment variable (PowerShell: setx {name} \"<key>\"). "
-                "Get a key at https://typesafe.ai."
-            )
+            return False, missing_key_hint(self._cfg.api_key_env, "TypeSafe") + " Get one at https://typesafe.ai."
         return True, None
 
     async def ask(self, state: Any, questions: dict[str, dict[str, Any]]) -> JevResult:

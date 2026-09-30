@@ -5,6 +5,7 @@ export const SECTIONS = [
   { id: "conversation", label: "Conversation" },
   { id: "audio", label: "Audio" },
   { id: "models", label: "Models" },
+  { id: "keys", label: "Keys" },
   { id: "display", label: "Display" },
   { id: "advanced", label: "Advanced" },
 ];

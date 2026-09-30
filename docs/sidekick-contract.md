@@ -134,6 +134,9 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |
+| `GET /api/keys` | | `{"keys":[{"name":"OPENROUTER_API_KEY","label","used_for","url","source":"saved"\|"env"\|null,"hint":"…7f2c"\|null}]}`. Never returns a key |
+| `PUT /api/keys/{name}` | `{"value":str}` | the entry plus `"verified":true\|null` (null: couldn't reach the service). Checked with the service first; `400` with an actionable `detail` when it rejects the key. Saved to Windows Credential Manager as `Sophist/{name}`; publishes `brain.settings_changed` |
+| `DELETE /api/keys/{name}` | | the entry (may fall back to the env var); publishes `brain.settings_changed` |
 | `GET /api/brain/ledger` | | see below |
 | `GET /api/brain/gate?limit=50` | | `{"decisions":[brain.gate…]}`, oldest first, at most 100 |
 | `GET /api/capture/apps` | | `{"supported":bool, "reason":str\|null, "apps":[{"exe","name","pid","active"}]}`: apps with an audio session now, playing first. `reason` says why one-app capture is off (old Windows, helper missing) |

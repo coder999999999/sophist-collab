@@ -662,24 +662,28 @@ async def _doctor_brain(cfg: Config) -> bool:
                 console.print(f"  Installed models: {', '.join(local_models)}")
             ok = False
 
+    from .collab.retrieval.web import BRAVE_KEY_ENV
+    from .keys import resolve_key
+
+    def key_from(name: str) -> str | None:
+        source = resolve_key(name)[1]
+        return {"saved": "saved in Settings → Keys", "env": f"{name} is set"}.get(source or "")
+
     for pid in ("openai", "openrouter"):
         preset = getattr(brain.providers, pid)
-        from ._winenv import getenv_fresh
-
-        if getenv_fresh(preset.api_key_env):
-            console.print(f"[green]✓[/green] {pid}: {preset.api_key_env} is set (cloud, opt-in)")
+        found = key_from(preset.api_key_env)
+        if found:
+            console.print(f"[green]✓[/green] {pid}: key {found} (cloud, opt-in)")
         else:
-            console.print(f"[dim]·[/dim] {pid}: {preset.api_key_env} not set (cloud provider unavailable; optional)")
+            console.print(f"[dim]·[/dim] {pid}: no key (cloud provider unavailable; optional — add one in Settings → Keys)")
 
-    from ._winenv import getenv_fresh
-    from .collab.retrieval.web import BRAVE_KEY_ENV
-
-    if getenv_fresh(BRAVE_KEY_ENV):
-        console.print(f"[green]✓[/green] web lookups: Brave Search ({BRAVE_KEY_ENV} is set)")
+    found = key_from(BRAVE_KEY_ENV)
+    if found:
+        console.print(f"[green]✓[/green] web lookups: Brave Search (key {found})")
     else:
         console.print(
-            f"[dim]·[/dim] web lookups: {BRAVE_KEY_ENV} not set; falling back to DuckDuckGo scrape "
-            "(often bot-blocked). Free key: https://brave.com/search/api/"
+            "[dim]·[/dim] web lookups: no Brave key; falling back to DuckDuckGo scrape "
+            "(often bot-blocked). Free key: https://brave.com/search/api/, then Settings → Keys"
         )
 
     if brain.cloud_transcript_consent:
@@ -687,13 +691,12 @@ async def _doctor_brain(cfg: Config) -> bool:
     else:
         console.print("[green]✓[/green] brain.cloud_transcript_consent: false (transcript text stays local)")
 
-    if getenv_fresh(brain.jev.api_key_env):
-        state = "on" if brain.jev.enabled else "off (switch it on in Settings)"
-        console.print(f"[green]✓[/green] Jev gate: {brain.jev.api_key_env} is set (cloud, opt-in); {state}")
+    found = key_from(brain.jev.api_key_env)
+    if found:
+        state = "on" if brain.jev.enabled else "off (switch it on in Settings → Models)"
+        console.print(f"[green]✓[/green] Jev gate: key {found} (cloud, opt-in); {state}")
     else:
-        console.print(
-            f"[dim]·[/dim] Jev gate: {brain.jev.api_key_env} not set (optional; https://typesafe.ai)"
-        )
+        console.print("[dim]·[/dim] Jev gate: no TypeSafe key (optional; https://typesafe.ai, then Settings → Keys)")
 
     from .collab.jev import JevClient
 

@@ -1,6 +1,6 @@
 """Web search LookupSource — Brave Search API, else DuckDuckGo HTML.
 
-When BRAVE_SEARCH_API_KEY is set (process env or `setx`), searches go to
+When a Brave key is set (Settings → Keys, or BRAVE_SEARCH_API_KEY), searches go to
 the Brave Search API and each result's snippets become the passage body;
 no page fetch, so it's fast. Free tier: https://brave.com/search/api/.
 
@@ -81,9 +81,9 @@ class WebSource(LookupSource):
     def _brave_key(self) -> str:
         if self._env is not None:  # tests inject an explicit env
             return self._env.get(BRAVE_KEY_ENV, "").strip()
-        from ..._winenv import getenv_fresh
+        from ...keys import api_key
 
-        return getenv_fresh(BRAVE_KEY_ENV)
+        return api_key(BRAVE_KEY_ENV)
 
     async def query(self, text: str, k: int = 3) -> list[Passage]:
         text = text.strip()

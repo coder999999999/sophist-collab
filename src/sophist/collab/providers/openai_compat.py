@@ -14,7 +14,8 @@ model for the rest of the process:
 - mentions temperature                    → omit temperature
 - mentions max_tokens                     → send max_completion_tokens
 
-Keys come only from the environment variable named in config.
+Keys come from Settings → Keys (Windows Credential Manager), else the
+environment variable named in config; see sophist/keys.py.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import httpx
 import structlog
 
 from ...config import ModelPrice, OpenAICompatPresetConfig
+from ...keys import api_key, missing_key_hint
 from .base import CallUsage, CompletionResult, cost_for, parse_json_object, short_error
 
 logger = structlog.get_logger(__name__)
@@ -82,13 +84,11 @@ class OpenAICompatProvider:
     def _key(self) -> str:
         if self._env is not None:  # tests inject an explicit env
             return self._env.get(self._preset.api_key_env, "").strip()
-        from ..._winenv import getenv_fresh
-
-        return getenv_fresh(self._preset.api_key_env)
+        return api_key(self._preset.api_key_env)
 
     def availability(self) -> tuple[bool, str | None]:
         if not self._key():
-            return False, f"Set the {self._preset.api_key_env} environment variable (PowerShell: setx {self._preset.api_key_env} \"<key>\")."
+            return False, missing_key_hint(self._preset.api_key_env, self.label)
         return True, None
 
     async def list_models(self) -> list[str]:
