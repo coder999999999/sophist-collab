@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,3 +48,9 @@ class AudioCapture:
 
     def frames(self) -> AsyncIterator[AudioFrame]:
         raise NotImplementedError
+
+
+class FrameSource(Protocol):
+    """Anything that yields 16 kHz mono AudioFrames: WasapiCapture, AppCapture."""
+
+    def frames(self) -> AsyncIterator[AudioFrame]: ...

@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from sophist.capture.app_capture import (
+    AppCapture,
     AppCaptureError,
+    AppCaptureUnsupported,
     AppList,
     AudioApp,
     StreamFormat,
+    _close_handle,
+    _kill_with_parent,
     app_display_name,
     exit_message,
     parse_app_list,
     parse_header,
     pcm_to_mono_f32,
 )
+
+FAKE = Path(__file__).with_name("fake_capture_helper.py")
+H16 = {"rate": 16000, "channels": 1, "format": "s16"}
+DISCORD = {"supported": True, "build": 26200, "apps": [{"pid": 111, "exe": "Discord.exe", "active": True}]}
 
 
 def test_parse_app_list_sorts_playing_first() -> None:
@@ -83,3 +97,110 @@ def test_exit_messages_are_actionable() -> None:
     assert exit_message(3, "Discord.exe", "") == "Discord isn't running. Open it, or pick Everything you hear."
     assert "wouldn't let Sophist listen to Discord" in exit_message(4, "Discord.exe", "0x80070005")
     assert "exit 6" in exit_message(6, "Discord.exe", "boom")
+
+
+
+
+
+def _capture(tmp_path: Path, captures: list[dict[str, Any]], listing: dict[str, Any] = DISCORD, **kw: Any) -> tuple[AppCapture, Path]:
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps({"list": listing, "captures": captures}))
+    kw.setdefault("reconnect_s", 0.05)
+    return AppCapture(helper=[sys.executable, str(FAKE), str(script)], **kw), script
+
+
+async def _take(cap: AppCapture, n: int, limit_s: float = 10.0) -> list[Any]:
+    got: list[Any] = []
+
+    async def pull() -> None:
+        async for f in cap.frames():
+            got.append(f)
+            if len(got) >= n:
+                return
+
+    await asyncio.wait_for(pull(), limit_s)
+    return got
+
+
+async def test_start_streams_16k_frames(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [{"header": H16, "chunks": 5, "hang": True}])
+    app = await cap.start("discord.exe")
+    assert app.exe == "Discord.exe" and app.pid == 111
+    frames = await _take(cap, 5)
+    assert all(f.sample_rate == 16000 and f.channels == 1 for f in frames)
+    assert all(len(f.pcm) == 320 * 4 for f in frames)
+    await cap.stop()
+
+
+async def test_48k_stereo_is_converted(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [{"header": {"rate": 48000, "channels": 2, "format": "s16"}, "chunks": 3, "hang": True}])
+    await cap.start("Discord.exe")
+    frames = await _take(cap, 3)
+    assert all(len(f.pcm) == 320 * 4 for f in frames)
+    await cap.stop()
+
+
+async def test_not_running_is_a_clear_error(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [], listing={"supported": True, "build": 26200, "apps": []})
+    with pytest.raises(AppCaptureError, match="Discord isn't running"):
+        await cap.start("Discord.exe")
+
+
+async def test_old_windows_is_unsupported(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [], listing={**DISCORD, "supported": False})
+    with pytest.raises(AppCaptureUnsupported, match="Windows 11"):
+        await cap.start("Discord.exe")
+
+
+async def test_helper_exit_before_header(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [{"header": None, "exit": 4, "stderr": "0x80070005"}])
+    with pytest.raises(AppCaptureError, match="wouldn't let Sophist listen to Discord"):
+        await cap.start("Discord.exe")
+
+
+async def test_header_timeout(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [{"header": None, "hang": True}], header_timeout=0.5)
+    with pytest.raises(AppCaptureError, match="didn't start"):
+        await cap.start("Discord.exe")
+
+
+async def test_reconnects_when_app_restarts(tmp_path: Path) -> None:
+    cap, script = _capture(tmp_path, [
+        {"header": H16, "chunks": 3, "exit": 0},
+        {"header": H16, "chunks": 3, "hang": True},
+    ])
+    await cap.start("Discord.exe")
+    frames = await _take(cap, 6)
+    assert len(frames) == 6
+    assert script.with_suffix(".pids").read_text().split() == ["111", "111"]
+    await cap.stop()
+
+
+async def test_stop_ends_frames(tmp_path: Path) -> None:
+    cap, _ = _capture(tmp_path, [{"header": H16, "chunks": 1, "hang": True}])
+    await cap.start("Discord.exe")
+    await _take(cap, 1)
+
+    async def drain() -> None:
+        async for _ in cap.frames():
+            pass
+
+    drainer = asyncio.create_task(drain())
+    await cap.stop()
+    await asyncio.wait_for(drainer, 5)
+
+
+def test_job_object_kills_helper_when_closed() -> None:
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        job = _kill_with_parent(proc.pid)
+        assert job is not None
+        t0 = time.monotonic()
+        _close_handle(job)
+        # Kill-on-close ends it at once (Windows reports exit code 0), long
+        # before its 60 s sleep; a surviving process would time out here.
+        proc.wait(timeout=5)
+        assert time.monotonic() - t0 < 2
+    finally:
+        if proc.poll() is None:
+            proc.kill()
