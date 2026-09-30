@@ -4,6 +4,12 @@ Measured 2026-09-16 on the reference machine (Windows 11, RTX 4090, driver
 591.74, torch 2.6.0+cu124, onnxruntime-gpu 1.24.4, onnx-asr 0.12.0,
 faster-whisper 1.2.1 / CTranslate2 4.7.1). Work package: sidekick-plan WP5.
 
+**Update 2026-09-29:** the default is now `nemo-parakeet-tdt-0.6b-v3`. The
+synthetic set below is all native-speaker TTS; on real accented speech
+(EdAcc, [below](#accented-english-edacc-2026-09-29)) v3 made the fewest
+errors of every backend. The rest of this section is the original v2
+decision.
+
 **Result:** default is now `transcription.backend: parakeet` with
 `parakeet_model: nemo-parakeet-tdt-0.6b-v2` (fp32). It matches whisper
 large-v3 on WER and is ~5x faster per chunk. faster-whisper stays available
@@ -106,6 +112,66 @@ while faster.
 - parakeet-v3-fp32: within 1 point with the leaderboard normalizer but 1.5
   points behind with the basic one; available with `parakeet_model:
   nemo-parakeet-tdt-0.6b-v3`.
+
+## Accented English (EdAcc, 2026-09-29)
+
+Why: on Discord, European and other non-native speakers came out badly
+garbled, and every voice in the synthetic set is a native speaker.
+
+**Set:** `scripts/stt_eval/build_accent_set.py` samples the test split of
+[EdAcc](https://huggingface.co/datasets/edinburghcstr/edacc) (Edinburgh
+International Accents of English Corpus, CC BY-SA 4.0): real conversations
+over video call, human transcripts. 375 utterances, 44 min, 23 accents,
+up to 20 per accent from up to 3 speakers each. Groups: `native` (US,
+southern British), `european` (Spanish, Lithuanian, Romanian, Italian,
+French, Catalan, Bulgarian, "European", "Eastern European") and `other`
+(Nigerian, Kenyan, Indian, Vietnamese, Jamaican, ...). Two conditions:
+`clean`, and `discord` (round-tripped through Opus 64 kbps / 48 kHz, like
+Discord voice). No user audio is involved.
+
+**Scoring:** EdAcc references are verbatim ("the the", "uh"), while Whisper
+and Canary tidy disfluencies. So besides the leaderboard-normalized WER,
+the table reports *fluent WER*: fillers (uh, um, er, ...) and immediate
+word repeats dropped from both sides. Fluent WER is the fairer comparison
+for a note-taking tool. Timings were taken with the app running on the same
+GPU, so treat them as relative.
+
+| Backend | Cond | WER | Fluent WER | Native | European | Other | p50 (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| parakeet-v2-fp32 | clean | 14.3% | 13.6% | 15.7% | 12.6% | 14.0% | 68 |
+| parakeet-v2-fp32 | discord | 14.2% | 13.5% | 15.9% | 12.7% | 13.7% | 66 |
+| **parakeet-v3-fp32** | clean | **12.6%** | **12.4%** | **14.0%** | **11.9%** | **12.6%** | 73 |
+| **parakeet-v3-fp32** | discord | **12.7%** | **12.5%** | 15.2% | **11.8%** | **12.7%** | 67 |
+| canary-1b-v2 | clean | 23.7% | 16.2% | 16.7% | 15.3% | 16.8% | 171 |
+| canary-1b-v2 | discord | 23.8% | 16.3% | 18.4% | 15.5% | 16.7% | 168 |
+| whisper-large-v3-turbo | clean | 17.2% | 16.1% | 16.5% | 16.6% | 15.6% | 126 |
+| whisper-large-v3-turbo | discord | 16.5% | 15.7% | 18.8% | 15.4% | 15.5% | 126 |
+| whisper-large-v3 | clean | 17.9% | 16.7% | 15.9% | 16.3% | 17.1% | 268 |
+| whisper-large-v3 | discord | 16.5% | 15.6% | 16.9% | 14.9% | 16.0% | 259 |
+
+Group columns are fluent WER. Native/European/Other have 34/143/198
+utterances, so single-group differences under ~1 point are noise.
+
+### Reading it
+
+- **Parakeet v3 wins every column**: ~9% fewer errors than v2 overall and
+  ~6% fewer on European speakers, at the same speed. Its training data
+  covers the European languages these speakers learned English on.
+- **Whisper is not the accent fix it was expected to be**: 3 to 4 points
+  worse than v3 and 2 to 4x slower. Canary tidies nicely but sometimes gets
+  stuck repeating a word ("one, one, one, one..."), which costs it.
+- **Discord's Opus changes little** (±1 point).
+- **Accent is not the main error source.** Native speakers score no better
+  than European ones: overlapping talk, trailing off and mumbling in casual
+  conversation dominate. Switching to v3 helps; it won't make garbled
+  crosstalk clean.
+
+Reproduce (the builder needs pyarrow, which isn't a Sophist dependency):
+
+```
+uv run --no-project --with pyarrow --with huggingface_hub --with fsspec --with soundfile --with numpy python scripts/stt_eval/build_accent_set.py
+uv run --no-sync python scripts/stt_eval/bench_stt.py --set accents --repeats 1
+```
 
 ## Runtime choice: onnx-asr, not sherpa-onnx
 

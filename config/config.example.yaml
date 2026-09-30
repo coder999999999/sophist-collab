@@ -49,11 +49,13 @@ transcription:
 
   # --- parakeet backend -----------------------------------------------------
   # onnx-asr model name (or a Hugging Face repo id with an onnx-asr export).
-  #   nemo-parakeet-tdt-0.6b-v2 - English-only. Default: Sophist is English-only
-  #                               and v2 scored the lower English WER.
-  #   nemo-parakeet-tdt-0.6b-v3 - multilingual (25 European languages); a bit
-  #                               worse on English in docs/stt-eval.md.
-  parakeet_model: "nemo-parakeet-tdt-0.6b-v2"
+  #   nemo-parakeet-tdt-0.6b-v3 - default. Trained on 25 European languages,
+  #                               so it copes best with non-native and
+  #                               accented English (docs/stt-eval.md). Same
+  #                               speed and VRAM as v2.
+  #   nemo-parakeet-tdt-0.6b-v2 - English-only. Slightly better on clean
+  #                               native speech, worse on accents.
+  parakeet_model: "nemo-parakeet-tdt-0.6b-v3"
 
   # fp32 runs entirely on the GPU. int8 is a smaller download but ONNX
   # Runtime has no CUDA kernels for its quantized ops, so they run on the

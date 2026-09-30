@@ -15,7 +15,7 @@ or after touching the capture / orchestrator / speaker-registry code.
    plus whether the weights are cached. With `backend: faster_whisper`:
    `... on CUDA (CTranslate2 ...) — <GPU name>`.
 3. `sophist start` (parakeet). The console prints
-   `Transcriber loaded (parakeet: nemo-parakeet-tdt-0.6b-v2, CUDAExecutionProvider on NVIDIA GeForce RTX 4090)`.
+   `Transcriber loaded (parakeet: nemo-parakeet-tdt-0.6b-v3, CUDAExecutionProvider on NVIDIA GeForce RTX 4090)`.
    First run downloads ~2.5 GB; later starts load in ~5 s. The log must NOT
    contain `Failed to create CUDAExecutionProvider` / `cudnn64_9.dll ... missing`;
    if it did, startup should have stopped with a RuntimeError naming the fix

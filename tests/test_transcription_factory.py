@@ -25,7 +25,7 @@ from sophist.transcription.parakeet_onnx import split_windows, tokens_to_segment
 def test_default_backend_is_parakeet() -> None:
     cfg = TranscriptionConfig()
     assert cfg.backend == "parakeet"
-    assert cfg.parakeet_model == "nemo-parakeet-tdt-0.6b-v2"
+    assert cfg.parakeet_model == "nemo-parakeet-tdt-0.6b-v3"
     assert cfg.parakeet_quantization == "fp32"
     # `model` keeps meaning the whisper model.
     assert cfg.model == "large-v3"
@@ -57,7 +57,7 @@ def test_factory_builds_parakeet() -> None:
     assert isinstance(t, Transcriber)
     info = t.info()
     assert info["backend"] == "parakeet"
-    assert info["model"] == "nemo-parakeet-tdt-0.6b-v2"
+    assert info["model"] == "nemo-parakeet-tdt-0.6b-v3"
     assert info["provider"] == "CUDAExecutionProvider"
 
 

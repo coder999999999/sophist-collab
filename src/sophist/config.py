@@ -59,10 +59,12 @@ class TranscriptionConfig(BaseModel):
     model: str = "large-v3"
     # Parakeet model (only used when backend == "parakeet"). Any onnx-asr
     # model name or Hugging Face repo id works; these two are the tested ones:
-    #   nemo-parakeet-tdt-0.6b-v2 - English-only (default; Sophist is English-only
-    #                               and v2 had the lower English WER in our eval)
-    #   nemo-parakeet-tdt-0.6b-v3 - multilingual (25 European languages)
-    parakeet_model: str = "nemo-parakeet-tdt-0.6b-v2"
+    #   nemo-parakeet-tdt-0.6b-v3 - default. Trained on 25 European languages;
+    #                               fewest errors on accented English (EdAcc)
+    #                               in docs/stt-eval.md, same speed as v2
+    #   nemo-parakeet-tdt-0.6b-v2 - English-only; a hair better on native-
+    #                               speaker TTS, worse on real accented speech
+    parakeet_model: str = "nemo-parakeet-tdt-0.6b-v3"
     # Parakeet ONNX weights. fp32 runs fully on the GPU. int8 is 1/4 the
     # download but its quantized MatMul ops have no CUDA kernels, so ONNX
     # Runtime runs them on the CPU: ~20x slower per chunk. Keep fp32.
