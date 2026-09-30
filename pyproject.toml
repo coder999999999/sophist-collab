@@ -88,6 +88,20 @@ torchaudio = { index = "pytorch-cu128" }
 # never-true marker; onnxruntime-gpu also ships the CPU EP that faster-
 # whisper's VAD uses, so faster-whisper keeps working unchanged.
 override-dependencies = ["onnxruntime; python_version < '3'"]
+# Security floors for transitive deps (Dependabot alerts, 2026-09). These
+# only raise minimums; they never pull a package in. torch is NOT floored
+# here: its fixes land in 2.9+/2.13, which would break the torch 2.8 /
+# torchaudio 2.8 / torchcodec 0.7 / pyannote 4 set pinned above.
+constraint-dependencies = [
+    "aiohttp>=3.14.3",       # py-cord, fsspec[http]
+    "anyio>=4.14.2",         # starlette, httpx
+    "lightning>=2.6.6",      # pyannote.audio checkpoint loading
+    "pytorch-lightning>=2.6.6",
+    "pillow>=12.3.0",        # matplotlib (via pyannote.audio)
+    "setuptools>=83.0.0",    # torch, ctranslate2
+    "soupsieve>=2.9.0",      # beautifulsoup4 (web lookup parsing)
+    "starlette>=1.3.1",      # fastapi
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu128"
