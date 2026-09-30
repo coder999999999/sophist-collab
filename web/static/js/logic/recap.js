@@ -19,7 +19,7 @@ export function recapModel(topic, resolveWho) {
       : { who: "", text: resolvePseudonyms(g, resolveWho) };
   });
   const oq = typeof t.open_question === "string" && t.open_question.trim() ? resolvePseudonyms(t.open_question.trim(), resolveWho) : null;
-  return { topic: t.topic || "", bullets, openQuestion: oq };
+  return { topic: resolvePseudonyms(t.topic, resolveWho), bullets, openQuestion: oq };
 }
 
 export function ageWords(ms) {

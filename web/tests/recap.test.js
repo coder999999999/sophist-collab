@@ -42,3 +42,8 @@ test("pseudonyms inside a bullet's text are resolved too", () => {
   const m = recapModel({ topic: "t", gist: ["Speaker A: agrees with Speaker B on Friday"] }, resolve);
   assert.deepEqual(m.bullets, [{ who: "siaarzh", text: "agrees with PabloGFX on Friday" }]);
 });
+
+test("pseudonyms in the topic title are resolved", () => {
+  const m = recapModel({ topic: "Whether to check Speaker A's Twitch stream" }, resolve);
+  assert.equal(m.topic, "Whether to check siaarzh's Twitch stream");
+});
