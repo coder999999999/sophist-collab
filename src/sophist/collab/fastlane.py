@@ -371,6 +371,16 @@ class FastLane:
                 gate_notes.append(f"PLAY: one {decision.play_kind} play responding to line {decision.play_line_id}.")
             if not need_topic:
                 gate_notes.append("TOPIC: unchanged; repeat CURRENT TOPIC and set beat_break false.")
+            elif self._topic is not None:
+                # Written from the whole buffer, the topic names the old
+                # subject that still fills it, and the change shows up 10-30
+                # lines late. Told where the new subject starts, it is named
+                # within 0-2 lines at most changes (topic_quality.py: 62-71%
+                # of lines with a correct topic vs 59-63%).
+                gate_notes.append(
+                    "TOPIC: the speakers just moved to a different subject in the lines from <NEW onward; "
+                    "name that new subject as a whole, not CURRENT TOPIC and not a single remark."
+                )
 
         user = build_fast_user_prompt(
             lines=lines,

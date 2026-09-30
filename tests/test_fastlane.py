@@ -509,7 +509,7 @@ async def test_topic_moves_only_on_beat_break_and_gap() -> None:
         r = await p.fast.run_round()
         assert r is not None
         topics.append((p.fast._topic or "", r.beat_break))
-        clock.advance(25)
+        clock.advance(12)
     assert topics == [
         ("Whether to ship the Atlas migration", False),
         ("Whether to ship the Atlas migration", False),
