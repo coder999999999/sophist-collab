@@ -81,11 +81,10 @@ per tick.
   re-typing. The final utterance skips agreement.
 - **Typing pace.** Agreed words keep the leading words already shown (case
   and punctuation aside), drop the ones that changed, and queue the rest,
-  spread over the observed interval between partials at 250-450 ms per
-  word, so the line moves at speaking speed rather than terminal speed.
-  A new partial never shows a word sooner than that spacing allows (it
-  used to reveal one at once, which read as a burst every tick). Each word
-  fades in over about 200 ms.
+  spread over the observed interval between partials at 120-300 ms per
+  word; each partial shows its first new word at once. Each word fades in
+  over about 200 ms. A stricter 250-450 ms spacing (no immediate word) was
+  tried on a live call on 2026-09-29 and felt too slow, so it was reverted.
 - **Live strip (Settings → Appearance, on by default).** A partial carries
   no speaker, and one loopback buffer can hold two people, so any guess
   about whose turn it continues is sometimes wrong and gets rewritten when
@@ -95,8 +94,8 @@ per tick.
   final arrives the strip empties and the attributed line fades in above
   it. The empty strip lingers 1.5 s so back-to-back lines don't blink.
 - **Strip off: settling.** When the final utterance arrives the words
-  already on screen stay, the remainder types in (about 600 ms), and if
-  that would take longer than 1.2 s the final just lands.
+  already on screen stay, the remainder types in fast (about 300 ms), and
+  if that would take longer than half a second the final just lands.
 - **Strip off: whose line is it.** With a Discord roster the live line
   continues the last turn only when exactly one member is flagged speaking
   and it is that person; otherwise it opens a pending turn under the
