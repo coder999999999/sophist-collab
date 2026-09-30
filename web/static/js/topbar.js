@@ -196,9 +196,10 @@ export function initTopbar(ctx) {
       }
       return el;
     });
+    // replaceChildren() would print a null child as the text "null".
     presenceEl.replaceChildren(
       h("span", { class: "avatars", "aria-hidden": "true" }, ...avatars),
-      listening ? h("span", { class: "presence-more", text: `+${listening} listening` }) : null);
+      ...(listening ? [h("span", { class: "presence-more", text: `+${listening} listening` })] : []));
     presenceEl.setAttribute("aria-label", `In the call: ${people.map((p) => p.name + (p.speaking ? " (talking)" : "")).join(", ")}${listening ? `, ${listening} more listening` : ""}`);
     presenceEl.hidden = people.length === 0;
   }
