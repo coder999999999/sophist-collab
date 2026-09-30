@@ -485,4 +485,4 @@ async def test_client_retries_rate_limit_then_reports_errors() -> None:
 def test_client_availability_names_the_env_var() -> None:
     c = JevClient(JevGateConfig(), env={})
     ok, reason = c.availability()
-    assert not ok and reason is not None and "setx TYPESAFE_API_KEY" in reason
+    assert not ok and reason is not None and "Settings → Keys" in reason and "TYPESAFE_API_KEY" in reason

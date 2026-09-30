@@ -64,6 +64,14 @@ export async function createDemoTransport(params) {
     capture: { state: "stopped", device_name: "" },
     wrap: null,
     prizes: { prizes: [], changed: [], utterance_id: null },
+    // Settings → Keys. OpenRouter comes from the environment so the cloud
+    // presets work; the rest start empty. A key starting "bad" is rejected.
+    keys: [
+      { name: "OPENROUTER_API_KEY", label: "OpenRouter", used_for: "Cloud models, including the Cloud presets.", url: "https://openrouter.ai/keys", source: "env", hint: "…7f2c" },
+      { name: "OPENAI_API_KEY", label: "OpenAI", used_for: "OpenAI models on a lane.", url: "https://platform.openai.com/api-keys", source: null, hint: null },
+      { name: "TYPESAFE_API_KEY", label: "TypeSafe", used_for: "The Jev gate in front of the fast lane.", url: "https://typesafe.ai", source: null, hint: null },
+      { name: "BRAVE_SEARCH_API_KEY", label: "Brave Search", used_for: "Web look-ups. Without it, web search falls back to a DuckDuckGo scrape that often gets blocked.", url: "https://brave.com/search/api/", source: null, hint: null },
+    ],
   };
 
   const iso = (t) => new Date(clockBase + t * 1000).toISOString();
@@ -430,6 +438,8 @@ export async function createDemoTransport(params) {
         return clone(srv.prizes);
       case "/api/brain/settings":
         return clone(srv.settings);
+      case "/api/keys":
+        return { keys: clone(srv.keys) };
       case "/api/brain/ledger":
         return ledger();
       case "/api/devices":
@@ -635,9 +645,38 @@ export async function createDemoTransport(params) {
     return { ok: true, source: "wasapi" };
   }
 
+  // The provider a key unlocks, so saving or removing it flips availability
+  // the way the real server's brain.settings_changed does.
+  const KEY_PROVIDER = { OPENROUTER_API_KEY: "openrouter", OPENAI_API_KEY: "openai" };
+
+  function setKey(name, method, body) {
+    const k = srv.keys.find((x) => x.name === name);
+    if (!k) throw new ApiError(404, `Sophist doesn't use a key called ${name}.`);
+    if (method === "PUT") {
+      const value = String(body?.value || "").trim();
+      if (!value || /\s/.test(value)) throw new ApiError(400, "Paste the whole key, with no spaces or line breaks.");
+      if (value.startsWith("bad")) throw new ApiError(400, `${k.label} didn't accept this key. Check you copied all of it, or make a new one at ${k.url}.`);
+      Object.assign(k, { source: "saved", hint: value.length > 8 ? `…${value.slice(-4)}` : "…" });
+    } else if (k.source === "saved") {
+      Object.assign(k, name === "OPENROUTER_API_KEY" ? { source: "env", hint: "…7f2c" } : { source: null, hint: null });
+    }
+    const prov = providerOf(KEY_PROVIDER[name]);
+    if (prov) {
+      prov.available = !!k.source;
+      prov.reason = k.source ? null : `Add your ${k.label} key in Settings → Keys (or set the ${name} environment variable).`;
+      emit("brain.settings_changed", clone(srv.settings));
+    }
+    return method === "PUT" ? { ...clone(k), verified: true } : clone(k);
+  }
+
   async function send(method, path, body) {
     await wait(90 + Math.random() * 120);
-    const key = `${method} ${new URL(path, location.origin).pathname}`;
+    const pathname = new URL(path, location.origin).pathname;
+    if (pathname.startsWith("/api/keys/") && (method === "PUT" || method === "DELETE")) {
+      await wait(500);  // the real server checks the key with the provider
+      return setKey(decodeURIComponent(pathname.slice("/api/keys/".length)), method, body);
+    }
+    const key = `${method} ${pathname}`;
     switch (key) {
       case "PUT /api/collab/goal":
         return putGoal(body);

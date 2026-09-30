@@ -53,9 +53,12 @@ specific company regardless of ZDR status, not a prerequisite for cloud use.
 ## Setup (once)
 
 1. Create a key at https://openrouter.ai/keys and add a little credit.
-2. In PowerShell: `setx OPENROUTER_API_KEY "sk-or-..."`, then close and
-   reopen the terminal you start Sophist from.
-3. `uv run sophist start` → gear → Models → pick **Cloud · fast & cheap**,
+2. `uv run sophist start` → gear → **Keys** → paste it under OpenRouter →
+   Save. Sophist checks it with OpenRouter and stores it in Windows
+   Credential Manager. (Or, before starting: `setx OPENROUTER_API_KEY
+   "sk-or-..."` in PowerShell and open a new terminal. A key saved in the
+   app wins over the variable.)
+3. Gear → Models → pick **Cloud · fast & cheap**,
    tick **Send transcript text to cloud models**. It saves right away and
    stays picked after a restart.
 

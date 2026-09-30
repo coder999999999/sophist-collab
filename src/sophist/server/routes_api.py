@@ -11,6 +11,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+import httpx
 import structlog
 from fastapi import APIRouter, Body, HTTPException, Response
 from pydantic import BaseModel
@@ -19,6 +20,7 @@ from ..capture.app_capture import EXIT_UNSUPPORTED, AppCaptureError, exit_messag
 from ..config import masked_config_dump
 from ..context import Context
 from ..event_bus import Topics
+from ..keys import DEFAULT_STORE, CredentialStore, KeySpec, KeyStoreError, check_key, key_specs, masked, resolve_key
 
 logger = structlog.get_logger(__name__)
 
@@ -72,6 +74,10 @@ class CollabGoalUpdate(BaseModel):
     tone_override: str | None = None
 
 
+class KeyUpdate(BaseModel):
+    value: str
+
+
 class BrainAct(BaseModel):
     action: Literal["lookup", "fact_check", "respond", "explain", "catch_up", "followup"]
     anchor_utterance_id: str | None = None
@@ -85,7 +91,14 @@ class PlayFeedback(BaseModel):
     vote: Literal["up", "down", "pin", "dismiss"]
 
 
-def build_api_router(ctx: Context) -> APIRouter:
+def build_api_router(
+    ctx: Context,
+    *,
+    key_store: CredentialStore = DEFAULT_STORE,
+    key_client: httpx.AsyncClient | None = None,
+) -> APIRouter:
+    """`key_store` / `key_client`: tests pass a throwaway Credential Manager
+    prefix and a mocked HTTP client for the key checks."""
     router = APIRouter()
 
     def _pipeline() -> Any:
@@ -202,6 +215,73 @@ def build_api_router(ctx: Context) -> APIRouter:
             return await _pipeline().settings.update(body)  # type: ignore[no-any-return]
         except SettingsError as e:
             raise HTTPException(400, str(e)) from e
+
+    # ── API keys (Settings → Keys) ─────────────────────────────────────────
+    # Values are write-only: responses carry the source and the last four
+    # characters, never the key.
+
+    def _spec(name: str) -> KeySpec:
+        for spec in key_specs(ctx.config):
+            if spec.name == name:
+                return spec
+        raise HTTPException(404, f"Sophist doesn't use a key called {name}.")
+
+    def _key_entry(spec: KeySpec) -> dict[str, Any]:
+        value, source = resolve_key(spec.name, key_store)
+        return {
+            "name": spec.name,
+            "label": spec.label,
+            "used_for": spec.used_for,
+            "url": spec.url,
+            "source": source,
+            "hint": masked(value) if value else None,
+        }
+
+    async def _keys_changed() -> None:
+        # Provider availability depends on keys; push a fresh snapshot so
+        # the Models section and the cloud chip update without a reload.
+        if ctx.collab_pipeline is not None:
+            snap = await ctx.collab_pipeline.settings.snapshot()
+            await ctx.bus.publish(Topics.BRAIN_SETTINGS_CHANGED, snap)
+
+    @router.get("/keys")
+    async def list_keys() -> dict[str, Any]:
+        return {"keys": [_key_entry(s) for s in key_specs(ctx.config)]}
+
+    @router.put("/keys/{name}")
+    async def put_key(name: str, body: KeyUpdate) -> dict[str, Any]:
+        spec = _spec(name)
+        value = body.value.strip()
+        if not value or len(value) > 512 or any(c.isspace() for c in value):
+            raise HTTPException(400, "Paste the whole key, with no spaces or line breaks.")
+        if key_client is None:
+            async with httpx.AsyncClient() as client:
+                verified = await check_key(spec, value, client)
+        else:
+            verified = await check_key(spec, value, key_client)
+        if verified is False:
+            raise HTTPException(
+                400, f"{spec.label} didn't accept this key. Check you copied all of it, or make a new one at {spec.url}."
+            )
+        try:
+            key_store.write(spec.name, value)
+        except KeyStoreError as e:
+            raise HTTPException(500, str(e.strerror)) from e
+        logger.info("keys.saved", name=spec.name, verified=verified)
+        await _keys_changed()
+        return {**_key_entry(spec), "verified": verified}
+
+    @router.delete("/keys/{name}")
+    async def delete_key(name: str) -> dict[str, Any]:
+        spec = _spec(name)
+        try:
+            removed = key_store.delete(spec.name)
+        except KeyStoreError as e:
+            raise HTTPException(500, str(e.strerror)) from e
+        if removed:
+            logger.info("keys.removed", name=spec.name)
+            await _keys_changed()
+        return _key_entry(spec)
 
     @router.get("/brain/ledger")
     async def get_brain_ledger(recent: int = 50) -> dict:

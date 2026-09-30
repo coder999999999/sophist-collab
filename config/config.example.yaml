@@ -236,8 +236,10 @@ brain:
     temperature: 0.3
 
   # Cloud providers send the TEXT of the recent transcript (never audio) to
-  # the vendor. Nothing cloud-side runs unless this is true AND the key's
-  # environment variable is set. Keys are never read from this file:
+  # the vendor. Nothing cloud-side runs unless this is true AND there's a
+  # key. Keys are never read from this file. Add them in the app under
+  # Settings → Keys (stored in Windows Credential Manager), or set the
+  # environment variable; a key saved in the app wins:
   #   setx OPENAI_API_KEY "sk-..."        (then open a new terminal)
   #   setx OPENROUTER_API_KEY "sk-or-..."
   #
@@ -252,8 +254,8 @@ brain:
   # Jev answers yes/no questions in ~0.2 s: did the subject change, is a new
   # name worth looking up, would one suggestion clearly help. The fast lane
   # then only writes when something needs writing (about a third of rounds
-  # in testing). Cloud: needs cloud_transcript_consent above and
-  #   setx TYPESAFE_API_KEY "<key>"       (https://typesafe.ai)
+  # in testing). Cloud: needs cloud_transcript_consent above and a TypeSafe
+  # key (https://typesafe.ai) in Settings → Keys or TYPESAFE_API_KEY.
   # Also switchable live in Settings → Models.
   jev:
     enabled: false
@@ -298,9 +300,9 @@ collab:
 
   # Which retrieval backends the brain can consult. v0.1 ships three:
   #   notes     — your local markdown directory (set notes_path below)
-  #   web       — Brave Search API when BRAVE_SEARCH_API_KEY is set
-  #               (free key: https://brave.com/search/api/, then in
-  #               PowerShell: setx BRAVE_SEARCH_API_KEY "<key>"); otherwise
+  #   web       — Brave Search API when there's a Brave key
+  #               (free key: https://brave.com/search/api/, then
+  #               Settings → Keys, or BRAVE_SEARCH_API_KEY); otherwise
   #               a DuckDuckGo HTML scrape, which DDG often bot-blocks
   #   wikipedia — direct Wikipedia REST API (free, no key)
   # Default skips web because it hits the internet — opt in explicitly.

@@ -1,5 +1,5 @@
 // Settings dialog (gear in the top bar). A section list on the left
-// (Conversation, Audio, Models, Display, Advanced) and one section at a
+// (Conversation, Audio, Models, Keys, Display, Advanced) and one section at a
 // time on the right. Every control saves as soon as it changes: goal,
 // chattiness and model choices go to the server, which keeps them in
 // config/settings.yaml across restarts; audio and display choices are
@@ -187,6 +187,10 @@ export function initSettings(ctx) {
       h("div", { class: "set-actions" }, el.modelStatus));
     el.modelsMissing = h("p", { class: "set-hint", hidden: true, text: "Model settings need a newer Sophist backend (GET /api/brain/settings is missing). Edit config.yaml for now." });
 
+    // Keys: rows come from GET /api/keys each time the section opens.
+    el.keysList = h("div", { class: "set-keys" });
+    el.keysMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't manage keys yet (GET /api/keys is missing). Use setx in PowerShell for now." });
+
     // Display
     const theme = segmented("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], "set-theme-label", (v) => {
       storageSet(THEME_KEY, v);
@@ -248,6 +252,8 @@ export function initSettings(ctx) {
         el.audioHint),
       panel("models", "Which models write the recap, plays and look-ups. Saved on this PC and kept after a restart.",
         el.modelsBody, el.modelsMissing),
+      panel("keys", "Keys for cloud services. Stored in Windows Credential Manager for your Windows account, never in config files or logs. Each key is checked with its service before it's saved.",
+        el.keysList, el.keysMissing),
       panel("display", "How the conversation looks. Kept in this browser.",
         field("Theme", theme.group, { labelId: "set-theme-label" }),
         h("div", { class: "set-items" }, wrap.item, strip.item, costs.item)),
@@ -273,6 +279,93 @@ export function initSettings(ctx) {
       panels[s.id].hidden = !on;
     }
     panels[current].parentElement.scrollTop = 0;
+    if (current === "keys") loadKeys();
+  }
+
+  // ── Keys ──────────────────────────────────────────────────────────────────
+  // The server never sends a key back: each row shows where the key comes
+  // from and its last four characters.
+
+  async function loadKeys() {
+    const r = await transport.get("/api/keys");
+    el.keysMissing.hidden = !!r;
+    if (!r) {
+      el.keysList.replaceChildren();
+      return;
+    }
+    el.keysList.replaceChildren(...r.keys.map((k) => keyRow(k)));
+  }
+
+  function keyState(k) {
+    if (k.source === "saved") return `Saved on this PC · ${k.hint}`;
+    if (k.source === "env") return `From ${k.name} · ${k.hint}`;
+    return "Not set";
+  }
+
+  function keyRow(k, note) {
+    const id = `key-${k.name}`;
+    const input = h("input", { type: "password", id, autocomplete: "off", spellcheck: "false",
+      placeholder: k.source ? "Paste a new key to replace it" : "Paste your key" });
+    const save = h("button", { class: "btn btn-primary", type: "button", disabled: true }, "Save");
+    const status = h("p", { class: "key-note", role: "status" });
+    const controls = h("div", { class: "key-controls" }, input, save);
+    const row = h("div", { class: "set-key" },
+      h("div", { class: "set-key-head" },
+        h("label", { class: "set-item-label", for: id, text: k.label }),
+        h("span", { class: `key-state key-${k.source || "none"}`, text: keyState(k) })),
+      h("p", { class: "set-hint" }, k.used_for, " ",
+        h("a", { href: k.url, target: "_blank", rel: "noopener noreferrer" }, "Get a key", icon("external", 12))),
+      controls,
+      status);
+    const setNote = (text, kind = "") => {
+      status.textContent = text;
+      status.className = `key-note${kind ? ` key-note-${kind}` : ""}`;
+    };
+    if (note) setNote(note.text, note.kind);
+
+    input.addEventListener("input", () => {
+      save.disabled = !input.value.trim();
+      if (status.classList.contains("key-note-error")) setNote("");
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !save.disabled) { e.preventDefault(); save.click(); } });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      input.disabled = true;
+      setNote(`Checking with ${k.label}…`);
+      try {
+        const next = await transport.send("PUT", `/api/keys/${encodeURIComponent(k.name)}`, { value: input.value });
+        const text = next.verified === true ? `Saved. ${k.label} accepted it.`
+          : `Saved. Couldn't reach ${k.label} to check it; it's tried on the next call.`;
+        replaceRow(row, next, { text, kind: "ok" });
+      } catch (err) {
+        input.disabled = false;
+        save.disabled = !input.value.trim();
+        setNote(err.detail || err.message, "error");
+        input.focus();
+      }
+    });
+    if (k.source === "saved") {
+      const remove = h("button", { class: "btn btn-quiet", type: "button" }, "Remove");
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          const next = await transport.send("DELETE", `/api/keys/${encodeURIComponent(k.name)}`);
+          const text = next.source === "env" ? `Removed. Using ${k.name} from the environment now.` : "Removed.";
+          replaceRow(row, next, { text });
+        } catch (err) {
+          remove.disabled = false;
+          setNote(err.detail || err.message, "error");
+        }
+      });
+      controls.append(remove);
+    }
+    return row;
+  }
+
+  function replaceRow(row, k, note) {
+    const next = keyRow(k, note);
+    row.replaceWith(next);
+    next.querySelector("input").focus({ preventScroll: true });
   }
 
   function providerById(id) {
@@ -336,7 +429,8 @@ export function initSettings(ctx) {
       b.setAttribute("aria-pressed", String(active));
     }
     const unavailable = (s.providers || []).filter((p) => !p.available && p.reason);
-    el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason)));
+    el.reasons.replaceChildren(...unavailable.map((p) => h("li", {}, h("strong", { text: `${p.label}: ` }), p.reason,
+      p.cloud ? [" ", h("button", { class: "btn-link", type: "button", onClick: () => { show("keys"); tabs.keys.focus(); } }, "Add a key")] : null)));
     el.reasons.hidden = unavailable.length === 0;
     el.consent.checked = !!s.cloud_transcript_consent;
     fillJev(true);

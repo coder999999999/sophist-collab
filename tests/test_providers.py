@@ -233,7 +233,7 @@ async def test_missing_key_fails_without_network() -> None:
     provider = OpenAICompatProvider(
         "openai", ProvidersConfig().openai, {}, client=_client(handler), env={}
     )
-    assert provider.availability() == (False, 'Set the OPENAI_API_KEY environment variable (PowerShell: setx OPENAI_API_KEY "<key>").')
+    assert provider.availability() == (False, "Add your OpenAI key in Settings → Keys (or set the OPENAI_API_KEY environment variable).")
     result = await _call(provider)
     assert not result.ok and "OPENAI_API_KEY" in (result.usage.error or "")
 
@@ -304,7 +304,7 @@ async def test_settings_snapshot_shape() -> None:
     assert "qwen2.5:3b-instruct" in by_id["ollama"]["models"]
     assert by_id["openai"]["available"] is True and by_id["openai"]["reason"] is None
     assert by_id["openrouter"]["available"] is False
-    assert by_id["openrouter"]["reason"] == 'Set the OPENROUTER_API_KEY environment variable (PowerShell: setx OPENROUTER_API_KEY "<key>").'
+    assert by_id["openrouter"]["reason"] == "Add your OpenRouter key in Settings → Keys (or set the OPENROUTER_API_KEY environment variable)."
 
 
 async def test_ledger_records_publishes_and_summarises() -> None:
