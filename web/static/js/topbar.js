@@ -228,6 +228,12 @@ export function initTopbar(ctx) {
         el.style.color = fg;
         el.style.background = fg.replace(/\)$/, "-tint)");
       }
+      if (p.avatar) {
+        // The letter stays underneath: a broken or slow image shows it.
+        const img = h("img", { src: p.avatar, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+        img.addEventListener("error", () => img.remove());
+        el.append(img);
+      }
       return el;
     });
     // replaceChildren() would print a null child as the text "null".

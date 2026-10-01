@@ -568,8 +568,9 @@ a:hover { color: var(--accent-hover); }
   width: 28px; height: 28px; margin-left: -6px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   font-size: 12px; font-weight: 600; background: var(--sunk); color: var(--text-2);
-  box-shadow: 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 2px var(--bg); position: relative; overflow: hidden;
 }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .avatar:first-child { margin-left: 0; }
 .avatar.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
 .presence-more { font-size: 14px; color: var(--text-3); }
