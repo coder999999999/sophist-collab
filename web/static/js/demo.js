@@ -82,6 +82,7 @@ export async function createDemoTransport(params) {
       { name: "OPENROUTER_API_KEY", label: "OpenRouter", used_for: "Cloud models, including the Cloud presets.", url: "https://openrouter.ai/keys", source: "env", hint: "…7f2c" },
       { name: "OPENAI_API_KEY", label: "OpenAI", used_for: "OpenAI models on a lane.", url: "https://platform.openai.com/api-keys", source: null, hint: null },
       { name: "TYPESAFE_API_KEY", label: "TypeSafe", used_for: "The Jev gate in front of the fast lane.", url: "https://typesafe.ai", source: null, hint: null },
+      { name: "HF_TOKEN", label: "Hugging Face", used_for: "Downloads the speaker-diarization models. Also accept the model terms on the pyannote pages (see config.example.yaml).", url: "https://huggingface.co/settings/tokens", source: "config", hint: "…9aQe", restart: true },
       { name: "BRAVE_SEARCH_API_KEY", label: "Brave Search", used_for: "Web look-ups. Without it, web search falls back to a DuckDuckGo scrape that often gets blocked.", url: "https://brave.com/search/api/", source: null, hint: null },
     ],
   };
@@ -781,7 +782,8 @@ export async function createDemoTransport(params) {
       if (value.startsWith("bad")) throw new ApiError(400, `${k.label} didn't accept this key. Check you copied all of it, or make a new one at ${k.url}.`);
       Object.assign(k, { source: "saved", hint: value.length > 8 ? `…${value.slice(-4)}` : "…" });
     } else if (k.source === "saved") {
-      Object.assign(k, name === "OPENROUTER_API_KEY" ? { source: "env", hint: "…7f2c" } : { source: null, hint: null });
+      Object.assign(k, name === "OPENROUTER_API_KEY" ? { source: "env", hint: "…7f2c" }
+        : name === "HF_TOKEN" ? { source: "config", hint: "…9aQe" } : { source: null, hint: null });
     }
     const prov = providerOf(KEY_PROVIDER[name]);
     if (prov) {

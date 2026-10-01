@@ -81,7 +81,8 @@ or after touching the capture / orchestrator / speaker-registry code.
 
 ## Diarization (pyannote community-1 / 3.1)
 
-Needs `diarization.hf_token` and the gated model terms accepted (see the
+Needs a Hugging Face token (`uv run sophist keys set HF_TOKEN`, or
+Settings → Keys) and the gated model terms accepted (see the
 `diarization:` block in `config/config.example.yaml`). Offline regression
 numbers on synthetic audio live in `docs/diar-eval.md`; this checklist is
 the real-call check.

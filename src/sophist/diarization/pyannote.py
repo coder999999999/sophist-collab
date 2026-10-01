@@ -160,9 +160,9 @@ def _gated_error_message(pipeline_id: str, msg: str) -> str | None:
     lowered = msg.lower()
     if "401" in msg or "invalid user token" in lowered or "unauthorized" in lowered:
         return (
-            "Hugging Face rejected diarization.hf_token (401). Create a new "
-            "read token at https://huggingface.co/settings/tokens and put it in "
-            "config/config.yaml under diarization.hf_token.\n"
+            "Hugging Face rejected the token (401). Create a new read token at "
+            "https://huggingface.co/settings/tokens and save it with: "
+            "uv run sophist keys set HF_TOKEN (or Settings → Keys).\n"
             f"  Underlying error: {msg}"
         )
     if "403" in msg or "gated" in lowered or "restricted" in lowered:
@@ -238,9 +238,11 @@ class PyannoteDiarizer(Diarizer):
         if not self._config.hf_token or self._config.hf_token == "YOUR_HUGGINGFACE_TOKEN":
             urls = "\n".join(f"    https://huggingface.co/{r}" for r in required_repos(pipeline_id))
             raise RuntimeError(
-                "diarization.hf_token is not set in config/config.yaml. Get a free "
-                "read token at https://huggingface.co/settings/tokens, then accept "
-                f"the model terms (logged in as the token's account) at:\n{urls}"
+                "No Hugging Face token. Get a free read token at "
+                "https://huggingface.co/settings/tokens and save it with: "
+                "uv run sophist keys set HF_TOKEN (or Settings → Keys, or "
+                "diarization.hf_token in config.yaml). Then accept the model terms "
+                f"(logged in as the token's account) at:\n{urls}"
             )
 
         try:

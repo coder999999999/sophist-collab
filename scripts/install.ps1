@@ -61,7 +61,7 @@ try {
 # Config scaffold
 if (-not (Test-Path "config\config.yaml")) {
     Copy-Item "config\config.example.yaml" "config\config.yaml"
-    Write-Yellow "Created config\config.yaml — edit it and add your Hugging Face token."
+    Write-Yellow "Created config\config.yaml."
 }
 
 Write-Bold "Running doctor..."
@@ -71,8 +71,8 @@ Write-Host ""
 Write-Green "Install complete."
 Write-Host ""
 Write-Host "Next steps:"
-Write-Host "  1. Edit config\config.yaml and set diarization.hf_token"
-Write-Host "     Get a free token: https://huggingface.co/settings/tokens"
+Write-Host "  1. Get a free Hugging Face read token: https://huggingface.co/settings/tokens"
+Write-Host "     and save it: uv run sophist keys set HF_TOKEN"
 Write-Host "  2. Accept the pyannote terms (logged in as the token's account):"
 Write-Host "     https://huggingface.co/pyannote/speaker-diarization-community-1"
 Write-Host "     (using diarization.pipeline 3.1 instead? accept speaker-diarization-3.1"

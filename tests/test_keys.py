@@ -185,3 +185,90 @@ async def test_bad_input_and_unknown_names(store: CredentialStore) -> None:
         assert (await client.put("/api/keys/PATH", json={"value": "x"})).status_code == 404
         assert (await client.delete("/api/keys/PATH")).status_code == 404
     await ctx.collab_pipeline.close()
+
+
+# ── Hugging Face token ─────────────────────────────────────────────────────
+
+
+def test_config_value_ranks_between_saved_and_env(store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    name = _name()
+    monkeypatch.setenv(name, "from-env-1234")
+    assert resolve_key(name, store, config_value="from-config-5678") == ("from-config-5678", "config")
+    store.write(name, "saved-key-9999")
+    assert resolve_key(name, store, config_value="from-config-5678") == ("saved-key-9999", "saved")
+
+
+def test_apply_hf_token_order_and_placeholder(store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    from sophist.keys import HF_TOKEN, apply_hf_token
+
+    monkeypatch.setenv(HF_TOKEN, "hf_from_env_0001")
+    cfg = Config()
+    cfg.diarization.hf_token = "hf_from_config_0002"
+    assert apply_hf_token(cfg, store) == "config"
+    assert cfg.diarization.hf_token == "hf_from_config_0002"
+
+    store.write(HF_TOKEN, "hf_saved_0003")
+    cfg = Config()
+    cfg.diarization.hf_token = "hf_from_config_0002"
+    assert apply_hf_token(cfg, store) == "saved"
+    assert cfg.diarization.hf_token == "hf_saved_0003"
+    assert os.environ[HF_TOKEN] == "hf_saved_0003"  # huggingface_hub downloads use it too
+
+    store.delete(HF_TOKEN)
+    monkeypatch.setenv(HF_TOKEN, "hf_from_env_0001")  # the call above set it, as startup does
+    cfg = Config()
+    cfg.diarization.hf_token = "YOUR_HUGGINGFACE_TOKEN"  # the old example placeholder
+    assert apply_hf_token(cfg, store) == "env"
+    assert cfg.diarization.hf_token == "hf_from_env_0001"
+
+
+def test_hf_token_in_file_survives_startup_resolution(tmp_path: Any, store: CredentialStore) -> None:
+    from sophist.config import load_config
+    from sophist.keys import HF_TOKEN, apply_hf_token, hf_config_value
+
+    path = tmp_path / "config.yaml"
+    path.write_text('diarization:\n  hf_token: "hf_in_file_0004"\n', encoding="utf-8")
+    cfg = load_config(path)
+    store.write(HF_TOKEN, "hf_saved_0005")
+    apply_hf_token(cfg, store)
+    assert cfg.diarization.hf_token == "hf_saved_0005"
+    assert hf_config_value(cfg) == "hf_in_file_0004"
+
+
+async def test_keys_route_shows_hf_token_from_config(store: CredentialStore) -> None:
+    client, ctx, _ = await _api(store, 200)
+    ctx.config.diarization.hf_token = "hf_from_config_abcd"
+    async with client:
+        keys = {k["name"]: k for k in (await client.get("/api/keys")).json()["keys"]}
+    hf = keys["HF_TOKEN"]
+    assert hf["label"] == "Hugging Face" and hf["restart"] is True
+    assert hf["source"] == "config" and hf["hint"] == "…abcd"
+    assert all(k["restart"] is False for n, k in keys.items() if n != "HF_TOKEN")
+    await ctx.collab_pipeline.close()
+
+
+def test_cli_keys_set_checks_then_saves(store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from click.testing import CliRunner
+
+    import sophist.keys as keys_mod
+    from sophist.cli import main
+
+    async def ok(spec: KeySpec, value: str, client: Any) -> bool:
+        return value.startswith("hf_good")
+
+    monkeypatch.setattr(keys_mod, "DEFAULT_STORE", store)
+    monkeypatch.setattr(keys_mod, "check_key", ok)
+    runner = CliRunner()
+    r = runner.invoke(main, ["keys", "set", "hf_token", "--config", "missing.yaml"], input="hf_bad_value\n")
+    assert r.exit_code == 1 and "didn't accept" in r.output
+    assert store.read("HF_TOKEN") == ""
+    r = runner.invoke(main, ["keys", "set", "Hugging Face", "--config", "missing.yaml"], input="hf_good_value_1234\n")
+    assert r.exit_code == 0, r.output
+    assert "Sophist/HF_TOKEN" in r.output and "hf_good_value" not in r.output
+    assert store.read("HF_TOKEN") == "hf_good_value_1234"
+    r = runner.invoke(main, ["keys", "remove", "HF_TOKEN", "--config", "missing.yaml"])
+    assert r.exit_code == 0 and store.read("HF_TOKEN") == ""
+    r = runner.invoke(main, ["keys", "set", "PATH", "--config", "missing.yaml"], input="x\n")
+    assert r.exit_code == 2
