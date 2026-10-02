@@ -42,24 +42,3 @@ export function memberOf(members, selfId, { name, isUser }) {
   if (isUser) return (selfId && members.find((m) => m.user_id === selfId)) || null;
   return memberNamed(members, name);
 }
-
-// Discord drops the speaking flag in the gaps between words. A talk hold
-// keeps someone "talking" for `holdMs` after the flag goes, so a ring that
-// follows it doesn't blink. `update` returns who counts as talking now and
-// when that next changes on its own (null: only a new flag changes it).
-export function createTalkHold(holdMs) {
-  const lastOn = new Map(); // user_id → ms the flag was last seen on
-  return {
-    update(members, now) {
-      for (const m of Array.isArray(members) ? members : []) if (m.speaking) lastOn.set(m.user_id, now);
-      const talking = new Set();
-      let next = null;
-      for (const [id, t] of lastOn) {
-        if (now - t >= holdMs) { lastOn.delete(id); continue; }
-        talking.add(id);
-        if (!(members || []).some((m) => m.user_id === id && m.speaking)) next = Math.min(next ?? Infinity, t + holdMs);
-      }
-      return { talking, next };
-    },
-  };
-}
