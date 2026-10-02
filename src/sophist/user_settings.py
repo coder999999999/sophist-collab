@@ -11,6 +11,7 @@ quietly reverting. Only these keys are ever written:
 - collab.goal, collab.chattiness
 - collab.sources, collab.notes_path, collab.lookup_budget_per_minute,
   collab.glossary (Settings → Lookups)
+- collab.line_tags.level (Settings → Conversation)
 - recording.enabled, recording.retention_days (Settings → Privacy)
 - anything listed in settings_schema.SETTINGS (Settings → Advanced)
 

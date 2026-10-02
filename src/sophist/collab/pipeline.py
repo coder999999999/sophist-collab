@@ -31,6 +31,7 @@ from .fastlane import FastLane
 from .goal import Goal, GoalStore
 from .jev import JevClient
 from .lexicon import RoomLexicon
+from .line_tags import LineTagger
 from .lookups import LookupSettings
 from .ledger import BrainLedger
 from .providers import BrainSettings, LLMProvider, build_providers
@@ -116,6 +117,21 @@ class CollabPipeline:
         self.lookups = LookupSettings(
             ctx_config.collab, self._sources, budget=budget, lexicon=self.lexicon, fast=self.fast, persist=persist
         )
+        tags_cfg = ctx_config.collab.line_tags
+        # None when the feature is switched off in config: nothing to call.
+        self.line_tags: LineTagger | None = (
+            LineTagger(
+                config=tags_cfg,
+                settings=self.settings,
+                ledger=self.ledger,
+                state=self.state,
+                bus=bus,
+                persist=persist,
+                clock=clock,
+            )
+            if tags_cfg.enabled
+            else None
+        )
         self.wrap = WrapTally()
         self.wrap_payload: dict[str, Any] | None = None
         self.prizes_payload: dict[str, Any] = {"prizes": [], "changed": [], "utterance_id": None}
@@ -147,6 +163,9 @@ class CollabPipeline:
         self._prize_quiet = 0
         self.fast.reset()
         await self.fast.start()
+        if self.line_tags is not None:
+            self.line_tags.reset()
+            await self.line_tags.start()
         logger.info(
             "collab.pipeline.started",
             fast=self.settings.selections["fast"].to_payload(),
@@ -156,6 +175,8 @@ class CollabPipeline:
 
     async def stop(self) -> None:
         await self.fast.stop()
+        if self.line_tags is not None:
+            await self.line_tags.stop()
         await self.deep.stop()
         logger.info("collab.pipeline.stopped")
 
@@ -229,6 +250,8 @@ class CollabPipeline:
         line = self.state.add_utterance(payload)
         if line is not None:
             self.fast.note_utterance(line)
+            if self.line_tags is not None:
+                self.line_tags.note_utterance(line)
             self.wrap.add_line(line, str(payload.get("display_name") or ""))
             await self._publish_prizes(line.id)
 

@@ -16,6 +16,7 @@ import { COSTS_KEY, applyCosts } from "./logic/costs.js";
 import { LIVE_STRIP_KEY } from "./logic/transcript.js";
 import { jevPatch, jevSwitch } from "./logic/jev.js";
 import { SECTIONS, SECTION_KEY, normalizeSection, sectionForKey } from "./logic/settings-nav.js";
+import { LEVEL_HINT, LEVEL_OPTIONS } from "./logic/linetags.js";
 
 const LANES = [
   ["fast", "Fast lane", "Topic, mode and quick plays every few seconds."],
@@ -105,6 +106,13 @@ export function initSettings(ctx) {
     el.chatStatus = h("span", { class: "set-status", role: "status" });
     const chat = segmented("chattiness", CHATTINESS, "set-chat-label", saveChattiness);
     el.chat = chat.inputs;
+    // Line tags: shown only when the server has the feature (linetags.js).
+    el.tagsStatus = h("span", { class: "set-status", role: "status" });
+    const tags = segmented("linetags", LEVEL_OPTIONS, "set-tags-label", saveLineTags);
+    el.tags = tags.inputs;
+    el.tagsField = field("Line tags", tags.group, { labelId: "set-tags-label", hint: LEVEL_HINT.off, status: el.tagsStatus });
+    el.tagsHint = el.tagsField.querySelector(".set-hint");
+    el.tagsField.hidden = true;
 
     // Audio
     el.loop = h("select", { id: "set-loop" });
@@ -340,6 +348,7 @@ export function initSettings(ctx) {
       panel("conversation", "What Sophist keeps in mind. Saved on this PC and kept after a restart.",
         field("Goal", el.goal, { forId: "set-goal", optional: true, hint: "One line. Plays lean toward it.", status: el.goalStatus }),
         field("Chattiness", chat.group, { labelId: "set-chat-label", hint: "How often plays show up.", status: el.chatStatus }),
+        el.tagsField,
         h("p", { class: "set-hint", text: "Mode and tone are per conversation: tap the words at the top of the recap to pin one." })),
       panel("audio", "What Sophist listens to. Kept in this browser.",
         field("What you hear", el.loop, { forId: "set-loop" }),
@@ -830,8 +839,17 @@ export function initSettings(ctx) {
   function fillAll() {
     if (!built) return;
     fillGoal();
+    fillLineTags();
     fillAudio();
     fillModelsSection();
+  }
+
+  function fillLineTags() {
+    const s = ctx.lineTags?.state();
+    el.tagsField.hidden = !s?.enabled;
+    if (!s?.enabled) return;
+    if (el.tags[s.level]) el.tags[s.level].checked = true;
+    el.tagsHint.textContent = LEVEL_HINT[s.level];
   }
 
   // ── Saves ─────────────────────────────────────────────────────────────────
@@ -867,6 +885,17 @@ export function initSettings(ctx) {
     const text = el.goal.value.trim();
     if (text === (store.goal?.text || "")) return;
     putGoal({ text }, el.goalStatus);
+  }
+
+  async function saveLineTags(v) {
+    if (!ctx.lineTags || v === ctx.lineTags.state().level) return;
+    try {
+      await ctx.lineTags.setLevel(v);
+      flash(el.tagsStatus, "Saved");
+    } catch (err) {
+      fillLineTags();
+      toast(`Couldn't save: ${err.detail || err.message}`, { kind: "error", timeout: 8000 });
+    }
   }
 
   function saveChattiness(v) {
@@ -966,6 +995,7 @@ export function initSettings(ctx) {
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 
   store.on("goal", () => { if (built) fillGoal(); });
+  store.on("line_tags_state", () => { if (built) fillLineTags(); });
   store.on("devices", () => { if (built) fillAudio(); });
   store.on("capture", () => { if (built) fillAudio(); });
   store.on("settings", () => { if (built) { fillModelsSection(); fillCloud(); } });

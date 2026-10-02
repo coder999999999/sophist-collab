@@ -150,6 +150,8 @@ class Topics:
     COLLAB_WRAP = "collab.wrap"
     # prizes: live prize holders during the call (tiny icons by names).
     COLLAB_PRIZES = "collab.prizes"
+    # line_tags: new tags on transcript lines (joking, sarcastic, feelings).
+    COLLAB_LINE_TAGS = "collab.line_tags"
     BRAIN_ACT_STATE = "brain.act_state"
     # Brain ledger (sidekick v3, docs/sidekick-contract.md): one event per
     # LLM call with tokens / latency / dollars.

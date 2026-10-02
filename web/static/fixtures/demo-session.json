@@ -2858,6 +2858,21 @@
     "label": "App",
     "fields": [
      {
+      "path": "collab.line_tags.enabled",
+      "label": "Line tags feature",
+      "help": "Offer joking, sarcastic and feeling tags in Settings → Conversation. Off removes the feature.",
+      "type": "bool",
+      "choices": null,
+      "nullable": false,
+      "min": null,
+      "max": null,
+      "default": true,
+      "value": true,
+      "live": false,
+      "saved": false,
+      "restart_pending": false
+     },
+     {
       "path": "server.auto_open_browser",
       "label": "Open the browser at start",
       "help": "Open this page when you run sophist start.",

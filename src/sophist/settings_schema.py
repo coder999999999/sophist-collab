@@ -89,6 +89,8 @@ SETTINGS: tuple[SettingUI, ...] = (
     SettingUI("discord.enabled", "Discord speaker names",
               "Read who's talking from your Discord app on Discord calls.", "speakers"),
     # App
+    SettingUI("collab.line_tags.enabled", "Line tags feature",
+              "Offer joking, sarcastic and feeling tags in Settings → Conversation. Off removes the feature.", "app"),
     SettingUI("server.auto_open_browser", "Open the browser at start",
               "Open this page when you run sophist start.", "app"),
     SettingUI("performance.priority", "Process priority",

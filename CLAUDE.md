@@ -250,6 +250,7 @@ Inherited from v1, still used:
 
 Sidekick v3 (payloads in `docs/sidekick-contract.md`, the source of truth):
 - `collab.topic`, `collab.play`, `collab.goal_changed` (`{text, mode_override, chattiness}`)
+- `collab.line_tags` (`{level, tags: [{utterance_id, tag, quote}]}`; optional, off by default; spec `docs/superpowers/specs/2026-10-02-line-tags-design.md`)
 - `brain.call`, `brain.act_state`, `brain.settings_changed`
 - `transcript.utterance` also carries `is_user` and `source: loopback|mic|bot`
 

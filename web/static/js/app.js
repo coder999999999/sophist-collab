@@ -15,6 +15,7 @@ import { initCatchup } from "./catchup.js";
 import { initAway } from "./away.js";
 import { initWrap } from "./wrap.js";
 import { initPrizes } from "./prizes.js";
+import { initLineTags } from "./linetags.js";
 import { initCapture } from "./capture.js";
 import { initSettings } from "./settings.js";
 import { initTopbar } from "./topbar.js";
@@ -39,6 +40,8 @@ async function main() {
   const ctx = { transport, store, params, isDemo, forceInitial: false };
 
   ctx.conv = initConversation(ctx);
+  // After the transcript, so its repaints run after the transcript's own.
+  ctx.lineTags = initLineTags(ctx);
   ctx.actions = initActions(ctx);
   ctx.plays = initPlays(ctx);
   ctx.catchup = initCatchup(ctx);

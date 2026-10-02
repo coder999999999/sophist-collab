@@ -339,6 +339,19 @@ collab:
   #   glossary: ["Jev", "Claude", "Sonnet"]
   glossary: []
 
+  # Small tags on transcript lines that are clearly a joke or sarcastic
+  # (level "fun"), or also clearly excited / worried / frustrated / unsure
+  # (level "all"). One small fast-lane call every few lines while on; no
+  # calls at "off". The level is picked in Settings → Conversation.
+  # enabled: false removes the feature (no tagger, no Settings choice).
+  line_tags:
+    enabled: true
+    level: "off"
+    tag_user: false          # tag your own lines too
+    min_new_lines: 3         # a round after this many new lines...
+    max_interval_seconds: 10 # ...or this long with at least one
+    min_confidence: 0.75
+
   # --- Turn aggregation ---
   # The brain works on speaker TURNS, not VAD fragments — same-speaker
   # utterances get buffered until silence/speaker-change/duration-cap so
