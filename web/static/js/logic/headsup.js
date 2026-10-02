@@ -5,16 +5,16 @@
 // `saved` / `days`: Settings → Privacy (is the transcript kept, for how
 // long; days 0 = until deleted).
 export function headsUpMessage(cloudLabels = [], { saved = true, days = null } = {}) {
+  const kept = !saved ? "keeps no audio or transcript"
+    : days > 0 ? `keeps the transcript for ${days} ${days === 1 ? "day" : "days"}, no audio`
+    : "keeps the transcript, no audio";
   const where = cloudLabels.length
-    ? ` Transcript text (not audio) is also sent to ${joinAnd(cloudLabels)} for the AI notes.`
-    : " Nothing leaves my machine.";
-  const kept = !saved ? "Nothing is saved, transcript or audio."
-    : days > 0 ? `Transcripts are saved there for ${days} ${days === 1 ? "day" : "days"}; audio isn't.`
-    : "Transcripts are saved there; audio isn't.";
+    ? `Text goes to ${joinAnd(cloudLabels)} for the notes.`
+    : "Nothing leaves my PC.";
   return (
-    "Heads up: I'm running Sophist Collab, a note-taking tool that transcribes this call on my PC. " +
-    `${kept}${where} ` +
-    "Say so if you'd rather I didn't, and I'll turn it off."
+    "FYI, I've got an AI note-taker running (Sophist Collab). " +
+    `It transcribes on my PC and ${kept}. ${where} ` +
+    "Just say if you'd rather I didn't."
   );
 }
 
