@@ -7,7 +7,7 @@ from typing import Any
 
 from brain_fakes import FakeClock, ScriptedProvider, fast_reply, make_pipeline, utt
 
-from sophist.collab.fastlane import same_subject
+from sophist.collab.fastlane import restore_speaker_labels, same_subject
 from sophist.collab.plays import BufferedLine, find_quote, parse_fast_round
 from sophist.event_bus import Topics
 
@@ -617,3 +617,15 @@ def test_play_without_why_still_parses() -> None:
     raw = fast_reply(play={"kind": "fact", "text": "Rollback was tested on staging", "quote": "rollback on staging", "anchor_id": "u1"})
     parsed = parse_fast_round(raw, lines, enabled_sources=["web"], allowed_kinds=["fact"])
     assert parsed.play is not None and parsed.play.why == ""
+
+
+def test_restore_speaker_labels_fixes_shortened_pseudonyms() -> None:
+    labels = {"Speaker A", "Speaker D", "You"}
+    assert restore_speaker_labels("D's view on superintelligence", labels) == "Speaker D's view on superintelligence"
+    assert restore_speaker_labels("D: compares it to C compilers", labels) == "Speaker D: compares it to C compilers"
+    assert restore_speaker_labels("Speaker D's view", labels) == "Speaker D's view"
+    # Letters that aren't speakers in the buffer, or aren't possessive, stay.
+    assert restore_speaker_labels("C's backdoor and Plan B", labels) == "C's backdoor and Plan B"
+    assert restore_speaker_labels("the A team", labels) == "the A team"
+    assert restore_speaker_labels("Speaker A: wants Plan D: ship", labels) == "Speaker A: wants Plan D: ship"
+    assert restore_speaker_labels("D's view", {"You"}) == "D's view"
