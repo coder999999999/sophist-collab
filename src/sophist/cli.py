@@ -37,6 +37,7 @@ from .server import create_app
 from .server.llm_log import LLMCallLog
 from .server.log_buffer import LogRingBuffer, build_log_processor
 from .server.metrics import MetricsCollector
+from .server.security import APP_HOST
 from .transcription import build_transcriber
 
 console = Console()
@@ -340,7 +341,7 @@ async def _run(ctx: Context) -> None:
 
     app = create_app(ctx, static_dir=WEB_STATIC)
 
-    url = f"http://localhost:{cfg.server.port}"
+    url = f"http://{APP_HOST}:{cfg.server.port}"
     console.print(f"\n[green]✓[/green] Ready. Web UI: [link]{url}[/link]")
     console.print("  Select an audio device and click Start in the browser.")
 

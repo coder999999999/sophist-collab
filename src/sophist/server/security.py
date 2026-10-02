@@ -34,6 +34,10 @@ TOKEN_META = "sophist-token"
 TOKEN_HEADER = "x-sophist-token"
 AUTH_COOKIE = "sophist_auth"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# The name `sophist start` opens. Browsers resolve every *.localhost name to
+# loopback without asking DNS (RFC 6761), so no attacker can point one at
+# us: the Host check accepts the whole suffix.
+APP_HOST = "sophist.localhost"
 _WILDCARD_BINDS = frozenset({"0.0.0.0", "::", ""})
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -109,8 +113,9 @@ class LocalGuard:
         headers: dict[str, str],
         query: dict[str, list[str]],
     ) -> tuple[int, str] | str | None:
-        if self.allowed_hosts is not None and _hostname(host) not in self.allowed_hosts:
-            return 400, "Invalid Host header. Open Sophist at http://localhost:<port>."
+        name = _hostname(host)
+        if self.allowed_hosts is not None and name not in self.allowed_hosts and not name.endswith(".localhost"):
+            return 400, f"Invalid Host header. Open Sophist at http://{APP_HOST}:<port>."
 
         if self.auth_token is not None:
             given = query.get("auth", [""])[0]

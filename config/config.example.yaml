@@ -530,6 +530,9 @@ server:
   # Localhost only by default. Change to "0.0.0.0" if you want to open the
   # UI from another device on your LAN (your phone, a laptop).
   #
+  # The UI opens at http://sophist.localhost:8765 (any *.localhost name is
+  # loopback in every browser; plain localhost works too).
+  #
   # The server only answers requests addressed to localhost (or the host you
   # bind), and writes + the live event stream need a per-launch token that
   # only the served page carries. That keeps other web pages out.
