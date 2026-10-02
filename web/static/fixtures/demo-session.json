@@ -2449,6 +2449,13 @@
     "body": "1. Let me restate the open question in one sentence so we agree on it.\n2. There's one number that would settle this. Let's name it.\n3. Who checks that number, and by when?",
     "source": "model",
     "latency_ms": 4760
+   },
+   "topic": {
+    "kind": "scaffold",
+    "title": "Three ways into the Atlas migration call",
+    "body": "I'm fine shipping Friday if the flag stays as our way back.\nStaging hasn't caught the real problems before, so a small canary tells us more.\nWhat would we need to see in the first hour to keep going?",
+    "source": "model",
+    "latency_ms": 4900
    }
   },
   "explain": {

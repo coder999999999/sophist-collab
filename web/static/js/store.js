@@ -7,6 +7,7 @@
 
 import { storageGet, storageSet, tsMs } from "./dom.js";
 import { resolvePseudonyms } from "./logic/recap.js";
+import { historyFromSnapshot, pushTopic } from "./logic/topics.js";
 
 const PIN_PREFIX = "sophist:pins:";
 // A beat is one paragraph. Past this many words the next line starts a new
@@ -47,6 +48,7 @@ export function createStore() {
     playOrder: [],
     children: new Map(), // parent play id → [answer play ids], oldest first
     topic: null,
+    topicHistory: [], // this session's subjects, oldest first (logic/topics.js)
     wrap: null, // latest collab.wrap (end-of-session highlights) or null
     prizes: { prizes: [], changed: [] }, // latest collab.prizes (live prize holders)
     acts: new Map(),
@@ -110,10 +112,15 @@ export function createStore() {
       if (snap.goal) store.goal = { ...store.goal, ...snap.goal };
       store.settings = snap.settings || store.settings;
       store.topic = snap.topic && snap.topic.topic ? snap.topic : null;
+      store.topicHistory = historyFromSnapshot(snap.topics, store.topic);
       mergePseudonyms(snap.topic?.speakers);
       store.wrap = !store.isListening && snap.wrap?.highlights?.length ? snap.wrap : null;
       store.prizes = { prizes: snap.prizes?.prizes || [], changed: [] };
       if (store.topic?.beat_break && store.topic.anchor_utterance_id) store.breaks.set(store.topic.anchor_utterance_id, store.topic);
+      // The server's topic list brings back every divider after a reload.
+      for (const t of store.topicHistory) {
+        if (t.beat_break && t.anchor_utterance_id && !store.breaks.has(t.anchor_utterance_id)) store.breaks.set(t.anchor_utterance_id, t);
+      }
 
       // "Joined late" only counts for a fresh page load, not for a WS blip.
       if (snap.initial) {
@@ -155,6 +162,7 @@ export function createStore() {
         case "collab.topic": {
           if (!d.topic) return;
           store.topic = d;
+          store.topicHistory = pushTopic(store.topicHistory, d).history;
           mergePseudonyms(d.speakers);
           if (d.beat_break && d.anchor_utterance_id && !store.breaks.has(d.anchor_utterance_id)) {
             store.breaks.set(d.anchor_utterance_id, d);

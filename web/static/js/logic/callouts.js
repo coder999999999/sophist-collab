@@ -51,6 +51,12 @@ export function sayLabel(play, anchorName) {
   }
 }
 
+// A scaffold with no quote came from chiming in on the topic, not on a line:
+// it sits under the latest line but isn't about that speaker.
+export function isTopicScaffold(play) {
+  return play?.kind === "scaffold" && !String(play.quote || "").trim();
+}
+
 // A say card's one-line reason: the body when it is a single short line.
 // Multi-line bodies (scaffold bullets, old-style explanations) are not a why.
 export function sayWhy(play) {

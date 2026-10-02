@@ -122,6 +122,7 @@ async function fetchSnapshot(transport) {
   return {
     capture: state?.capture || null,
     topic: topic?.topic ? topic : state?.topic || null,
+    topics: Array.isArray(state?.topics) ? state.topics : undefined,
     utterances: Array.isArray(utts?.utterances) ? utts.utterances : [],
     plays: Array.isArray(plays?.plays) ? plays.plays : [],
     settings: settings && settings.fast ? settings : null,
@@ -141,11 +142,31 @@ function initToolbar(ctx) {
     if (ctx.catchup.isOpen()) ctx.catchup.close();
     else ctx.catchup.openPanel();
   });
-  respond.addEventListener("click", () => {
-    const u = store.lastNonUserUtterance();
-    if (!u) return;
-    ctx.actions.startAct({ action: "respond", anchorId: u.id });
+  // A selected line → chime in on that line; nothing selected → on the topic.
+  // The button reads "Drafting…" until that request finishes.
+  const idleLabel = respond.textContent;
+  let pending = null; // "starting", then the request id
+  let pendingTimer = null;
+  const settle = () => {
+    pending = null;
+    clearTimeout(pendingTimer);
+    respond.removeAttribute("aria-busy");
+    respond.style.minWidth = "";
+    respond.textContent = idleLabel;
+  };
+  const finished = (a) => a && a.state !== "running";
+  respond.addEventListener("click", async () => {
+    if (pending || !store.lastNonUserUtterance()) return;
+    pending = "starting";
+    respond.style.minWidth = `${respond.offsetWidth}px`; // no jump when the label shortens
+    respond.setAttribute("aria-busy", "true");
+    respond.textContent = "Drafting…";
+    pendingTimer = setTimeout(settle, 90_000); // never stuck if the done event is lost
+    const rid = await (ctx.actions.hasSelection() ? ctx.actions.run("respond") : ctx.actions.startAct({ action: "respond" }));
+    if (!rid || finished(store.acts.get(rid))) settle();
+    else pending = rid;
   });
+  store.on("act", (a) => { if (a.request_id === pending && finished(a)) settle(); });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.replace(/\s+/g, " ").trim();
@@ -156,18 +177,23 @@ function initToolbar(ctx) {
   });
   const sync = () => {
     const u = store.lastNonUserUtterance();
+    const who = ctx.actions.selectedSpeaker();
     respond.disabled = !u;
-    respond.title = u ? `Help me chime in on ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
+    respond.title = !u ? "Nobody else has spoken yet"
+      : who ? `Help me chime in on ${who === "You" ? "your" : `${who}'s`} line (r)`
+      : "Help me chime in on the topic (r)";
   };
   store.on("utterance", sync);
-  store.on("reset", sync);
+  store.on("selection", sync);
+  store.on("reset", () => { settle(); sync(); });
   sync();
 }
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
 // Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
 // j/k move through callouts, Enter opens one, / focuses the box,
-// c = Catch me up, r = Help me chime in. Never while typing.
+// c = Catch me up, r = Help me chime in (on the selected line, else the
+// topic). Never while typing.
 
 function initKeyboard(ctx) {
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");

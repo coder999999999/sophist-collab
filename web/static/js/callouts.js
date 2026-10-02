@@ -5,7 +5,7 @@
 
 import { h, icon, copyText, toast, fmtClock, fmtMs, fmtUsdPrecise, shortModel, isUrl, shortDomain, shortPath } from "./dom.js";
 import { metaParts } from "./logic/costs.js";
-import { stripYouCould, sayLabel, sayWhy, splitLines, RIFF_PROMPT } from "./logic/callouts.js";
+import { stripYouCould, sayLabel, sayWhy, splitLines, isTopicScaffold, RIFF_PROMPT } from "./logic/callouts.js";
 
 // Local copy: importing plays.js here would make a cycle (plays imports us).
 const SOURCE_LABEL = { notes: "notes", web: "web", wikipedia: "Wikipedia" };
@@ -284,7 +284,8 @@ export function buildCallout(play, look, ctx, { expanded = false, onToggle, onAn
   // say; the why sits under it in gray. One-line folded state.
   const label = sayLabel(play, anchorName);
   const text = multi ? title : stripYouCould(title);
-  const when = anchor && anchorName ? ` · ${anchorName}, ${fmtClock(anchor.timestamp)}` : "";
+  const whom = isTopicScaffold(play) ? "the topic" : anchorName;
+  const when = anchor && whom ? ` · ${whom}, ${fmtClock(anchor.timestamp)}` : "";
   const head = h("button", { class: "callout-head callout-focus", type: "button", "aria-expanded": String(expanded) },
     h("span", { class: "callout-label", text: label }),
     h("span", { class: "callout-why", text: expanded ? when : ` · ${text}` }));

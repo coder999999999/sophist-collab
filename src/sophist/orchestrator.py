@@ -293,6 +293,24 @@ class CaptureOrchestrator:
         end = time.monotonic() if ended_at is None else ended_at
         return len(rpc.speakers_during(end, duration_s)) == 1
 
+    def _log_discord_lit(self, chunk: VadChunk, route: str) -> None:
+        """One line per chunk: who Discord had lit during it, for how long,
+        and which path it took ("split" = per-segment attribution). Data for
+        tuning `discord.blip_filter_seconds` against real mic blinks."""
+        rpc = self._ctx.discord_rpc
+        if rpc is None or not rpc.is_active():
+            return
+        import time
+
+        duration_s = len(chunk.pcm) / 4 / 16000.0
+        end = time.monotonic() if chunk.ended_at is None else chunk.ended_at
+        logger.info(
+            "discord.chunk_lit",
+            chunk_s=round(duration_s, 2),
+            route=route,
+            lit=rpc.lit_during(end, duration_s),
+        )
+
     async def _guarded_process(
         self,
         chunk: VadChunk,
@@ -305,9 +323,14 @@ class CaptureOrchestrator:
                 try:
                     if source == "mic":
                         await self._process_mic_chunk(chunk.pcm)
-                    elif chunk.bypass_diarize or self._discord_single_speaker(
+                        return
+                    single = chunk.bypass_diarize or self._discord_single_speaker(
                         chunk.pcm, chunk.ended_at
-                    ):
+                    )
+                    self._log_discord_lit(
+                        chunk, "short" if chunk.bypass_diarize else "single" if single else "split"
+                    )
+                    if single:
                         # One known Discord speaker covers the whole chunk:
                         # skip the GPU diarizer + embedder, attribute directly.
                         await self._process_bypass(chunk.pcm, chunk.ended_at)

@@ -118,6 +118,7 @@ async def test_state_topic_utterances_plays_and_ledger(api: Any) -> None:
     await _settle()
     state = (await client.get("/api/state")).json()
     assert state["topic"] is None
+    assert state["topics"] == []
     assert state["capture"]["state"] == "listening"
     assert state["collab"] == {"text": "", "mode_override": None, "chattiness": "normal", "tone_override": None}
     utts = (await client.get("/api/collab/utterances?limit=10")).json()["utterances"]
@@ -164,6 +165,9 @@ async def test_act_202_then_play_and_feedback_file(tmp_path: Path) -> None:
         assert (await client.post("/api/brain/act", json={"action": "followup", "text": "why?"})).status_code == 400
         assert (await client.post("/api/brain/act", json={"action": "catch_up"})).status_code == 202
         await ctx.collab_pipeline.deep.wait_idle()
+        # respond with nothing tapped chimes in on the topic
+        assert (await client.post("/api/brain/act", json={"action": "respond"})).status_code == 202
+        await ctx.collab_pipeline.deep.wait_idle()
     finally:
         await client.aclose()
         await ctx.collab_pipeline.close()
@@ -180,3 +184,15 @@ async def test_feedback_is_noop_204_when_not_recording(tmp_path: Path) -> None:
         await client.aclose()
         await ctx.collab_pipeline.close()
         await ctx.recorder.close()  # type: ignore[union-attr]
+
+
+async def test_topics_history_route(api: Any) -> None:
+    client, ctx = api
+    assert (await client.get("/api/collab/topics")).json() == {"topics": []}
+    state = ctx.collab_pipeline.state
+    await state.publish_topic({"topic": "Atlas", "beat_break": False, "anchor_utterance_id": "u1", "ts": "t1"})
+    await state.publish_topic({"topic": "Rollback", "beat_break": True, "anchor_utterance_id": "u4", "ts": "t2"})
+    topics = (await client.get("/api/collab/topics")).json()["topics"]
+    assert [t["topic"] for t in topics] == ["Atlas", "Rollback"]
+    assert topics[1] == {"topic": "Rollback", "ts": "t2", "anchor_utterance_id": "u4", "beat_break": True}
+    assert (await client.get("/api/state")).json()["topics"] == topics

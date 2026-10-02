@@ -217,6 +217,10 @@ class CollabPipeline:
         return self.state.topic
 
     @property
+    def topics(self) -> list[dict[str, Any]]:
+        return [dict(t) for t in self.state.topics]
+
+    @property
     def capture_state(self) -> dict[str, Any]:
         return self.state.capture
 

@@ -13,6 +13,7 @@ import { ApiError } from "./api.js";
 import { snippet, toast } from "./dom.js";
 import { isBackchannel } from "./logic/transcript.js";
 import { LEVELS as TAG_LEVELS, allowedTags } from "./logic/linetags.js";
+import { pushTopic } from "./logic/topics.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
@@ -82,7 +83,7 @@ export async function createDemoTransport(params) {
   let detectedTone = { tone: "straight", tone_confidence: 0 };
 
   const srv = {
-    utterances: [], plays: [], topic: null, calls: [],
+    utterances: [], plays: [], topic: null, topics: [], calls: [],
     goal: clone(fx.goal), settings: clone(fx.settings),
     capture: { state: "stopped", device_name: "" },
     wrap: null,
@@ -178,6 +179,7 @@ export async function createDemoTransport(params) {
       if (srv.plays.length > (stressN ? Infinity : 50)) srv.plays.shift();
     } else if (topic === "collab.topic") {
       srv.topic = d;
+      srv.topics = pushTopic(srv.topics, d).history;
     } else if (topic === "brain.call") {
       srv.calls.push(d);
       if (srv.calls.length > 5000) srv.calls.shift();
@@ -263,6 +265,7 @@ export async function createDemoTransport(params) {
     srv.utterances = [];
     srv.plays = [];
     srv.topic = null;
+    srv.topics = [];
     srv.calls = [];
     srv.wrap = null;
     srv.prizes = { prizes: [], changed: [], utterance_id: null };
@@ -495,7 +498,7 @@ export async function createDemoTransport(params) {
     const tail = (arr, n) => (stressN ? arr : arr.slice(-n));
     switch (url.pathname) {
       case "/api/state":
-        return { collab: clone(srv.goal), topic: clone(srv.topic), capture: clone(srv.capture), version: "demo" };
+        return { collab: clone(srv.goal), topic: clone(srv.topic), topics: clone(srv.topics), capture: clone(srv.capture), version: "demo" };
       case "/api/collab/topic":
         return srv.topic ? clone(srv.topic) : {};
       case "/api/collab/plays":
@@ -655,14 +658,16 @@ export async function createDemoTransport(params) {
     counters.req += 1;
     const requestId = `${prefix}r${counters.req}`;
     const text = typeof body.text === "string" && body.text.trim() ? body.text.trim() : null;
-    runAct(body.action, anchor, text, requestId, parent);
+    // respond with no line and no text chimes in on the topic (no quote).
+    const onTopic = body.action === "respond" && !body.anchor_utterance_id && !text;
+    runAct(body.action, anchor, text, requestId, parent, onTopic);
     return { request_id: requestId };
   }
 
-  function runAct(action, anchor, text, requestId, parent = null) {
+  function runAct(action, anchor, text, requestId, parent = null, onTopic = false) {
     const s = session;
     const spec = action === "followup" ? FOLLOWUP_SPEC : fx.actions[action];
-    const resp = pickResponse(action, anchor.id.slice(prefix.length), text);
+    const resp = onTopic ? spec.topic : pickResponse(action, anchor.id.slice(prefix.length), text);
     const snip = snippet(text || anchor.text, 40);
     const fill = (str) => String(str || "").replaceAll("{snippet}", snip);
     const total = Math.max(600, (resp.latency_ms || 4500) / 2); // tap work runs at 2x so "running" is visible
@@ -692,7 +697,7 @@ export async function createDemoTransport(params) {
       counters.tap += 1;
       const play = {
         id: `${prefix}t${counters.tap}`, kind: resp.kind || ACTION_KIND[action], title: fill(resp.title), body: fill(resp.body),
-        quote: action === "catch_up" ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
+        quote: action === "catch_up" || onTopic ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
         source: resp.source || "model", url: resp.url || null, verdict: resp.verdict || null,
         origin: "tap", request_id: requestId, lane: "deep", ...srv.settings.deep,
         latency_ms: resp.latency_ms, cost_usd: cost, parent_id: parent ? parent.id : null, ts: iso(scriptT),

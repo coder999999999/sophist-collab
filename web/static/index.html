@@ -7,7 +7,7 @@
   <title>Sophist Sidekick</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9b26f' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 2.5 21.5 12 12 21.5 2.5 12z'/%3E%3Cpath d='M12 8 16 12 12 16 8 12z'/%3E%3C/svg%3E" />
   <script>try{var t=JSON.parse(localStorage.getItem("sophist:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;if(JSON.parse(localStorage.getItem("sophist:showCosts"))===true)document.documentElement.dataset.costs="on";}catch(e){}</script>
-  <link rel="stylesheet" href="css/main.css?v=hang17" />
+  <link rel="stylesheet" href="css/main.css?v=hang18" />
 </head>
 <body>
   <a class="skip-link" href="#scroller">Skip to conversation</a>
@@ -57,6 +57,7 @@
       </div>
       <h2 id="recap-topic" class="recap-topic">Press Start to listen in</h2>
       <div id="recap-body" class="recap-body">
+        <p id="recap-before" class="recap-before" hidden><button id="recap-before-btn" class="recap-before-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="topics-pop"></button></p>
         <ul id="recap-bullets" class="recap-bullets"></ul>
         <p id="recap-open" class="recap-open" hidden></p>
       </div>
@@ -65,6 +66,7 @@
 
   <div id="mode-pop" class="popover" role="dialog" aria-label="Conversation mode" hidden></div>
   <div id="tone-pop" class="popover" role="dialog" aria-label="Tone" hidden></div>
+  <div id="topics-pop" class="popover" role="dialog" aria-label="Topics so far" hidden></div>
   <div id="ledger-pop" class="popover popover-wide" role="dialog" aria-label="Cost and latency ledger" hidden></div>
 
   <main id="scroller" class="scroller" tabindex="-1">
@@ -104,7 +106,7 @@
         <p class="fr-note">Notes, lookups and suggestions are AI-generated and can be wrong. Transcripts are kept on this PC for 30 days by default; change that or delete them in Settings → Privacy. <a href="https://github.com/coder999999999/sophist-collab/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy</a></p>
       </section>
 
-      <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, help me respond, explain, pin. Shortcuts: slash focuses the box, c catches you up, r helps you chime in.</p>
+      <p id="beat-hint" class="sr-only">Press Enter for actions: look up, fact-check, chime in, explain, pin. Shortcuts: slash focuses the box, c catches you up, r helps you chime in on the selected line, or on the topic when nothing is selected.</p>
       <div id="spine" class="spine" role="log" aria-label="Conversation" aria-live="off"></div>
     </div>
   </main>
@@ -167,6 +169,6 @@
     </div>
   </aside>
 
-  <script type="module" src="js/app.js?v=hang17"></script>
+  <script type="module" src="js/app.js?v=hang18"></script>
 </body>
 </html>

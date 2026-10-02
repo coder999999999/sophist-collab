@@ -171,8 +171,11 @@ export function initConversation(ctx) {
     return h("div", { class: "sep", role: "separator", ...extra }, h("span", { class: "sep-text", text }));
   }
 
-  function buildDivider(t) {
-    return buildSep(`${t.topic} · ${fmtClock(t.ts)}`, { "aria-label": `New topic: ${t.topic}`, dataset: { anchor: t.anchor_utterance_id } });
+  // `fresh`: inserted live, so it starts in the accent (main.css .sep-new).
+  function buildDivider(t, { fresh = false } = {}) {
+    const d = buildSep(`${t.topic} · ${fmtClock(t.ts)}`, { "aria-label": `New topic: ${t.topic}`, dataset: { anchor: t.anchor_utterance_id } });
+    if (fresh) d.classList.add("sep-new");
+    return d;
   }
 
   function buildJoined(j) {
@@ -526,7 +529,7 @@ export function initConversation(ctx) {
       const p = buildBeat(beat, utt.id);
       if (arrive) p.el.classList.add("arrive");
       if (store.breaks.has(utt.id)) {
-        const d = buildDivider(store.breaks.get(utt.id));
+        const d = buildDivider(store.breaks.get(utt.id), { fresh: true });
         dividers.set(utt.id, d);
         appendToSpine(d);
       }
@@ -579,7 +582,7 @@ export function initConversation(ctx) {
       const beat = store.beatOfUtterance(anchorId);
       const p = beat && parts.get(beat.id);
       if (!brk || !p) return;
-      const d = buildDivider(brk);
+      const d = buildDivider(brk, { fresh: true });
       spine.insertBefore(d, p.el);
       dividers.set(anchorId, d);
       refreshHead(beat.id);

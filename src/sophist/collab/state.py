@@ -23,6 +23,8 @@ from .plays import BufferedLine, Play
 UTTERANCE_RING = 300
 PLAY_RING = 200
 GATE_RING = 100
+# Topic lines kept for the recap's "Before:" row; far more than one call has.
+TOPIC_HISTORY = 50
 
 ANON_USER_LABEL = "You"
 # Card kinds whose body is something we found out (not something we
@@ -50,6 +52,8 @@ class BrainState:
         self.lines: deque[BufferedLine] = deque(maxlen=UTTERANCE_RING)
         self.plays: deque[dict[str, Any]] = deque(maxlen=PLAY_RING)
         self.topic: dict[str, Any] | None = None
+        # One entry per subject this session, oldest first (record_topic).
+        self.topics: list[dict[str, Any]] = []
         self.gate_log: deque[dict[str, Any]] = deque(maxlen=GATE_RING)
         self.capture: dict[str, Any] = {"state": "stopped"}
         self._play_ids = itertools.count(1)
@@ -65,6 +69,7 @@ class BrainState:
         self.plays.clear()
         self.gate_log.clear()
         self.topic = None
+        self.topics = []
         self._pseudonyms.clear()
         self._next_pseudonym = itertools.count()
 
@@ -215,4 +220,30 @@ class BrainState:
     async def publish_topic(self, payload: dict[str, Any]) -> None:
         payload = {**payload, "speakers": self.speaker_map()}
         self.topic = payload
+        self.record_topic(payload)
         await self._bus.publish(Topics.COLLAB_TOPIC, payload)
+
+    def record_topic(self, payload: dict[str, Any]) -> None:
+        """Every round republishes the topic; only a new subject (a beat
+        break with new text) adds an entry. New text without a beat break
+        is the opening draft being corrected, so it rewrites the last
+        entry and keeps its start time. web/static/js/logic/topics.js
+        applies the same rule to live events."""
+        text = str(payload.get("topic") or "")
+        if not text:
+            return
+        last = self.topics[-1] if self.topics else None
+        if last is not None and last["topic"] == text:
+            return
+        if last is not None and not payload.get("beat_break"):
+            last["topic"] = text
+            return
+        self.topics.append(
+            {
+                "topic": text,
+                "ts": payload.get("ts"),
+                "anchor_utterance_id": payload.get("anchor_utterance_id"),
+                "beat_break": bool(payload.get("beat_break")),
+            }
+        )
+        del self.topics[:-TOPIC_HISTORY]

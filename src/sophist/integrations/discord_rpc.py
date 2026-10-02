@@ -653,18 +653,41 @@ class DiscordRPCClient:
         # Auto: require both connected AND in a voice channel.
         return self.current_channel_id is not None
 
+    def _remote_speaking(self) -> list[list[Any]]:
+        """Speaking history minus our own user. Attribution is for loopback
+        audio, which never contains our own voice (Discord doesn't play it
+        back; the mic path names it). Counting it made every line we talked
+        over look like two speakers and split it into pieces."""
+        return [e for e in self._speaking_history if e[2] != self.self_user_id]
+
     def speakers_during(
         self, window_end_monotonic: float, window_duration_seconds: float, min_overlap_seconds: float = 0.3
     ) -> list[str]:
         """User ids who spoke at least `min_overlap_seconds` inside the window."""
         window_start = window_end_monotonic - window_duration_seconds
         overlap: dict[str, float] = {}
-        for start, end, uid in self._speaking_history:
+        for start, end, uid in self._remote_speaking():
             actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
             o = min(actual_end, window_end_monotonic) - max(start, window_start)
             if o > 0:
                 overlap[uid] = overlap.get(uid, 0.0) + o
         return [uid for uid, secs in overlap.items() if secs >= min_overlap_seconds]
+
+    def lit_during(self, window_end_monotonic: float, window_duration_seconds: float) -> list[str]:
+        """Speaking bursts touching the window, for logs: "name inside/length s",
+        where `inside` is the part within the window and `length` the whole
+        burst ("+" while still open). Blips already dropped never show."""
+        window_start = window_end_monotonic - window_duration_seconds
+        out: list[str] = []
+        for start, end, uid in self._remote_speaking():
+            actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
+            inside = min(actual_end, window_end_monotonic) - max(start, window_start)
+            if inside <= 0:
+                continue
+            member = self.members.get(uid)
+            name = member.display if member else self._known_names.get(uid, f"…{uid[-4:]}")
+            out.append(f"{name} {inside:.2f}/{actual_end - start:.2f}{'+' if end is None else ''}s")
+        return out
 
     def speaker_during(
         self,
@@ -708,8 +731,7 @@ class DiscordRPCClient:
         # never longer than MAX_OPEN_SPEAKING_SECONDS: an entry whose STOP
         # was lost would otherwise win every chunk from then on.
         overlap_per_user: dict[str, float] = {}
-        for entry in self._speaking_history:
-            start, end, uid = entry
+        for start, end, uid in self._remote_speaking():
             actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
             # Intersection with [window_start, window_end].
             o_start = max(start, window_start)
