@@ -46,6 +46,18 @@ def test_foreign_host_is_refused(tmp_path: Path) -> None:
     assert client.get("/api/state", headers={"host": "127.0.0.1:8765"}).status_code == 200
 
 
+def test_dot_localhost_names_are_loopback(tmp_path: Path) -> None:
+    """Browsers pin *.localhost to loopback without asking DNS: no rebinding risk."""
+    client, token = _client(tmp_path)
+    for host in ("sophist.localhost:8765", "anything.localhost", "SOPHIST.LOCALHOST:8765"):
+        assert client.get("/api/state", headers={"host": host}).status_code == 200
+    for host in ("localhost.attacker.example", "evil-localhost:8765", "x.localhost.attacker.example"):
+        assert client.get("/api/state", headers={"host": host}).status_code == 400
+    named = {"host": "sophist.localhost:8765", "origin": "http://sophist.localhost:8765"}
+    with client.websocket_connect(f"/ws/events?token={token}", headers=named):
+        pass
+
+
 def test_write_without_token_is_refused(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     r = client.post("/api/capture/stop")

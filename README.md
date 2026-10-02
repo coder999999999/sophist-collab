@@ -29,7 +29,7 @@ to **cloud models** that only ever see the transcript text. More in
 **Alpha — runs end to end on a Windows + RTX box.** Capture → STT →
 diarization → rolling summary → inline lookup cards → soft
 suggestions all work against a live Discord call (`uv run sophist
-start`, browser on `localhost:8765`).
+start`, browser on `sophist.localhost:8765`).
 
 The next version, the "sidekick", is specified in
 [docs/sidekick-plan.md](docs/sidekick-plan.md): a faster two-lane
@@ -152,7 +152,7 @@ This is a **Windows + NVIDIA** app. There's no Mac or Linux build.
 .\scripts\install.ps1                      # checks your GPU, installs everything, pulls the fast-lane model
 ollama pull qwen2.5:14b-instruct-q4_K_M    # the deep-lane model (skip if you're going cloud)
 uv run sophist doctor                      # makes sure everything's in place
-uv run sophist start                       # opens the app at localhost:8765
+uv run sophist start                       # opens the app at sophist.localhost:8765
 ```
 
 Before your first start, save your Hugging Face token with

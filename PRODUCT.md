@@ -106,7 +106,7 @@ Bot mode is mutually exclusive with WASAPI mode per session.
 
 ## The UX
 
-Web UI on `localhost:8765`. Two-pane:
+Web UI on `sophist.localhost:8765`. Two-pane:
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
