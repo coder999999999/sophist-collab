@@ -457,6 +457,20 @@ def test_snapshot_exposes_required_fields(client: DiscordRPCClient) -> None:
     assert member["speaking"] is True
     assert member["mute"] is True
     assert "avatar_url" in member
+    assert snap["self_id"] is None
+
+
+async def test_handshake_remembers_the_local_user(client: DiscordRPCClient) -> None:
+    class Conn:
+        async def send(self, op: int, payload: dict[str, object]) -> None:
+            pass
+
+        async def recv(self) -> tuple[int, dict[str, object]]:
+            return 1, {"evt": "READY", "data": {"user": {"id": "42", "username": "me"}}}
+
+    client._conn = Conn()  # type: ignore[assignment]
+    await client._handshake()
+    assert client.snapshot()["self_id"] == "42"
 
 
 def _member(client: DiscordRPCClient, uid: str) -> None:

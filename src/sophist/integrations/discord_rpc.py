@@ -451,6 +451,9 @@ class DiscordRPCClient:
     connected: bool = False
     current_channel_id: str | None = None
     current_channel_name: str | None = None
+    # The local Discord user (from the handshake), so the UI can put their
+    # own avatar on "You" turns.
+    self_user_id: str | None = None
     # The server the voice channel belongs to, and its channel names. Read
     # once per server for the brain's room lexicon (names the speech-to-text
     # tends to mishear); kept after leaving the channel.
@@ -784,6 +787,7 @@ class DiscordRPCClient:
             "is_active": self.is_active(),
             "channel_id": self.current_channel_id,
             "channel_name": self.current_channel_name,
+            "self_id": self.self_user_id,
             "guild_name": self.guild_name,
             "guild_channels": list(self.guild_channel_names),
             "members": [
@@ -810,7 +814,9 @@ class DiscordRPCClient:
         opcode, payload = await self._conn.recv()
         if opcode != OP_FRAME or payload.get("evt") != "READY":
             raise RuntimeError(f"Unexpected handshake response: {opcode} {payload!r}")
-        logger.debug("discord.handshake_ready", user=payload.get("data", {}).get("user"))
+        user = (payload.get("data") or {}).get("user") or {}
+        self.self_user_id = str(user["id"]) if user.get("id") else None
+        logger.debug("discord.handshake_ready", user=user)
 
     async def _authorize_and_authenticate(self, interactive: bool = True) -> None:
         # Step 1: AUTHORIZE — Discord pops the consent dialog (only on first
