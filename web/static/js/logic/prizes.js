@@ -1,20 +1,8 @@
-// Live prizes, with no DOM: which icon each prize uses, its hover text, and
-// what to do when a `collab.prizes` event lands (keep, move with confetti,
-// or drop). Payload: docs/sidekick-contract.md § "Session wrap".
+// Live prizes, with no DOM: each prize's label, colour and hover text, how
+// a person's prizes read as one tag, and who wears the crown.
+// Payload: docs/sidekick-contract.md § "Session wrap".
 
 import { TITLES, receipt } from "./wrap.js";
-
-export const PRIZE_ICONS = {
-  best_question: "trophy",
-  most_words: "messages",
-  longest_turn: "mic",
-  topic_starter: "flag",
-  most_questions: "question",
-  sparked_lookups: "sparkles",
-  icebreaker: "snowflake",
-  numbers: "hash",
-  actually: "quote",
-};
 
 // Each prize gets its own tint from the speaker palette (light + dark), so
 // two prizes side by side read as different things at a glance.
@@ -30,8 +18,8 @@ export const PRIZE_COLORS = {
   actually: "var(--spk-1)",
 };
 
-// The chip's label: shown for a while after the prize is won, then again
-// on hover or focus.
+// The tag's words. Also the list of prizes shown live (last_word and
+// line_picked_up only make sense at the end).
 export const PRIZE_LABELS = {
   best_question: "Best question",
   most_words: "Most words",
@@ -53,21 +41,41 @@ export function prizeTip(p, topics = 0) {
   return `${title}${SO_FAR.has(p.kind) ? " so far" : ""}${r ? ` · ${r}` : ""}`;
 }
 
-// current: Map kind → holder key already on screen. Returns the prizes to
-// place (new holder, celebrate if the server says it just changed hands),
-// the ones to update in place, and the kinds to remove.
-export function prizePlan(current, payload) {
-  const prizes = (payload?.prizes || []).filter((p) => PRIZE_ICONS[p.kind] && p.key);
-  const changed = new Set(payload?.changed || []);
-  const place = [];
-  const update = [];
-  for (const p of prizes) {
-    if (current.get(p.kind) === p.key) update.push(p);
-    else place.push({ prize: p, celebrate: changed.has(p.kind) });
+// The live prizes grouped by holder, each group in PRIZE_LABELS order.
+export function prizesByHolder(payload) {
+  const order = Object.keys(PRIZE_LABELS);
+  const groups = new Map();
+  for (const p of payload?.prizes || []) {
+    if (!PRIZE_LABELS[p.kind] || !p.key) continue;
+    if (!groups.has(p.key)) groups.set(p.key, []);
+    groups.get(p.key).push(p);
   }
-  const live = new Set(prizes.map((p) => p.kind));
-  const drop = [...current.keys()].filter((k) => !live.has(k));
-  return { place, update, drop };
+  for (const g of groups.values()) g.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  return groups;
+}
+
+// One tag per person: the prize's name, or "3 prizes" when they hold
+// several, except that a prize just won shows its own name for a while.
+export function tagFor(group, justWon = null) {
+  const kind = group.some((p) => p.kind === justWon) ? justWon : group.length === 1 ? group[0].kind : null;
+  return kind
+    ? { text: PRIZE_LABELS[kind], color: PRIZE_COLORS[kind] }
+    : { text: `${group.length} prizes`, color: "var(--spk-5)" };
+}
+
+// The crown goes to whoever strictly holds the most prizes, two or more.
+// On a tie the current wearer keeps it, so it doesn't flicker.
+export const CROWN_MIN = 2;
+export function crownHolder(groups, current = null) {
+  let best = 0;
+  let leaders = [];
+  for (const [key, g] of groups) {
+    if (g.length > best) { best = g.length; leaders = [key]; }
+    else if (g.length === best) leaders.push(key);
+  }
+  if (best < CROWN_MIN) return null;
+  if (leaders.length === 1) return leaders[0];
+  return leaders.includes(current) ? current : null;
 }
 
 const COLORS = ["var(--accent)", "var(--spk-0)", "var(--spk-1)", "var(--spk-3)", "var(--spk-5)", "var(--text-2)"];
