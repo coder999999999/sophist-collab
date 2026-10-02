@@ -4,7 +4,7 @@
 // the column-reverse scroller hold the live end without JS pinning.
 
 import { $, h, fmtClock, tsMs, storageGet } from "./dom.js";
-import { memberOf } from "./logic/presence.js";
+import { createTalkHold, memberOf } from "./logic/presence.js";
 import { isBackchannel, partialPlacement, LIVE_STRIP_KEY, SETTLE_AFTER } from "./logic/transcript.js";
 import { advance, createTyper, retarget, shownText, wordDelay } from "./logic/typing.js";
 
@@ -145,7 +145,8 @@ export function initConversation(ctx) {
     const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp) });
     const prizes = h("span", { class: "prizes" }); // live prize icons (prizes.js)
     const who = h("div", { class: "beat-who", "aria-hidden": "true" },
-      h("span", { class: "name-row" }, prizes, av, nameEl), time, h("span", { class: "beat-status", text: "talking" }));
+      h("span", { class: "name-row" }, av, nameEl),
+      h("span", { class: "beat-meta" }, prizes, time, h("span", { class: "beat-status", text: "talking" })));
     const sr = h("span", { class: "sr-only", text: `${name}: ` });
     const text = h("p", { class: "beat-text", tabindex: "0", "aria-describedby": "beat-hint" });
     const plays = h("div", { class: "beat-plays" });
@@ -409,10 +410,18 @@ export function initConversation(ctx) {
 
   // ── Discord avatars ─────────────────────────────────────────────────────
   // With Discord connected, each turn shows its speaker's Discord picture
-  // by the name, and while someone talks the picture on their latest turn
-  // lights up, like Discord's own voice list. "You" turns get the signed-in
-  // user's picture. The slot stays empty when no Discord member is behind
-  // the name (a voice-matched "Speaker 2").
+  // by the name. "You" turns get the signed-in user's picture. The slot
+  // stays empty when no Discord member is behind the name (a voice-matched
+  // "Speaker 2").
+  //
+  // While someone talks, a ring lights where their words are landing, like
+  // Discord's voice list: their live line, or the last turn when it is
+  // theirs and nothing live is showing. A turn further up never lights (the
+  // top bar says who is talking), so the ring doesn't jump up and back down.
+
+  const TALK_HOLD_MS = 800;
+  const talkHold = createTalkHold(TALK_HOLD_MS);
+  let holdTimer = 0;
 
   function discordState() {
     const d = ctx.discord?.state();
@@ -442,34 +451,36 @@ export function initConversation(ctx) {
     }
   }
 
-  // Live turns (pending lines, the strip) go first: a talker with one shows
-  // the ring there, not on the turn above it.
-  function paintLive(d, lit) {
-    for (const slot of spine.querySelectorAll(".pending .beat-av")) {
+  function paintAvatars() {
+    const d = discordState();
+    const { talking, next } = talkHold.update(d?.members, performance.now());
+    clearTimeout(holdTimer);
+    if (next != null) holdTimer = setTimeout(() => schedule(paintAvatars), next - performance.now() + 20);
+    const lit = new Set();
+    const live = spine.querySelectorAll(".pending .beat-av");
+    for (const slot of live) {
       const m = slotMember(d, slot);
       setAvatar(slot, m);
-      const on = !!m?.speaking && !lit.has(m.user_id);
+      const on = !!m && talking.has(m.user_id) && !lit.has(m.user_id);
       slot.classList.toggle("speaking", on);
       if (on) lit.add(m.user_id);
     }
-  }
-
-  function paintAvatars() {
-    const d = discordState();
-    const lit = new Set();
-    paintLive(d, lit);
-    // Newest first. A turn that continues the one above hides its head, so
-    // the ring goes on the first turn of that run.
+    // The last run of turns: a turn that continues the one above hides its
+    // head, so the ring goes on the run's first turn.
+    let head = null;
     for (let i = store.beats.length - 1; i >= 0; i--) {
-      const beat = store.beats[i];
+      const p = parts.get(store.beats[i].id);
+      if (!p) continue;
+      head = p;
+      if (!p.el.classList.contains("cont")) break;
+    }
+    for (const beat of store.beats) {
       const p = parts.get(beat.id);
       if (!p) continue;
       p.av.dataset.name = beat.isUser ? "" : store.speakerName(store.uttById.get(beat.uttIds[0]));
       const m = slotMember(d, p.av);
       setAvatar(p.av, m);
-      const on = !!m?.speaking && !lit.has(m.user_id) && !p.el.classList.contains("cont");
-      p.av.classList.toggle("speaking", on);
-      if (on) lit.add(m.user_id);
+      p.av.classList.toggle("speaking", p === head && !live.length && !!m && talking.has(m.user_id));
     }
   }
 

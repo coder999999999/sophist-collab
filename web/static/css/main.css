@@ -366,8 +366,12 @@ a:hover { color: var(--accent-hover); }
 .beat-text ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 
 @media (max-width: 600px) {
+  /* Names sit above their lines here, so speakers need more air between
+     them or a name reads as the end of the line before it. */
+  .spine { gap: 30px; }
   .beat { grid-template-columns: minmax(0, 1fr); }
   .beat-who { flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 8px; padding: 0 0 2px; text-align: left; }
+  .beat.cont { margin-top: -18px; }
   .beat.cont .beat-who { display: none; }
 }
 
@@ -1005,63 +1009,53 @@ label.set-item-label { cursor: pointer; }
   .wrap-card { margin-left: 0; padding: 14px 16px 6px; }
 }
 
-/* ── Live prizes: coloured chips by names + confetti pop (prizes.js) ─── */
+/* ── Live prizes: coloured icons by names + confetti pop (prizes.js) ─── */
 /* Each prize has its own --prize colour (speaker palette, light + dark).
-   The chip grows leftward from the icon, so the name never moves. */
+   Icons sit on the time row inside the name column, so nothing hangs off
+   the line (the scroller and content-visibility would clip it). Labels and
+   reasons go in one fixed bubble that prizes.js keeps on screen. */
 
-.name-row { position: relative; display: flex; justify-content: flex-end; max-width: 100%; min-width: 0; }
-.prizes { position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); display: flex; gap: 4px; user-select: none; }
-.prizes:empty { display: none; }
+.name-row { display: flex; justify-content: flex-end; max-width: 100%; min-width: 0; }
 .name-row .name { min-width: 0; }
+.beat-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 6px; min-width: 0; }
+.prizes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; margin: -3px 0; user-select: none; }
+.prizes:empty { display: none; }
 .prize {
-  position: relative; display: inline-flex; flex-direction: row-reverse; align-items: center;
-  height: 26px; min-width: 26px; border-radius: 999px; outline: none;
-  background: color-mix(in srgb, var(--prize) 20%, transparent); color: var(--prize);
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 999px; outline: none;
+  background: color-mix(in srgb, var(--prize) 22%, transparent); color: var(--prize);
   cursor: default; animation: prize-in 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
 }
 .prize:focus-visible { box-shadow: 0 0 0 2px var(--prize); }
-.prize-icon { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; }
-.prize-label {
-  max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0;
-  font: 600 12px/1 var(--sans); padding-left: 0;
-  transition: max-width 400ms cubic-bezier(0.3, 1.2, 0.5, 1), opacity 250ms ease, padding 400ms ease;
+.prize-pop {
+  position: fixed; left: 0; top: 0; z-index: 60; width: max-content; max-width: min(260px, calc(100vw - 16px));
+  padding: 5px 11px; border-radius: 999px; pointer-events: none;
+  font: 600 12.5px/1.35 var(--sans); color: var(--bg); background: var(--prize, var(--spk-5));
+  box-shadow: var(--shadow-pop); opacity: 0; transform: translateY(3px) scale(0.96);
+  transition: opacity 150ms ease, transform 200ms cubic-bezier(0.3, 1.4, 0.5, 1); visibility: hidden;
 }
-.prize.open .prize-label, .prize:hover .prize-label, .prize:focus-visible .prize-label { max-width: 140px; opacity: 1; padding-left: 10px; }
-/* No room on the left (.up, set by prizes.js): the label pops up above
-   the icon instead; on hover the why bubble takes its place. */
-.name-row .prize.up .prize-label {
-  position: absolute; bottom: calc(100% + 6px); right: 0; max-width: none; padding: 5px 10px;
-  border-radius: 999px; color: var(--bg); background: var(--prize); box-shadow: var(--shadow-pop);
-  transform: translateY(4px); transition: opacity 200ms ease, transform 300ms cubic-bezier(0.3, 1.4, 0.5, 1);
+.prize-pop.show { opacity: 1; transform: none; visibility: visible; }
+.prize-pop.tip {
+  padding: 6px 10px; border-radius: 8px; font-weight: 400;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
 }
-.name-row .prize.up.open .prize-label { opacity: 1; transform: none; }
-.name-row .prize.up:hover .prize-label, .name-row .prize.up:focus-visible .prize-label { opacity: 0; }
-/* Hover/focus: the why, in a bubble above the chip. */
-.prize-tip {
-  position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 7; width: max-content; max-width: 260px;
-  padding: 6px 10px; border-radius: 8px; pointer-events: none; opacity: 0; transform: translateY(3px);
-  font: 400 12.5px/1.35 var(--sans); color: var(--text); background: var(--surface);
-  border: 1px solid var(--border); box-shadow: var(--shadow-pop);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-.prize:hover .prize-tip, .prize:focus-visible .prize-tip { opacity: 1; transform: none; }
 /* Just won: a big bounce, a ring and a confetti burst from the icon. */
 .prize.carried { animation: none; }
 .prize.won { z-index: 5; animation: prize-won 950ms cubic-bezier(0.2, 0.9, 0.3, 1); }
-.prize.won .prize-icon::after {
+.prize.won::after {
   content: ""; position: absolute; inset: 0; border-radius: 999px;
   border: 2px solid var(--prize); pointer-events: none; animation: prize-ring 900ms ease-out forwards;
 }
 .prize-bit {
-  position: absolute; left: 10px; top: 8px; width: 6px; height: 9px; border-radius: 1.5px;
+  position: absolute; left: 8px; top: 6px; width: 6px; height: 9px; border-radius: 1.5px;
   pointer-events: none; animation: prize-pop 2400ms cubic-bezier(0.12, 0.55, 0.3, 1) forwards;
 }
 @keyframes prize-in { from { opacity: 0; transform: scale(0.4); } }
 @keyframes prize-won {
   0% { opacity: 0; transform: scale(0); }
-  35% { opacity: 1; transform: scale(1.6) rotate(-6deg); }
-  55% { transform: scale(0.92) rotate(3deg); }
-  75% { transform: scale(1.08) rotate(-1deg); }
+  35% { opacity: 1; transform: scale(1.8) rotate(-8deg); }
+  55% { transform: scale(0.9) rotate(4deg); }
+  75% { transform: scale(1.1) rotate(-1deg); }
   100% { transform: scale(1); }
 }
 @keyframes prize-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(3.2); } }
@@ -1069,28 +1063,27 @@ label.set-item-label { cursor: pointer; }
   70% { opacity: 1; }
   to { opacity: 0; transform: translate(var(--x), calc(var(--y) + 44px)) rotate(calc(var(--r) * 2)); }
 }
+@media (prefers-reduced-motion: reduce) { .prize-pop { transition: none; } }
 @media (max-width: 600px) {
   .name-row { justify-content: flex-start; }
-  .prizes { position: static; transform: none; order: 2; margin-left: 6px; }
-  .prize { flex-direction: row; }
-  .prize.open .prize-label, .prize:hover .prize-label, .prize:focus-visible .prize-label { padding: 0 10px 0 0; }
-  .prize-tip { right: auto; left: 0; }
+  .beat-meta { justify-content: flex-start; flex-wrap: nowrap; }
+  .prizes { justify-content: flex-start; }
 }
 
 /* ── Discord avatars by names in the transcript (beats.js) ─────────────── */
 /* Empty unless Discord is connected and the name is a member. The ring is
-   the top bar's: it sits on the talker's latest turn while they talk. */
+   the top bar's: it sits where the talker's words are landing. */
 
 .name-row { align-items: center; }
 .beat-av {
-  flex-shrink: 0; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%;
+  flex-shrink: 0; width: 24px; height: 24px; margin-right: 7px; border-radius: 50%;
   position: relative; overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 10px; font-weight: 600; line-height: 1;
+  font-size: 11px; font-weight: 600; line-height: 1;
   color: var(--spk, var(--text-2)); background: color-mix(in srgb, var(--spk, var(--text-3)) 16%, var(--bg));
-  transition: box-shadow 120ms ease-out;
+  transition: box-shadow 600ms ease-out; /* lets go softly */
 }
 .beat-av[hidden] { display: none; }
 .beat-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-.beat-av.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.beat-av.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); transition-duration: 150ms; }
 @media (prefers-reduced-motion: reduce) { .beat-av { transition: none; } }
