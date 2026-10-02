@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  calloutLook, stripYouCould, sayText, sayLabel, sayWhy, splitLines, RIFF_PROMPT,
+  calloutLook, stripYouCould, sayText, sayLabel, sayWhy, splitLines, isTopicScaffold, RIFF_PROMPT,
   findTerm, pickExpanded, shouldAutoFold, nextCard,
 } from "../static/js/logic/callouts.js";
 
@@ -109,4 +109,11 @@ test("Another steps to the next older card of the same look, wrapping, skipping 
   assert.equal(nextCard(cards, "s1"), "s3");
   assert.equal(nextCard(cards, "a1"), null);
   assert.equal(nextCard(cards, "zz"), null);
+});
+
+test("a scaffold with no quote is a chime-in on the topic", () => {
+  assert.equal(isTopicScaffold({ kind: "scaffold", quote: "" }), true);
+  assert.equal(isTopicScaffold({ kind: "scaffold" }), true);
+  assert.equal(isTopicScaffold({ kind: "scaffold", quote: "staging traffic" }), false);
+  assert.equal(isTopicScaffold({ kind: "ask", quote: "" }), false);
 });

@@ -164,6 +164,9 @@ async def test_act_202_then_play_and_feedback_file(tmp_path: Path) -> None:
         assert (await client.post("/api/brain/act", json={"action": "followup", "text": "why?"})).status_code == 400
         assert (await client.post("/api/brain/act", json={"action": "catch_up"})).status_code == 202
         await ctx.collab_pipeline.deep.wait_idle()
+        # respond with nothing tapped chimes in on the topic
+        assert (await client.post("/api/brain/act", json={"action": "respond"})).status_code == 202
+        await ctx.collab_pipeline.deep.wait_idle()
     finally:
         await client.aclose()
         await ctx.collab_pipeline.close()

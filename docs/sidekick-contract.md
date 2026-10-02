@@ -60,9 +60,9 @@ Published by the fast lane every round that produced output.
  "speakers":{"Speaker A":"Discord_123"},"ts":"…"}
 ```
 - `title` and `body` may name speakers by pseudonym ("Speaker A"); `speakers` is the same pseudonym → `speaker_label` map as on `collab.topic`, so the UI can show real names.
-- `title` ≤ 90 chars, one line (≤ 160 for the sayable kinds below). `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup`.
+- `title` ≤ 90 chars, one line (≤ 160 for the sayable kinds below). `quote` is an exact substring of a real utterance (server-verified) or empty for `catchup` and a topic-level `scaffold`.
 - For `ask`, `point`, `counter` and `steelman`, `title` is a line the user could say out loud as-is (first person, no "You could" preamble) and `body` is one short reason it helps now, or empty. The UI shows the line in quotes with the reason under it.
-- For `scaffold` (a `respond` action), `title` names what to respond to and `body` is three newline-separated lines the user could say, each a different angle.
+- For `scaffold` (a `respond` action), `title` names what to respond to (the line, or the thread when chiming in on the topic) and `body` is three newline-separated lines the user could say, each a different angle.
 - For `catchup` kind, `body` is newline-separated bullets and `anchor_utterance_id` is the latest utterance.
 - For `answer` kind (a `followup` action), `parent_id` is the card the question was about, `title` is the question and `body` is the answer (first line is the headline). The UI threads it under its parent instead of showing it in the stream.
 
@@ -130,7 +130,7 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 | `GET /api/collab/utterances?limit=300` | | `{"utterances":[transcript.utterance…]}` newest last, ring buffer for reconnect |
 | `GET /api/collab/goal` | | `{"text","mode_override","chattiness","tone_override"}` |
 | `PUT /api/collab/goal` | any subset of `{"text":str, "mode_override":Mode\|null, "chattiness":Chattiness, "tone_override":Tone\|null}` | the full goal |
-| `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null, "play_id":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"`. `followup` needs `play_id` (the card) and `text` (the question) and yields an `answer` play with `parent_id` |
+| `POST /api/brain/act` | `{"action":Action, "anchor_utterance_id":str\|null, "text":str\|null, "play_id":str\|null}` | `202 {"request_id":"r3"}`; results arrive as `brain.act_state` + `collab.play` with `origin:"tap"`. `followup` needs `play_id` (the card) and `text` (the question) and yields an `answer` play with `parent_id`. `respond` with neither `anchor_utterance_id` nor `text` chimes in on the current topic: a `scaffold` with an empty `quote`, anchored to the latest utterance. Other actions (except `catch_up`) need one of the two (400 otherwise) |
 | `POST /api/collab/feedback` | `{"play_id":str, "vote":Vote}` | `204` |
 | `GET /api/brain/settings` | | see below |
 | `PUT /api/brain/settings` | any subset of `{"fast":{"provider","model"}, "deep":{"provider","model"}, "cloud_transcript_consent":bool, "jev":{"enabled":bool}}` | settings, or `400 {"detail":"<one actionable sentence>"}` |

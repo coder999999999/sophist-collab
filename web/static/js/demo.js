@@ -610,14 +610,16 @@ export async function createDemoTransport(params) {
     counters.req += 1;
     const requestId = `${prefix}r${counters.req}`;
     const text = typeof body.text === "string" && body.text.trim() ? body.text.trim() : null;
-    runAct(body.action, anchor, text, requestId, parent);
+    // respond with no line and no text chimes in on the topic (no quote).
+    const onTopic = body.action === "respond" && !body.anchor_utterance_id && !text;
+    runAct(body.action, anchor, text, requestId, parent, onTopic);
     return { request_id: requestId };
   }
 
-  function runAct(action, anchor, text, requestId, parent = null) {
+  function runAct(action, anchor, text, requestId, parent = null, onTopic = false) {
     const s = session;
     const spec = action === "followup" ? FOLLOWUP_SPEC : fx.actions[action];
-    const resp = pickResponse(action, anchor.id.slice(prefix.length), text);
+    const resp = onTopic ? spec.topic : pickResponse(action, anchor.id.slice(prefix.length), text);
     const snip = snippet(text || anchor.text, 40);
     const fill = (str) => String(str || "").replaceAll("{snippet}", snip);
     const total = Math.max(600, (resp.latency_ms || 4500) / 2); // tap work runs at 2x so "running" is visible
@@ -647,7 +649,7 @@ export async function createDemoTransport(params) {
       counters.tap += 1;
       const play = {
         id: `${prefix}t${counters.tap}`, kind: resp.kind || ACTION_KIND[action], title: fill(resp.title), body: fill(resp.body),
-        quote: action === "catch_up" ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
+        quote: action === "catch_up" || onTopic ? "" : parent ? parent.quote : quoteFor(anchor, text), anchor_utterance_id: anchor.id,
         source: resp.source || "model", url: resp.url || null, verdict: resp.verdict || null,
         origin: "tap", request_id: requestId, lane: "deep", ...srv.settings.deep,
         latency_ms: resp.latency_ms, cost_usd: cost, parent_id: parent ? parent.id : null, ts: iso(scriptT),

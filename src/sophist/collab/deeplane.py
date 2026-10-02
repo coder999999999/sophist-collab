@@ -3,7 +3,8 @@
 Actions (docs/sidekick-plan.md §3.2):
 - lookup      retrieval (notes / wikipedia / web) → compressed `fact` play
 - fact_check  retrieval → verdict (supports | contradicts | unclear) `check` play
-- respond     3-part scaffold for answering a line → `scaffold` play
+- respond     3-part scaffold for answering a line → `scaffold` play; with
+              no line and no text, for chiming in on the current topic
 - explain     short definition, notes first → `explain` play
 - catch_up    grounded recap of the recent conversation → `catchup` play
 - followup    a question about a shown card → `answer` play threaded under it
@@ -56,6 +57,7 @@ ACTIONS: tuple[str, ...] = ("lookup", "fact_check", "respond", "explain", "catch
 
 _SOURCE_TIMEOUT_SECONDS = 12.0
 _CATCH_UP_LINES = 80
+_CHIME_IN_LINES = 20
 _MAX_CONCURRENT = 2
 
 
@@ -129,6 +131,20 @@ _RESPOND_SYSTEM = """The user asked for help responding to the TARGET line in a 
 title: one line, at most 90 characters, naming what to respond to.
 bullets: exactly 3 lines the user could actually say, each under 120 characters: first person, natural spoken English, each taking a different angle (agree and add, push back, ask). No "You could" preamble, no labels. Ground them in what was said; never invent facts, numbers or history.
 quote: the exact words from the TARGET line being responded to."""
+
+_CHIME_IN_SYSTEM = """The user wants to chime in on what is being discussed now in a live conversation. Reply with JSON only.
+title: one line, at most 90 characters, naming the thread the user is joining.
+bullets: exactly 3 lines the user could actually say, each under 120 characters: first person, natural spoken English, each taking a different angle (agree and add, push back, ask). Speak to where the conversation stands now, not to one passing remark. No "You could" preamble, no labels. Ground them in what was said; never invent facts, numbers or history."""
+
+_CHIME_IN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "bullets": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+    },
+    "required": ["title", "bullets"],
+    "additionalProperties": False,
+}
 
 _RESPOND_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -207,6 +223,13 @@ def _transcript(lines: Sequence[BufferedLine], target_id: str | None = None) -> 
         tgt = "   <TARGET" if target_id is not None and l.id == target_id else ""
         out.append(f"[{l.id}] {l.speaker}{mark}: {l.text}{tgt}")
     return "\n".join(out)
+
+
+def _sayable_bullets(data: dict[str, Any]) -> list[str]:
+    bullets = [clip(str(b), 160) for b in (data.get("bullets") or []) if str(b).strip()][:3]
+    if not bullets:
+        raise ActionError("The model didn't return anything usable; try again.")
+    return bullets
 
 
 def _chosen_passage(data: dict[str, Any], passages: Sequence[Passage]) -> Passage | None:
@@ -350,6 +373,11 @@ class DeepLane:
                 anchor_id = latest[-1].id if latest else anchor_id
                 await self._act_state(request_id, action, anchor_id, "running", "Catching you up…")
                 play = await self._catch_up(request_id)
+            elif action == "respond" and anchor_id is None and text is None:
+                latest = self._state.recent_lines(1)
+                anchor_id = latest[-1].id if latest else None
+                await self._act_state(request_id, action, anchor_id, "running", "Drafting ways to chime in…")
+                play = await self._chime_in(request_id)
             elif action == "followup":
                 play = await self._followup(request_id, play_id, text)
                 anchor_id = play.anchor_utterance_id
@@ -604,20 +632,10 @@ class DeepLane:
         if anchor is None:
             raise ActionError("Nothing to respond to yet.")
         run = _Run()
-        goal = self._goal_store.current
-        topic = self._state.topic or {}
-        mode = goal.mode_override or str(topic.get("mode") or "unknown")
-        tone = goal.tone_override or str(topic.get("tone") or DEFAULT_TONE)
         focus = f'\nFOCUS ON: "{text}"' if text else ""
-        user = (
-            f"{self._goal_line()}USER: {ANON_USER_LABEL}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}\n"
-            f"{TONE_FRAGMENTS.get(tone, TONE_FRAGMENTS[DEFAULT_TONE])}"
-            f"{focus}\n\nTRANSCRIPT:\n{_transcript(context, anchor.id)}"
-        )
+        user = f"{self._respond_frame()}{focus}\n\nTRANSCRIPT:\n{_transcript(context, anchor.id)}"
         data = await self._call(run, action="respond", system=_RESPOND_SYSTEM, user=user, schema=_RESPOND_SCHEMA)
-        bullets = [clip(str(b), 160) for b in (data.get("bullets") or []) if str(b).strip()][:3]
-        if not bullets:
-            raise ActionError("The model didn't return anything usable; try again.")
+        bullets = _sayable_bullets(data)
         found = find_quote(str(data.get("quote") or ""), [anchor])
         quote = excerpt(found[1], QUOTE_MAX) if found else excerpt(anchor.text)
         play = Play(
@@ -638,6 +656,48 @@ class DeepLane:
         )
         await self._state.publish_play(play)
         return play
+
+    async def _chime_in(self, request_id: str) -> Play:
+        """`respond` with no line: three ways into the current topic. The card
+        has no quote and sits under the latest line."""
+        lines = self._state.recent_lines(_CHIME_IN_LINES)
+        if not lines:
+            raise ActionError("Nothing to chime in on yet.")
+        run = _Run()
+        topic_text = str((self._state.topic or {}).get("topic") or "").strip()
+        topic_line = f"\nTOPIC NOW: {topic_text}" if topic_text else ""
+        user = f"{self._respond_frame()}{topic_line}\n\nTRANSCRIPT:\n{_transcript(lines)}"
+        data = await self._call(run, action="respond", system=_CHIME_IN_SYSTEM, user=user, schema=_CHIME_IN_SCHEMA)
+        bullets = _sayable_bullets(data)
+        play = Play(
+            id=self._state.next_play_id(),
+            kind="scaffold",
+            title=clip(str(data.get("title") or topic_text or "Ways to chime in"), TITLE_MAX),
+            body="\n".join(bullets),
+            quote="",
+            anchor_utterance_id=lines[-1].id,
+            source="model",
+            origin="tap",
+            request_id=request_id,
+            lane="deep",
+            provider=run.provider,
+            model=run.model,
+            latency_ms=run.latency_ms,
+            cost_usd=round(run.cost_usd, 6),
+        )
+        await self._state.publish_play(play)
+        return play
+
+    def _respond_frame(self) -> str:
+        """Goal, user label, mode stance and tone, shared by both respond prompts."""
+        goal = self._goal_store.current
+        topic = self._state.topic or {}
+        mode = goal.mode_override or str(topic.get("mode") or "unknown")
+        tone = goal.tone_override or str(topic.get("tone") or DEFAULT_TONE)
+        return (
+            f"{self._goal_line()}USER: {ANON_USER_LABEL}\n{_RESPOND_STANCE.get(mode, _RESPOND_STANCE['unknown'])}\n"
+            f"{TONE_FRAGMENTS.get(tone, TONE_FRAGMENTS[DEFAULT_TONE])}"
+        )
 
     async def _explain(
         self,

@@ -240,6 +240,51 @@ async def test_respond_prompt_asks_for_lines_the_user_could_say() -> None:
     assert "Ideas, not a script" not in _RESPOND_SYSTEM
 
 
+async def test_respond_with_no_line_chimes_in_on_the_topic() -> None:
+    from sophist.collab.deeplane import _CHIME_IN_SYSTEM, _RESPOND_STANCE
+
+    provider = ScriptedProvider(
+        replies=[
+            {
+                "title": "Joining the Friday ship debate",
+                "bullets": ["I'd ship behind the flag", "Staging won't tell us more", "What would make Friday feel safe?"],
+            }
+        ]
+    )
+    p = make_pipeline(provider)
+    await _conversation(p)
+    await p.state.publish_topic({"topic": "Whether to ship Atlas on Friday", "mode": "meeting"})
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE, Topics.COLLAB_PLAY])
+    request_id = p.act("respond", None, None)
+    await p.deep.wait_idle()
+    events = await _events(q)
+    states = [e.payload for e in events if e.topic == Topics.BRAIN_ACT_STATE]
+    (play,) = [e.payload for e in events if e.topic == Topics.COLLAB_PLAY]
+    assert [s["state"] for s in states] == ["running", "done"]
+    assert states[0]["message"] == "Drafting ways to chime in…"
+    assert all(s["anchor_utterance_id"] == "u3" and s["request_id"] == request_id for s in states)
+    assert play["kind"] == "scaffold" and play["origin"] == "tap"
+    assert play["quote"] == "" and play["anchor_utterance_id"] == "u3"
+    assert play["title"] == "Joining the Friday ship debate" and play["body"].count("\n") == 2
+    (call,) = provider.calls
+    assert call["system"] == _CHIME_IN_SYSTEM and "TARGET" not in call["user"]
+    assert "TOPIC NOW: Whether to ship Atlas on Friday" in call["user"]
+    assert _RESPOND_STANCE["meeting"] in call["user"]
+    assert "[u1] " in call["user"] and "[u2] " in call["user"]
+
+
+async def test_chime_in_with_nothing_said_is_an_error() -> None:
+    provider = ScriptedProvider()
+    p = make_pipeline(provider)
+    q = await p._bus.open_queue([Topics.BRAIN_ACT_STATE])
+    p.act("respond", None, None)
+    await p.deep.wait_idle()
+    states = [e.payload for e in await _events(q)]
+    assert [s["state"] for s in states] == ["running", "error"]
+    assert states[-1]["message"] == "Nothing to chime in on yet."
+    assert provider.calls == []
+
+
 async def test_chattiness_scales_trigger_budget() -> None:
     provider = ScriptedProvider()
     provider.default = {"passage": 0, "title": "", "body": ""}

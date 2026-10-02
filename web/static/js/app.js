@@ -138,10 +138,11 @@ function initToolbar(ctx) {
     if (ctx.catchup.isOpen()) ctx.catchup.close();
     else ctx.catchup.openPanel();
   });
+  // A selected line → chime in on that line; nothing selected → on the topic.
   respond.addEventListener("click", () => {
-    const u = store.lastNonUserUtterance();
-    if (!u) return;
-    ctx.actions.startAct({ action: "respond", anchorId: u.id });
+    if (!store.lastNonUserUtterance()) return;
+    if (ctx.actions.hasSelection()) ctx.actions.run("respond");
+    else ctx.actions.startAct({ action: "respond" });
   });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -153,10 +154,14 @@ function initToolbar(ctx) {
   });
   const sync = () => {
     const u = store.lastNonUserUtterance();
+    const who = ctx.actions.selectedSpeaker();
     respond.disabled = !u;
-    respond.title = u ? `Help me chime in on ${store.speakerName(u)} (r)` : "Nobody else has spoken yet";
+    respond.title = !u ? "Nobody else has spoken yet"
+      : who ? `Help me chime in on ${who === "You" ? "your" : `${who}'s`} line (r)`
+      : "Help me chime in on the topic (r)";
   };
   store.on("utterance", sync);
+  store.on("selection", sync);
   store.on("reset", sync);
   sync();
 }
@@ -164,7 +169,8 @@ function initToolbar(ctx) {
 // ── Keyboard ────────────────────────────────────────────────────────────────
 // Esc unwinds whatever is open. Elsewhere, single keys drive the stream:
 // j/k move through callouts, Enter opens one, / focuses the box,
-// c = Catch me up, r = Help me chime in. Never while typing.
+// c = Catch me up, r = Help me chime in (on the selected line, else the
+// topic). Never while typing.
 
 function initKeyboard(ctx) {
   const typing = (el) => !!el?.closest?.("input, textarea, select, [contenteditable]");
