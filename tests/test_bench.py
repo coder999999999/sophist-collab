@@ -202,6 +202,8 @@ def predict_rounds(utts: list[ReplayUtterance], cfg: FastLaneConfig) -> list[flo
     def should(now: float) -> bool:
         if pending is None or new_words == 0:
             return False
+        if last_round is None:
+            return new_words >= cfg.warmup_words or now - pending >= cfg.warmup_seconds
         if new_words >= cfg.min_new_words:
             return True
         if turn_closed and new_words >= 6 and (last_round is None or now - last_round >= 6.0):
@@ -234,7 +236,7 @@ def predict_rounds(utts: list[ReplayUtterance], cfg: FastLaneConfig) -> list[flo
         last_speaker = u.speaker
         if should(now):
             fire(now)
-    run_until(utts[-1].t + cfg.max_interval_seconds + TICK_SECONDS, now)
+    run_until(utts[-1].t + max(cfg.max_interval_seconds, cfg.warmup_seconds) + TICK_SECONDS, now)
     return fired
 
 
@@ -256,7 +258,7 @@ async def test_virtual_clock_hand_computed_rounds() -> None:
     provider = ScriptedProvider()
     provider.default = fast_reply()
     utts = [
-        _u("u1", "Alice", 30, 0.0),  # ≥ 25 words → round at 0
+        _u("u1", "Alice", 45, 0.0),  # ≥ 40 warm-up words → first round at 0
         _u("u2", "Alice", 5, 2.0),  # 8 s after the last round → interval round at 8
         _u("u3", "Bob", 8, 20.0),  # turn closed, ≥ 6 words, ≥ 4 s since last → round at 20
         _u("u4", "Bob", 3, 21.0),  # trailing text → interval round at 28
@@ -293,7 +295,7 @@ class _StepClock:
 async def test_slow_calls_are_charged_and_coalesce_text() -> None:
     # Each call takes 0.3 s of real time; at speed 100 that is 30 s of
     # conversation, so u2 (t=3) and u3 (t=6) arrive while round 1 is in flight.
-    utts = [_u("u1", "Alice", 30, 0.0), _u("u2", "Bob", 30, 3.0), _u("u3", "Alice", 30, 6.0)]
+    utts = [_u("u1", "Alice", 45, 0.0), _u("u2", "Bob", 30, 3.0), _u("u3", "Alice", 30, 6.0)]
     instant = ScriptedProvider()
     instant.default = fast_reply()
     fast = await _replay(_input(utts), instant, speed=0.0)

@@ -47,6 +47,7 @@ _LISTEN_TOPICS = [
     Topics.TRANSCRIPT_UTTERANCE,
     Topics.CAPTURE_STATE,
     Topics.SPEAKER_RENAMED,
+    Topics.SPEAKER_MERGED,
     Topics.COLLAB_TOPIC,
     Topics.COLLAB_PLAY,
     Topics.DISCORD_STATE,
@@ -293,6 +294,13 @@ class CollabPipeline:
                         name = str(ev.payload.get("display_name") or "")
                         self.state.rename_speaker(label, name)
                         self.wrap.rename(label, name)
+                    elif ev.topic == Topics.SPEAKER_MERGED:
+                        src = str(ev.payload.get("src_label") or "")
+                        dst = str(ev.payload.get("dst_label") or "")
+                        name = str(ev.payload.get("dst_display") or "")
+                        self.state.merge_speaker(src, dst, name)
+                        # The wrap keeps src's tallies apart; it only fixes the name.
+                        self.wrap.rename(src, name)
                     elif ev.topic == Topics.COLLAB_TOPIC:
                         self.wrap.add_topic(ev.payload)
                         await self._publish_prizes(None)

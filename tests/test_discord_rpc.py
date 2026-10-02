@@ -361,6 +361,39 @@ def test_speaker_during_blip_loses_to_sustained_speaker(
     assert member is not None and member.user_id == "alice"
 
 
+def test_speaker_during_blip_alone_does_not_name_a_long_line(
+    client: DiscordRPCClient,
+) -> None:
+    """Startup: the real speaker was already talking when we connected, so
+    Discord never sent their SPEAKING_START. A 0.6 s blip from someone else
+    is the only entry in the window and must not claim the 10 s line."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({"user": {"id": "blipper", "username": "blipper"}, "voice_state": {}})
+    clock.t = 1004.0
+    client._handle_speaking_start({"user_id": "blipper"})
+    clock.t = 1004.6  # just over the 0.5 s blip filter, so it stays in history
+    client._handle_speaking_stop({"user_id": "blipper"})
+    member = client.speaker_during(window_end_monotonic=1010.0, window_duration_seconds=10.0)
+    assert member is None
+    assert client.attribution_misses.get("low_coverage") == 1
+
+
+def test_speaker_during_short_line_needs_only_a_share_of_it(
+    client: DiscordRPCClient,
+) -> None:
+    """The bar scales down for short lines: 1 s of a 2 s line is plenty."""
+    clock = FixedClock()
+    client._now = clock  # type: ignore[method-assign]
+    client._handle_voice_state({"user": {"id": "alice", "username": "alice"}, "voice_state": {}})
+    clock.t = 1000.0
+    client._handle_speaking_start({"user_id": "alice"})
+    clock.t = 1001.0
+    client._handle_speaking_stop({"user_id": "alice"})
+    member = client.speaker_during(window_end_monotonic=1001.5, window_duration_seconds=2.0)
+    assert member is not None and member.user_id == "alice"
+
+
 def test_speaker_during_respects_lookback_window(client: DiscordRPCClient) -> None:
     """A SPEAKING_START long before the chunk doesn't get credited."""
     clock = FixedClock()

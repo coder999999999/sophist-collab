@@ -77,7 +77,8 @@ class FakeJev:
 def gate_config(enabled: bool = True, consent: bool = True) -> Config:
     return Config(
         brain=BrainConfig(
-            fast=FastLaneConfig(model="fast-model"),
+            # No draft period: tests pin the steady-state topic rules.
+            fast=FastLaneConfig(model="fast-model", topic_settle_seconds=0.0),
             deep=DeepLaneConfig(model="deep-model"),
             cloud_transcript_consent=consent,
             jev=JevGateConfig(enabled=enabled),
@@ -188,6 +189,33 @@ async def test_gate_beat_break_asks_for_the_new_subject() -> None:
     await p.ingest(utt("u2", "Bob", LONG + " " + LONG))
     await p.fast.run_round()
     assert "moved to a different subject in the lines from <NEW onward" in provider.calls[1]["user"]
+
+
+async def test_first_topic_is_a_draft_the_next_rounds_may_rewrite() -> None:
+    jev = FakeJev(quiet)  # no beat break, ever
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(topic="Speaker A's view on switching models"),
+        fast_reply(topic="Whether switching models fixed the mystery bug"),
+        fast_reply(topic="Something else entirely about models"),
+    ]
+    p, clock = gated(jev, provider)
+    p.fast._cfg = p.fast._cfg.model_copy(update={"topic_settle_seconds": 60.0})
+    await p.ingest(utt("u1", "Alice", "switching models twice since " + LONG))
+    await p.fast.run_round()
+    assert p.fast._topic == "Speaker A's view on switching models"
+
+    clock.advance(15)  # inside the draft window: rewritten, no divider
+    await p.ingest(utt("u2", "Alice", "the mystery bug came back after switching models " + LONG))
+    r = await p.fast.run_round()
+    assert "first draft" in provider.calls[1]["user"]
+    assert r is not None and r.beat_break is False
+    assert p.fast._topic == "Whether switching models fixed the mystery bug"
+
+    clock.advance(60)  # draft window over: back to beat breaks only
+    await p.ingest(utt("u3", "Alice", "models models " + LONG))
+    await p.fast.run_round()
+    assert p.fast._topic == "Whether switching models fixed the mystery bug"
 
 
 async def test_text_topic_is_ignored_without_a_gate_beat_break() -> None:

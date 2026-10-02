@@ -294,11 +294,7 @@ class SpeakerRegistry:
         the label to publish: if the user merged this label into another
         one, the surviving label (the diarizer keeps emitting the old one).
         """
-        label = stable_label
-        seen: set[str] = set()
-        while label in self._aliases and label not in seen:
-            seen.add(label)
-            label = self._aliases[label]
+        label = self.canonical(stable_label)
         now = self.clock()
         centroid = self._centroids.get(label)
         if centroid is None:
@@ -308,6 +304,35 @@ class SpeakerRegistry:
         centroid.last_seen_monotonic = now
         centroid.last_similarity = 1.0
         return label
+
+    def canonical(self, stable_label: str) -> str:
+        """The label to publish for `stable_label`: itself, or the label it
+        was merged or aliased into."""
+        label = stable_label
+        seen: set[str] = set()
+        while label in self._aliases and label not in seen:
+            seen.add(label)
+            label = self._aliases[label]
+        return label
+
+    def closest(self, embedding: np.ndarray) -> tuple[str | None, float]:
+        """Best-matching centroid for `embedding` and its cosine score,
+        without updating anything."""
+        best_label: str | None = None
+        best_similarity = -1.0
+        for label, c in self._centroids.items():
+            sim = _cosine(embedding, c.vector)
+            if sim > best_similarity:
+                best_label, best_similarity = label, sim
+        return best_label, best_similarity
+
+    def alias(self, src_label: str, dst_label: str, display_name: str) -> None:
+        """Publish `src_label` as `dst_label` from now on (an external
+        identity, e.g. a Discord user, with no centroid here). The src
+        centroid stays so its voice keeps matching."""
+        self._aliases[src_label] = dst_label
+        self._display_names[dst_label] = display_name
+        logger.info("speaker.aliased", src=src_label, dst=dst_label, display=display_name)
 
     def reset(self) -> None:
         """Drop all session state. Called when capture starts so each session
