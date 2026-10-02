@@ -6,7 +6,7 @@ import { $, h, icon, snippet, shortModel, toast } from "./dom.js";
 const ACTIONS = [
   { id: "lookup", label: "Look up" },
   { id: "fact_check", label: "Fact-check" },
-  { id: "respond", label: "Respond" },
+  { id: "respond", label: "Chime in" },
   { id: "explain", label: "Explain" },
   { id: "pin", label: "Pin" },
 ];
@@ -121,11 +121,18 @@ export function initActions(ctx) {
     if (p && captureSelection(p.text)) updateNote();
   });
 
+  // The line an action on the selection works on: the tapped utterance, else
+  // the beat's last one.
+  function selectedAnchorId() {
+    const beat = selected && store.beatById.get(selected);
+    if (!beat) return null;
+    return selUttId && beat.uttIds.includes(selUttId) ? selUttId : beat.uttIds[beat.uttIds.length - 1];
+  }
+
   function run(action) {
-    if (!selected) return;
+    const anchorId = selectedAnchorId();
+    if (!anchorId) return;
     const beat = store.beatById.get(selected);
-    if (!beat) return;
-    const anchorId = selUttId && beat.uttIds.includes(selUttId) ? selUttId : beat.uttIds[beat.uttIds.length - 1];
     const text = selText;
     const beatId = selected;
     const viaKeyboard = bar.contains(document.activeElement);
@@ -148,7 +155,7 @@ export function initActions(ctx) {
   // ── Running / error lines ─────────────────────────────────────────────────
 
   function actionVerb(action) {
-    return { lookup: "Looking up", fact_check: "Fact-checking", respond: "Drafting a response", explain: "Explaining", catch_up: "Catching you up" }[action] || "Working";
+    return { lookup: "Looking up", fact_check: "Fact-checking", respond: "Drafting ways to chime in", explain: "Explaining", catch_up: "Catching you up" }[action] || "Working";
   }
 
   function lineHome(beatId) {
@@ -270,7 +277,12 @@ export function initActions(ctx) {
 
   return {
     startAct,
+    run,
     clearSelection,
     hasSelection: () => !!selected,
+    selectedSpeaker: () => {
+      const id = selectedAnchorId();
+      return id ? store.speakerName(store.uttById.get(id)) : null;
+    },
   };
 }

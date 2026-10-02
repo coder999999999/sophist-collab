@@ -214,7 +214,8 @@ def build_api_router(
         if body.action == "followup":
             if not body.play_id or not (body.text or "").strip():
                 raise HTTPException(400, "Open a card and type a question first.")
-        elif body.action != "catch_up" and not body.anchor_utterance_id and not (body.text or "").strip():
+        # catch_up, and respond with nothing tapped (chime in on the topic), need no line.
+        elif body.action not in ("catch_up", "respond") and not body.anchor_utterance_id and not (body.text or "").strip():
             raise HTTPException(400, "Tap a line or select some text first.")
         request_id = p.act(body.action, body.anchor_utterance_id, body.text, play_id=body.play_id)
         return {"request_id": request_id}
