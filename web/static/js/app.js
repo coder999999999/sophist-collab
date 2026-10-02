@@ -140,11 +140,30 @@ function initToolbar(ctx) {
     else ctx.catchup.openPanel();
   });
   // A selected line → chime in on that line; nothing selected → on the topic.
-  respond.addEventListener("click", () => {
-    if (!store.lastNonUserUtterance()) return;
-    if (ctx.actions.hasSelection()) ctx.actions.run("respond");
-    else ctx.actions.startAct({ action: "respond" });
+  // The button reads "Drafting…" until that request finishes.
+  const idleLabel = respond.textContent;
+  let pending = null; // "starting", then the request id
+  let pendingTimer = null;
+  const settle = () => {
+    pending = null;
+    clearTimeout(pendingTimer);
+    respond.removeAttribute("aria-busy");
+    respond.style.minWidth = "";
+    respond.textContent = idleLabel;
+  };
+  const finished = (a) => a && a.state !== "running";
+  respond.addEventListener("click", async () => {
+    if (pending || !store.lastNonUserUtterance()) return;
+    pending = "starting";
+    respond.style.minWidth = `${respond.offsetWidth}px`; // no jump when the label shortens
+    respond.setAttribute("aria-busy", "true");
+    respond.textContent = "Drafting…";
+    pendingTimer = setTimeout(settle, 90_000); // never stuck if the done event is lost
+    const rid = await (ctx.actions.hasSelection() ? ctx.actions.run("respond") : ctx.actions.startAct({ action: "respond" }));
+    if (!rid || finished(store.acts.get(rid))) settle();
+    else pending = rid;
   });
+  store.on("act", (a) => { if (a.request_id === pending && finished(a)) settle(); });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.replace(/\s+/g, " ").trim();
@@ -163,7 +182,7 @@ function initToolbar(ctx) {
   };
   store.on("utterance", sync);
   store.on("selection", sync);
-  store.on("reset", sync);
+  store.on("reset", () => { settle(); sync(); });
   sync();
 }
 

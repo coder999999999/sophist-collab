@@ -129,9 +129,10 @@ export function initActions(ctx) {
     return selUttId && beat.uttIds.includes(selUttId) ? selUttId : beat.uttIds[beat.uttIds.length - 1];
   }
 
-  function run(action) {
+  // Resolves to the request id (null for pin or a refused request).
+  async function run(action) {
     const anchorId = selectedAnchorId();
-    if (!anchorId) return;
+    if (!anchorId) return null;
     const beat = store.beatById.get(selected);
     const text = selText;
     const beatId = selected;
@@ -145,11 +146,11 @@ export function initActions(ctx) {
         text: quote, anchor_utterance_id: anchorId, ts: u?.timestamp,
       });
       toast("Line pinned");
-    } else {
-      startAct({ action, anchorId, text, beatId });
     }
+    const started = action === "pin" ? null : startAct({ action, anchorId, text, beatId });
     window.getSelection()?.removeAllRanges();
     clearSelection({ restoreFocus: viaKeyboard });
+    return started;
   }
 
   // ── Running / error lines ─────────────────────────────────────────────────

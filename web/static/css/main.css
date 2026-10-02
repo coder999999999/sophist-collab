@@ -138,6 +138,9 @@ a:hover { color: var(--accent-hover); }
 .btn:hover:not(:disabled) { border-color: var(--dim); }
 .btn-primary { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-text); }
 .btn-primary:hover:not(:disabled) { background: var(--text-2); border-color: var(--text-2); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn[aria-busy="true"] { cursor: progress; animation: pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"] { animation: none; opacity: 0.7; } }
 .btn-quiet { background: transparent; }
 .btn-lg { height: 44px; padding: 0 20px; font-size: 14px; }
 .icon-btn {
@@ -625,7 +628,8 @@ a:hover { color: var(--accent-hover); }
 }
 .composer input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; outline: none; background: transparent; color: var(--text); font-size: 16px; }
 .composer input::placeholder { color: var(--text-3); }
-.composer:focus-within { border-color: var(--accent); }
+/* Ring only for typing: a click on a composer button shouldn't light the box. */
+.composer:has(input:focus) { border-color: var(--accent); }
 .composer .btn { height: 40px; border-radius: 10px; border: 0; }
 .btn-sunk { background: var(--sunk); color: var(--text); }
 .btn-sunk:hover:not(:disabled) { background: var(--hover); }
