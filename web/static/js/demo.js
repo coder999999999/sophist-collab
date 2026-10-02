@@ -12,6 +12,7 @@
 import { ApiError } from "./api.js";
 import { snippet, toast } from "./dom.js";
 import { isBackchannel } from "./logic/transcript.js";
+import { LEVELS as TAG_LEVELS, allowedTags } from "./logic/linetags.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
@@ -19,7 +20,15 @@ const TONES = ["straight", "playful", "dry", "sharp"];
 const ACTIONS = ["lookup", "fact_check", "respond", "explain", "catch_up", "followup"];
 const VOTES = ["up", "down", "pin", "dismiss"];
 const ACTION_KIND = { lookup: "fact", fact_check: "check", respond: "scaffold", explain: "explain", catch_up: "catchup", followup: "answer" };
-const FOLLOWUP_SPEC = { steps: ["Digging into “{snippet}”…", "Reading the card against the transcript…"] };
+// Line tags for the fixture's lines (fixture id → [tag, quote]), so the
+// look can be checked without a model. ?tags=fun|all starts with them on.
+const DEMO_LINE_TAGS = {
+  u13: ["worried", "i don't want a repeat"],
+  u18: ["sarcastic", "under a second on staging"],
+  u19: ["frustrated", "the worst possible time"],
+  u29: ["joking", "someone pressing the button"],
+};
+const FOLLOWUP_SPEC ={ steps: ["Digging into “{snippet}”…", "Reading the card against the transcript…"] };
 
 // A stand-in Discord avatar for the first member, inline so the demo stays offline.
 const DEMO_AVATAR = "data:image/svg+xml," + encodeURIComponent(
@@ -78,6 +87,7 @@ export async function createDemoTransport(params) {
     capture: { state: "stopped", device_name: "" },
     wrap: null,
     prizes: { prizes: [], changed: [], utterance_id: null },
+    lineTags: { level: TAG_LEVELS.includes(params.get("tags")) ? params.get("tags") : "off", tags: [] },
     // Settings → Lookups and Privacy. A notes folder containing "missing"
     // is rejected; any other path indexes in about two seconds.
     lookups: {
@@ -187,6 +197,7 @@ export async function createDemoTransport(params) {
     if (ev.topic === "transcript.utterance") {
       if (!silent) emit(ev.topic, d);
       updatePrizes(d.id, silent);
+      tagLines([d], silent);
       if (!silent) setSpeaking(null);
       return;
     }
@@ -197,6 +208,37 @@ export async function createDemoTransport(params) {
     if (!silent && ev.topic === "transcript.partial" && d.is_user) setSpeaking(true);
     if (!silent) emit(ev.topic, d);
     if (!silent && ev.topic === "transcript.utterance" && !d.is_user) setSpeaking(null);
+  }
+
+  // The tagger's round lands a beat after the lines it read.
+  function tagLines(utts, silent) {
+    const allowed = allowedTags(srv.lineTags.level);
+    const have = new Set(srv.lineTags.tags.map((t) => t.utterance_id));
+    const tags = [];
+    for (const u of utts) {
+      const [tag, quote] = DEMO_LINE_TAGS[u.id.slice(prefix.length)] || [];
+      if (tag && allowed.includes(tag) && !have.has(u.id)) tags.push({ utterance_id: u.id, tag, quote });
+    }
+    if (!tags.length) return;
+    srv.lineTags.tags.push(...tags);
+    if (silent) return;
+    const s = session;
+    setTimeout(() => { if (s === session) emit("collab.line_tags", { level: srv.lineTags.level, tags: clone(tags) }); }, 900);
+  }
+
+  function lineTagsSnapshot() {
+    return { enabled: true, level: srv.lineTags.level, levels: [...TAG_LEVELS], tags: clone(srv.lineTags.tags) };
+  }
+
+  function putLineTags(body = {}) {
+    if (!TAG_LEVELS.includes(body.level)) throw new ApiError(400, `Line tags level must be one of: ${TAG_LEVELS.join(", ")}.`);
+    if (body.level === srv.lineTags.level) return lineTagsSnapshot();
+    const was = srv.lineTags.level;
+    srv.lineTags.level = body.level;
+    emit("collab.line_tags", { level: body.level, tags: [] });
+    // Turned on mid-call: the last few lines get a look straight away.
+    if (was === "off") tagLines(srv.utterances.slice(-6), false);
+    return lineTagsSnapshot();
   }
 
   function captureListening() {
@@ -224,6 +266,7 @@ export async function createDemoTransport(params) {
     srv.calls = [];
     srv.wrap = null;
     srv.prizes = { prizes: [], changed: [], utterance_id: null };
+    srv.lineTags.tags = [];
     srv.capture = listening ? captureListening() : { state: "stopped", device_name: "" };
     running = listening;
     lastWall = performance.now();
@@ -465,6 +508,8 @@ export async function createDemoTransport(params) {
         return srv.wrap ? clone(srv.wrap) : {};
       case "/api/collab/prizes":
         return clone(srv.prizes);
+      case "/api/collab/line_tags":
+        return lineTagsSnapshot();
       case "/api/brain/settings":
         return clone(srv.settings);
       case "/api/keys":
@@ -825,6 +870,8 @@ export async function createDemoTransport(params) {
         return putSettings(body);
       case "PUT /api/collab/lookups":
         return putLookups(body);
+      case "PUT /api/collab/line_tags":
+        return putLineTags(body);
       case "PUT /api/privacy":
         return putPrivacy(body);
       case "PATCH /api/settings":

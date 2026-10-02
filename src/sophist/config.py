@@ -415,6 +415,32 @@ class TurnConfig(BaseModel):
 
 SourceName = Literal["notes", "web", "wikipedia"]
 Chattiness = Literal["quiet", "normal", "chatty"]
+LineTagLevel = Literal["off", "fun", "all"]
+
+
+class LineTagsConfig(BaseModel):
+    """Small tags on transcript lines: joking / sarcastic, and at `all`
+    also excited / worried / frustrated / unsure. Spec:
+    docs/superpowers/specs/2026-10-02-line-tags-design.md."""
+
+    # The feature switch. False: no tagger is built, no model calls, and
+    # the UI hides the Line tags choice. Needs a restart.
+    enabled: bool = True
+    # The user's choice (Settings → Conversation), saved to settings.yaml.
+    # off = no tags and no calls.
+    level: LineTagLevel = "off"
+    # Tag the user's own lines too. Off: nobody wants their jokes graded.
+    tag_user: bool = False
+    # A round runs after this many new lines...
+    min_new_lines: int = Field(default=3, ge=1, le=20)
+    # ...or after this long with at least one new line.
+    max_interval_seconds: float = Field(default=10.0, ge=2.0, le=120.0)
+    # Recent lines the model reads per round (only new ones can be tagged).
+    context_lines: int = Field(default=10, ge=2, le=40)
+    # Turning tags on mid-call tags this many recent lines straight away.
+    lookback_lines: int = Field(default=6, ge=0, le=40)
+    min_confidence: float = Field(default=0.75, ge=0.0, le=1.0)
+    max_per_round: int = Field(default=3, ge=1, le=10)
 
 
 class CollabConfig(BaseModel):
@@ -446,6 +472,8 @@ class CollabConfig(BaseModel):
     # ("Jev", "Claude", "Sonnet"). Merged with names read from the Discord
     # server; the brain writes these spellings in topics and plays.
     glossary: list[str] = Field(default_factory=list)
+    # Optional tags on transcript lines (joking, sarcastic, feelings).
+    line_tags: LineTagsConfig = LineTagsConfig()
     # Turn aggregation knobs — nested so the collab block stays coherent
     # while the v1-surviving TurnAggregator can read its own config object.
     turn: TurnConfig = TurnConfig()

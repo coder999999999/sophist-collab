@@ -224,3 +224,22 @@ holder. Cleared when a new session starts.
 
 ### `GET /api/collab/prizes`
 Latest `collab.prizes` payload; `{"prizes":[],"changed":[],"utterance_id":null}` before any prize.
+
+## Line tags (added with `feat/line-tags`)
+
+Spec: `docs/superpowers/specs/2026-10-02-line-tags-design.md`.
+
+### `collab.line_tags`
+New tags on transcript lines, published when a tagging round finds any, and with `tags: []` when the level changes.
+```json
+{"level":"fun","tags":[{"utterance_id":"u12","tag":"sarcastic","quote":"on a Friday"}]}
+```
+- `level`: `off | fun | all`. `fun` allows `joking | sarcastic`; `all` adds `excited | worried | frustrated | unsure`.
+- `quote`: the words of that line that earned the tag, copied exactly.
+- At most one tag per line. The UI shows only tags its current level allows.
+
+### `GET /api/collab/line_tags`
+`{"enabled":bool,"level":"off"|"fun"|"all","levels":["off","fun","all"],"tags":[…every tag this session…]}`. `enabled:false` (config `collab.line_tags.enabled`) means the feature is switched off: hide the choice, expect no events.
+
+### `PUT /api/collab/line_tags`
+`{"level":"off"|"fun"|"all"}` → the snapshot above. `400` on an unknown level, `409` when the feature is switched off. Saved to `config/settings.yaml` as `collab.line_tags.level`.

@@ -321,6 +321,33 @@ def build_api_router(
         except LookupSettingsError as e:
             raise HTTPException(400, str(e)) from e
 
+    # ── Line tags (Settings → Conversation) ────────────────────────────────
+
+    @router.get("/collab/line_tags")
+    async def get_line_tags() -> dict[str, Any]:
+        from ..collab.line_tags import disabled_snapshot
+
+        tagger = _pipeline().line_tags
+        return tagger.snapshot() if tagger is not None else disabled_snapshot()
+
+    @router.put("/collab/line_tags")
+    async def put_line_tags(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        from ..collab.line_tags import LineTagsError
+
+        tagger = _pipeline().line_tags
+        if tagger is None:
+            raise HTTPException(
+                409,
+                "Line tags are switched off (collab.line_tags.enabled is false). "
+                "Turn them on in Settings → Advanced, then restart Sophist.",
+            )
+        if "level" not in body:
+            raise HTTPException(400, "Send {\"level\": \"off\" | \"fun\" | \"all\"}.")
+        try:
+            return await tagger.set_level(body["level"])  # type: ignore[no-any-return]
+        except LineTagsError as e:
+            raise HTTPException(400, str(e)) from e
+
     # ── Privacy (Settings → Privacy) ───────────────────────────────────────
 
     def _sessions_root() -> Path:

@@ -361,6 +361,19 @@ a:hover { color: var(--accent-hover); }
 .beat.bc .beat-time { display: none; }
 .beat.bc .beat-text { font-size: 14px; line-height: 1.5; color: var(--text-3); }
 .utt { border-radius: 3px; }
+/* Line tags (linetags.js): a small word after a line. Jokes and sarcasm
+   get the warm tint; feelings stay a plain outline. */
+.ltag {
+  display: inline-block; margin: 0 2px 0 6px; padding: 0 7px; border-radius: 999px;
+  font: 500 11px/18px var(--sans); vertical-align: 2px; white-space: nowrap;
+  color: var(--text-3); border: 0.5px solid var(--line-strong);
+  user-select: none; cursor: default;
+}
+.ltag-fun {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .utt.flash, .flash { animation: flash 1.6s ease; }
 @keyframes flash { 0%, 30% { background: color-mix(in srgb, var(--accent) 24%, transparent); } 100% { background: transparent; } }
 .beat-text ::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }

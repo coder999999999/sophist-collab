@@ -232,6 +232,10 @@ export function createStore() {
           store.prizes = { prizes: Array.isArray(d?.prizes) ? d.prizes : [], changed: Array.isArray(d?.changed) ? d.changed : [] };
           store.emit("prizes", store.prizes);
           break;
+        case "collab.line_tags":
+          // Owned by linetags.js; the store only routes it.
+          store.emit("line_tags", d);
+          break;
         case "collab.wrap":
           store.wrap = d?.highlights?.length ? d : null;
           store.emit("wrap", store.wrap);

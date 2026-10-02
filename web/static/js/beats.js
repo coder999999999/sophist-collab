@@ -547,7 +547,8 @@ export function initConversation(ctx) {
       dropPartial(rec);
       appendUtt(p, utt);
       if (arrive) uttEl(p, utt.id)?.classList.add("arrive");
-      settle(rec, p.text.lastElementChild, utt.text);
+      // By id, not lastElementChild: a line tag (linetags.js) can follow a span.
+      settle(rec, uttEl(p, utt.id), utt.text);
     }
     markBackchannel(beat, p);
   }));
