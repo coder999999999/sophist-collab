@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +192,12 @@ def _fake_sessions(root: Path, *names: str) -> None:
         (root / n / "transcript.jsonl").write_text('{"text": "hi"}\n', encoding="utf-8")
 
 
+def _days_ago(days: int) -> str:
+    """A session folder name inside the 30-day retention window, so
+    starting a session doesn't prune it before the test looks."""
+    return (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%dT%H-%M-%S")
+
+
 async def test_privacy_snapshot_and_settings(api: Any, tmp_path: Path) -> None:
     client, ctx = api
     _fake_sessions(tmp_path / "sessions", "2026-09-01T10-00-00", "2026-09-20T09-30-00")
@@ -214,7 +221,7 @@ async def test_privacy_snapshot_and_settings(api: Any, tmp_path: Path) -> None:
 async def test_forget_keeps_the_session_being_written(api: Any, tmp_path: Path) -> None:
     client, ctx = api
     root = tmp_path / "sessions"
-    _fake_sessions(root, "2026-09-01T10-00-00", "2026-09-02T10-00-00")
+    _fake_sessions(root, _days_ago(3), _days_ago(2))
     current = ctx.recorder.start_session()
     r = (await client.post("/api/privacy/forget")).json()
     assert r["deleted"] == 2 and r["failed"] == 0 and r["kept_current"] is True
