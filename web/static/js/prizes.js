@@ -1,13 +1,14 @@
-// Live prizes: a badge by a person's name when they win something (most
-// words so far, best question, icebreaker…), celebrated with a bounce,
-// confetti and a floating label for about two seconds. Hover shows why.
+// Live prizes: a coloured chip by a person's name when they win something
+// (most words so far, best question, icebreaker…). The moment it's won it
+// bounces in with confetti and its label showing, then folds down to just
+// the icon after a while; hover or focus opens it again with the why.
 // Badges follow their holder to each new line with their name; a prize
 // that changes hands moves to the new holder. Badges sit in the name row,
 // positioned so the transcript never shifts; all DOM changes go through
 // the batcher.
 
 import { h, icon, storageGet } from "./dom.js";
-import { PRIZE_ICONS, PRIZE_SHOUTS, prizeTip, prizePlan, confettiBits } from "./logic/prizes.js";
+import { PRIZE_ICONS, PRIZE_COLORS, PRIZE_LABELS, prizeTip, prizePlan, confettiBits } from "./logic/prizes.js";
 import { WRAP_KEY } from "./logic/wrap.js";
 
 export function initPrizes(ctx) {
@@ -27,20 +28,58 @@ export function initPrizes(ctx) {
     return null;
   }
 
-  // The moment a prize is won: bounce + ring, a confetti burst, and a
-  // label floating up; the confetti drifts down for about 2.5 s, then
-  // just the quiet badge remains.
-  function party(el, kind) {
+  const OPEN_MS = 10000; // how long the label stays out after a win
+
+  function badge(prize) {
+    const tip = prizeTip(prize);
+    const el = h("span", {
+      class: "prize", tabindex: "0", role: "img", "aria-label": tip,
+      style: `--prize:${PRIZE_COLORS[prize.kind] || "var(--spk-5)"}`, dataset: { kind: prize.kind },
+    },
+      h("span", { class: "prize-icon" }, icon(PRIZE_ICONS[prize.kind], 16)),
+      h("span", { class: "prize-label", text: PRIZE_LABELS[prize.kind] || "Prize" }),
+      h("span", { class: "prize-tip", text: tip }));
+    el.addEventListener("mouseenter", () => placeLabel(el));
+    el.addEventListener("focus", () => placeLabel(el));
+    return el;
+  }
+
+  // The label grows leftward from the icon; when the name column leaves
+  // no room for it (long name, narrow window) it pops up above instead.
+  const narrow = window.matchMedia("(max-width: 600px)");
+  function clipLeft(el) {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowX !== "visible") return p.getBoundingClientRect().left;
+    }
+    return 0;
+  }
+  function placeLabel(el) {
+    if (narrow.matches) { el.classList.remove("up"); return; }
+    const need = el.querySelector(".prize-label").scrollWidth + 10;
+    el.classList.toggle("up", el.getBoundingClientRect().left - need < clipLeft(el) + 4);
+  }
+
+  function setTip(el, tip) {
+    el.setAttribute("aria-label", tip);
+    el.querySelector(".prize-tip").textContent = tip;
+  }
+
+  // The moment a prize is won: the chip pops in with its label out, a
+  // ring and a confetti burst from the icon; the confetti drifts down for
+  // about 2.5 s and the label folds away after OPEN_MS.
+  function party(el) {
+    placeLabel(el);
+    el.classList.add("open");
+    setTimeout(() => conv.schedule(() => el.classList.remove("open")), OPEN_MS);
+    if (reduce.matches) return;
     el.classList.add("won");
     setTimeout(() => el.classList.remove("won"), 1000);
+    const at = el.querySelector(".prize-icon");
     for (const b of confettiBits()) {
       const bit = h("span", { class: "prize-bit", style: `--x:${b.x}px;--y:${b.y}px;--r:${b.r}deg;background:${b.color}` });
-      el.append(bit);
+      at.append(bit);
       setTimeout(() => bit.remove(), 2500);
     }
-    const shout = h("span", { class: "prize-shout", text: PRIZE_SHOUTS[kind] || "Prize!" });
-    el.append(shout);
-    setTimeout(() => shout.remove(), 2000);
   }
 
   // Badges travel with their holder: when that person's name shows up on
@@ -70,16 +109,16 @@ export function initPrizes(ctx) {
         shown.get(kind)?.el.remove();
         shown.delete(kind);
       }
-      for (const p of plan.update) shown.get(p.kind).el.title = prizeTip(p);
+      for (const p of plan.update) setTip(shown.get(p.kind).el, prizeTip(p));
       for (const { prize, celebrate: won } of plan.place) {
         shown.get(prize.kind)?.el.remove();
         shown.delete(prize.kind);
         const head = headOf(prize.key);
         if (!head) continue;
-        const el = h("span", { class: "prize", title: prizeTip(prize), dataset: { kind: prize.kind } }, icon(PRIZE_ICONS[prize.kind], 12));
+        const el = badge(prize);
         head.prizes.append(el);
         shown.set(prize.kind, { key: prize.key, el });
-        if (celebrate && won && !reduce.matches) party(el, prize.kind);
+        if (celebrate && won) party(el);
       }
     });
   }

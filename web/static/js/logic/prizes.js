@@ -6,27 +6,42 @@ import { TITLES, receipt } from "./wrap.js";
 
 export const PRIZE_ICONS = {
   best_question: "trophy",
-  most_words: "message",
+  most_words: "messages",
   longest_turn: "mic",
   topic_starter: "flag",
   most_questions: "question",
-  sparked_lookups: "search",
+  sparked_lookups: "sparkles",
   icebreaker: "snowflake",
   numbers: "hash",
   actually: "quote",
 };
 
-// The label that floats up from the icon the moment a prize is won.
-export const PRIZE_SHOUTS = {
-  best_question: "Best question!",
-  most_words: "Most words!",
-  longest_turn: "Longest turn!",
-  topic_starter: "Topic starter!",
-  most_questions: "Most questions!",
-  sparked_lookups: "Lookup magnet!",
-  icebreaker: "Icebreaker!",
-  numbers: "Numbers person!",
-  actually: "Actually!",
+// Each prize gets its own tint from the speaker palette (light + dark), so
+// two prizes side by side read as different things at a glance.
+export const PRIZE_COLORS = {
+  best_question: "var(--spk-5)",
+  most_words: "var(--spk-0)",
+  longest_turn: "var(--spk-4)",
+  topic_starter: "var(--spk-2)",
+  most_questions: "var(--spk-1)",
+  sparked_lookups: "var(--spk-2)",
+  icebreaker: "var(--spk-3)",
+  numbers: "var(--spk-4)",
+  actually: "var(--spk-1)",
+};
+
+// The chip's label: shown for a while after the prize is won, then again
+// on hover or focus.
+export const PRIZE_LABELS = {
+  best_question: "Best question",
+  most_words: "Most words",
+  longest_turn: "Longest turn",
+  topic_starter: "Topic starter",
+  most_questions: "Most questions",
+  sparked_lookups: "Lookup magnet",
+  icebreaker: "Icebreaker",
+  numbers: "Numbers person",
+  actually: "Actually",
 };
 
 // Running counts can still change hands, so they read "so far".
