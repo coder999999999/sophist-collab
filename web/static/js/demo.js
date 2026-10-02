@@ -26,6 +26,12 @@ const DEMO_AVATAR = "data:image/svg+xml," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#5865f2"/>' +
   '<circle cx="32" cy="26" r="11" fill="#fff"/><ellipse cx="32" cy="56" rx="20" ry="14" fill="#fff"/></svg>');
 
+// The demo's "you": the signed-in Discord user, whose picture goes on You turns.
+const DEMO_SELF = "dme";
+const DEMO_SELF_AVATAR = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#3ba55c"/>' +
+  '<circle cx="32" cy="26" r="11" fill="#fff"/><ellipse cx="32" cy="56" rx="20" ry="14" fill="#fff"/></svg>');
+
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,8 +53,11 @@ export async function createDemoTransport(params) {
   const fakeDiscord = params.get("discord") === "1";
   const names = [...new Set(fx.timeline.filter((e) => e.topic === "transcript.utterance" && !e.data.is_user).map((e) => e.data.display_name))];
   const discordState = {
-    enabled: true, connected: true, connecting: false, last_error: null, channel_name: "demo-voice",
-    members: [...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, avatar_url: i === 0 ? DEMO_AVATAR : null, speaking: false, mute: false, deaf: false })),
+    enabled: true, connected: true, connecting: false, last_error: null, channel_name: "demo-voice", self_id: DEMO_SELF,
+    members: [
+      ...[...names, "Dana", "Eli", "Fox"].map((n, i) => ({ user_id: `d${i}`, username: n.toLowerCase(), display: n, avatar_url: i === 0 ? DEMO_AVATAR : null, speaking: false, mute: false, deaf: false })),
+      { user_id: DEMO_SELF, username: "sam", display: "Sam", avatar_url: DEMO_SELF_AVATAR, speaking: false, mute: false, deaf: false },
+    ],
   };
 
   let handlers = {};
@@ -165,9 +174,10 @@ export async function createDemoTransport(params) {
     }
   }
 
+  // `name` null: nobody; `true`: the demo's you.
   function setSpeaking(name) {
     if (!fakeDiscord) return;
-    for (const m of discordState.members) m.speaking = m.display === name;
+    for (const m of discordState.members) m.speaking = name === true ? m.user_id === DEMO_SELF : m.display === name;
     emit("discord.state", clone(discordState));
   }
 
@@ -177,13 +187,14 @@ export async function createDemoTransport(params) {
     if (ev.topic === "transcript.utterance") {
       if (!silent) emit(ev.topic, d);
       updatePrizes(d.id, silent);
-      if (!silent && !d.is_user) setSpeaking(null);
+      if (!silent) setSpeaking(null);
       return;
     }
     if (!silent && ev.topic === "transcript.partial" && !d.is_user) {
       const next = fx.timeline.slice(idx).find((e) => e.topic === "transcript.utterance" && !e.data.is_user);
       if (next) setSpeaking(next.data.display_name);
     }
+    if (!silent && ev.topic === "transcript.partial" && d.is_user) setSpeaking(true);
     if (!silent) emit(ev.topic, d);
     if (!silent && ev.topic === "transcript.utterance" && !d.is_user) setSpeaking(null);
   }

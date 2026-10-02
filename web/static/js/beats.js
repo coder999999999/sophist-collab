@@ -4,7 +4,7 @@
 // the column-reverse scroller hold the live end without JS pinning.
 
 import { $, h, fmtClock, tsMs, storageGet } from "./dom.js";
-import { memberNamed } from "./logic/presence.js";
+import { memberOf } from "./logic/presence.js";
 import { isBackchannel, partialPlacement, LIVE_STRIP_KEY, SETTLE_AFTER } from "./logic/transcript.js";
 import { advance, createTyper, retarget, shownText, wordDelay } from "./logic/typing.js";
 
@@ -141,7 +141,7 @@ export function initConversation(ctx) {
     const el = h("article", { class: beat.isUser ? "beat user" : "beat", dataset: { beatId: beat.id, spk: beat.speaker } });
     el.style.setProperty("--spk", store.speakerColor(beat.label, beat.isUser));
     const nameEl = h("span", { class: "name", text: name });
-    const av = avatarSlot(beat.isUser ? null : name);
+    const av = avatarSlot(beat.isUser ? null : name, beat.isUser);
     const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp) });
     const prizes = h("span", { class: "prizes" }); // live prize icons (prizes.js)
     const who = h("div", { class: "beat-who", "aria-hidden": "true" },
@@ -316,6 +316,7 @@ export function initConversation(ctx) {
   function nameStrip(s, isUser, speaking) {
     s.nameEl.textContent = isUser ? "You" : speaking || "";
     s.av.dataset.name = isUser ? "" : speaking || "";
+    s.av.dataset.user = isUser ? "1" : "";
     paintAvatars();
   }
 
@@ -395,7 +396,7 @@ export function initConversation(ctx) {
         const name = d.is_user ? "You" : speaking || "…";
         const el = h("article", { class: d.is_user ? "beat pending talking user" : "beat pending talking", "aria-hidden": "true" },
           h("div", { class: "beat-who" },
-            h("span", { class: "name-row" }, avatarSlot(d.is_user ? null : speaking), h("span", { class: "name", text: name })),
+            h("span", { class: "name-row" }, avatarSlot(d.is_user ? null : speaking, !!d.is_user), h("span", { class: "name", text: name })),
             h("span", { class: "beat-status", text: "talking" })),
           h("div", { class: "beat-body" }, h("p", { class: "beat-text" }, span)));
         spine.append(el);
@@ -409,16 +410,21 @@ export function initConversation(ctx) {
   // ── Discord avatars ─────────────────────────────────────────────────────
   // With Discord connected, each turn shows its speaker's Discord picture
   // by the name, and while someone talks the picture on their latest turn
-  // lights up, like Discord's own voice list. The slot stays empty when the
-  // name has no Discord member behind it (voice-matched "Speaker 2", You).
+  // lights up, like Discord's own voice list. "You" turns get the signed-in
+  // user's picture. The slot stays empty when no Discord member is behind
+  // the name (a voice-matched "Speaker 2").
 
-  function discordMembers() {
+  function discordState() {
     const d = ctx.discord?.state();
-    return d?.connected ? d.members || [] : null;
+    return d?.connected ? d : null;
   }
 
-  function avatarSlot(name) {
-    return h("span", { class: "beat-av", hidden: true, dataset: { name: name || "" } });
+  function avatarSlot(name, isUser = false) {
+    return h("span", { class: "beat-av", hidden: true, dataset: { name: name || "", user: isUser ? "1" : "" } });
+  }
+
+  function slotMember(d, slot) {
+    return memberOf(d?.members, d?.self_id, { name: slot.dataset.name, isUser: !!slot.dataset.user });
   }
 
   function setAvatar(slot, member) {
@@ -428,7 +434,7 @@ export function initConversation(ctx) {
     slot.hidden = !member;
     slot.classList.remove("speaking");
     // The letter stays underneath: a broken or slow image shows it.
-    slot.textContent = member ? (slot.dataset.name[0] || "?").toUpperCase() : "";
+    slot.textContent = member ? ((slot.dataset.name || member.display || member.username || "")[0] || "?").toUpperCase() : "";
     if (member?.avatar_url) {
       const img = h("img", { src: member.avatar_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
       img.addEventListener("error", () => img.remove());
@@ -438,9 +444,9 @@ export function initConversation(ctx) {
 
   // Live turns (pending lines, the strip) go first: a talker with one shows
   // the ring there, not on the turn above it.
-  function paintLive(members, lit) {
+  function paintLive(d, lit) {
     for (const slot of spine.querySelectorAll(".pending .beat-av")) {
-      const m = memberNamed(members, slot.dataset.name);
+      const m = slotMember(d, slot);
       setAvatar(slot, m);
       const on = !!m?.speaking && !lit.has(m.user_id);
       slot.classList.toggle("speaking", on);
@@ -449,9 +455,9 @@ export function initConversation(ctx) {
   }
 
   function paintAvatars() {
-    const members = discordMembers();
+    const d = discordState();
     const lit = new Set();
-    paintLive(members, lit);
+    paintLive(d, lit);
     // Newest first. A turn that continues the one above hides its head, so
     // the ring goes on the first turn of that run.
     for (let i = store.beats.length - 1; i >= 0; i--) {
@@ -459,7 +465,7 @@ export function initConversation(ctx) {
       const p = parts.get(beat.id);
       if (!p) continue;
       p.av.dataset.name = beat.isUser ? "" : store.speakerName(store.uttById.get(beat.uttIds[0]));
-      const m = memberNamed(members, p.av.dataset.name);
+      const m = slotMember(d, p.av);
       setAvatar(p.av, m);
       const on = !!m?.speaking && !lit.has(m.user_id) && !p.el.classList.contains("cont");
       p.av.classList.toggle("speaking", on);

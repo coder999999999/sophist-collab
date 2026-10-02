@@ -34,3 +34,11 @@ export function memberNamed(members, name) {
   const low = name.toLowerCase();
   return members.find((m) => nameOf(m).toLowerCase() === low || (m.username || "").toLowerCase() === low) || null;
 }
+
+// The member behind a transcript turn: "You" is whoever Discord says is
+// signed in (`self_id`), everyone else goes by name.
+export function memberOf(members, selfId, { name, isUser }) {
+  if (!Array.isArray(members)) return null;
+  if (isUser) return (selfId && members.find((m) => m.user_id === selfId)) || null;
+  return memberNamed(members, name);
+}

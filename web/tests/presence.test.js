@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { memberNamed, presenceFrom, speakingName } from "../static/js/logic/presence.js";
+import { memberNamed, memberOf, presenceFrom, speakingName } from "../static/js/logic/presence.js";
 
 const members = [
   { user_id: "1", display: "siaarzh", speaking: false },
@@ -45,4 +45,11 @@ test("memberNamed finds the member behind a transcript name", () => {
   assert.equal(memberNamed(members, "Speaker 3"), null);
   assert.equal(memberNamed(null, "PabloGFX"), null);
   assert.equal(memberNamed(members, ""), null);
+});
+
+test("memberOf maps You to the signed-in member and others by name", () => {
+  assert.equal(memberOf(members, "3", { isUser: true }).display, "n060dy");
+  assert.equal(memberOf(members, null, { isUser: true }), null);
+  assert.equal(memberOf(members, "3", { name: "PabloGFX", isUser: false }).user_id, "2");
+  assert.equal(memberOf(null, "3", { isUser: true }), null);
 });
