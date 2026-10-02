@@ -1076,3 +1076,21 @@ label.set-item-label { cursor: pointer; }
   .prize.open .prize-label, .prize:hover .prize-label, .prize:focus-visible .prize-label { padding: 0 10px 0 0; }
   .prize-tip { right: auto; left: 0; }
 }
+
+/* ── Discord avatars by names in the transcript (beats.js) ─────────────── */
+/* Empty unless Discord is connected and the name is a member. The ring is
+   the top bar's: it sits on the talker's latest turn while they talk. */
+
+.name-row { align-items: center; }
+.beat-av {
+  flex-shrink: 0; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%;
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 600; line-height: 1;
+  color: var(--spk, var(--text-2)); background: color-mix(in srgb, var(--spk, var(--text-3)) 16%, var(--bg));
+  transition: box-shadow 120ms ease-out;
+}
+.beat-av[hidden] { display: none; }
+.beat-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.beat-av.speaking { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+@media (prefers-reduced-motion: reduce) { .beat-av { transition: none; } }
