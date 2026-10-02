@@ -217,6 +217,36 @@ a:hover { color: var(--accent-hover); }
 .recap.placeholder .recap-topic { color: var(--text-3); font-size: 22px; }
 .recap-topic.fade { animation: recap-fade 150ms ease; }
 @keyframes recap-fade { from { opacity: 0; } }
+/* New subject: the old line drifts up and out, the new one rises in. */
+.recap-topic.leaving { animation: topic-out 220ms ease-in forwards; }
+.recap-topic.entering { animation: topic-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes topic-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes topic-in { from { opacity: 0; transform: translateY(8px); } }
+#recap-meta { transition: color 1.2s ease; }
+#recap-meta.is-new { color: var(--accent-text); transition-duration: 0.2s; }
+.recap-before { margin: -4px 0 0; min-width: 0; }
+.recap-before-btn {
+  max-width: 100%; padding: 0; border: 0; background: none; text-align: left;
+  font-size: 14px; line-height: 1.45; color: var(--text-3); overflow-wrap: anywhere;
+}
+.recap-before-btn:hover, .recap-before-btn[aria-expanded="true"] { color: var(--text-2); }
+.recap-before-label { font-weight: 500; color: var(--text-2); }
+.recap-before-btn:hover .recap-before-label { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+.recap-before-time { white-space: nowrap; }
+.topic-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.topic-row {
+  width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  padding: 8px; border: 0; border-radius: 8px; background: none; text-align: left; color: var(--text-2);
+}
+.topic-row:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.topic-row:disabled { cursor: default; opacity: 0.6; }
+.topic-row.current { color: var(--text); }
+.topic-row-text { min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.topic-row.current .topic-row-text { font-weight: 500; }
+.topic-row-time { flex-shrink: 0; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .recap-topic.leaving, .recap-topic.entering { animation: none; }
+}
 .recap-body { display: flex; flex-direction: column; gap: 10px; }
 .recap-bullets { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 6px; font-size: 16px; line-height: 1.55; color: var(--text-2); }
 .recap-bullets li { padding-left: 4px; overflow-wrap: anywhere; }
@@ -339,6 +369,11 @@ a:hover { color: var(--accent-hover); }
 .sep { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }
 .sep::before, .sep::after { content: ""; flex: 1 1 24px; height: 0.5px; background: var(--line); }
 .sep-text { max-width: 70%; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+/* A topic divider that just landed starts in the accent and settles. */
+.sep.sep-new { animation: sep-new 8s ease-out; }
+.sep.sep-new::before, .sep.sep-new::after { animation: sep-new-line 8s ease-out; }
+@keyframes sep-new { 0%, 40% { color: var(--accent-text); } }
+@keyframes sep-new-line { 0%, 40% { background: color-mix(in srgb, var(--accent) 55%, transparent); } }
 
 .beat { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 20px; position: relative; }
 .beat.settled { content-visibility: auto; contain-intrinsic-size: auto 72px; }

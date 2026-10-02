@@ -124,8 +124,9 @@ Existing, plus `"app"`: the exe name while listening to just one app (`"Discord.
 
 | Method + path | Body | Response |
 |---|---|---|
-| `GET /api/state` | | existing, plus `"topic"`: latest `collab.topic` or null, `"capture"`: capture state |
+| `GET /api/state` | | existing, plus `"topic"`: latest `collab.topic` or null, `"topics"`: this session's topic list (below), `"capture"`: capture state |
 | `GET /api/collab/topic` | | latest `collab.topic` payload or `{}` |
+| `GET /api/collab/topics` | | `{"topics":[{"topic","ts","anchor_utterance_id","beat_break"}…]}` oldest first, one entry per subject this capture session (≤ 50, in memory, cleared on a new session). A beat break with new text adds an entry; new text without one (the opening draft being corrected) rewrites the last entry and keeps its `ts`. `web/static/js/logic/topics.js` applies the same rule to live `collab.topic` events |
 | `GET /api/collab/plays?limit=50` | | `{"plays":[collab.play…]}` newest last, ring buffer for reconnect |
 | `GET /api/collab/utterances?limit=300` | | `{"utterances":[transcript.utterance…]}` newest last, ring buffer for reconnect |
 | `GET /api/collab/goal` | | `{"text","mode_override","chattiness","tone_override"}` |

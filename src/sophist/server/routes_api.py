@@ -147,6 +147,7 @@ def build_api_router(
         if p is not None:
             collab_block = p.goal.to_payload()
             topic = p.topic
+            topics = p.topics
             capture = p.capture_state
         else:
             collab_block = {
@@ -156,10 +157,12 @@ def build_api_router(
                 "tone_override": None,
             }
             topic = None
+            topics = []
             capture = {"state": "stopped"}
         return {
             "collab": collab_block,
             "topic": topic,
+            "topics": topics,
             "capture": capture,
             "version": "0.1.0",
         }
@@ -191,6 +194,10 @@ def build_api_router(
     @router.get("/collab/topic")
     async def get_collab_topic() -> dict:
         return _pipeline().topic or {}  # type: ignore[no-any-return]
+
+    @router.get("/collab/topics")
+    async def get_collab_topics() -> dict:
+        return {"topics": _pipeline().topics}
 
     @router.get("/collab/plays")
     async def get_collab_plays(limit: int = 50) -> dict:
