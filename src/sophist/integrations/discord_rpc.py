@@ -666,6 +666,22 @@ class DiscordRPCClient:
                 overlap[uid] = overlap.get(uid, 0.0) + o
         return [uid for uid, secs in overlap.items() if secs >= min_overlap_seconds]
 
+    def lit_during(self, window_end_monotonic: float, window_duration_seconds: float) -> list[str]:
+        """Speaking bursts touching the window, for logs: "name inside/length s",
+        where `inside` is the part within the window and `length` the whole
+        burst ("+" while still open). Blips already dropped never show."""
+        window_start = window_end_monotonic - window_duration_seconds
+        out: list[str] = []
+        for start, end, uid in self._speaking_history:
+            actual_end = end if end is not None else min(window_end_monotonic, start + MAX_OPEN_SPEAKING_SECONDS)
+            inside = min(actual_end, window_end_monotonic) - max(start, window_start)
+            if inside <= 0:
+                continue
+            member = self.members.get(uid)
+            name = member.display if member else self._known_names.get(uid, f"…{uid[-4:]}")
+            out.append(f"{name} {inside:.2f}/{actual_end - start:.2f}{'+' if end is None else ''}s")
+        return out
+
     def speaker_during(
         self,
         window_end_monotonic: float,

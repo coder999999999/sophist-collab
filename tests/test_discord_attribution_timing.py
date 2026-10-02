@@ -121,3 +121,11 @@ def test_vad_chunk_end_excludes_trailing_silence(monkeypatch: pytest.MonkeyPatch
     chunk = seg._yield_for(_pcm(2.0), tail_seconds=0.9)
     assert chunk is not None
     assert chunk.ended_at == pytest.approx(199.1)
+
+
+def test_lit_during_lists_bursts_in_the_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Alice talks 98-104, Bob blinks 101-101.7, Bob again from 105 (after the chunk).
+    rpc = _rpc([[98.0, 104.0, "alice"], [101.0, 101.7, "bob"], [105.0, None, "bob"]], monkeypatch)
+    assert rpc.lit_during(104.0, 5.0) == ["Alice 5.00/6.00s", "Bob 0.70/0.70s"]
+    # A burst still open at the window end is marked "+".
+    assert rpc.lit_during(106.0, 2.0) == ["Bob 1.00/1.00+s"]
