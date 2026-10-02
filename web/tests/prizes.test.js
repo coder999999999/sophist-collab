@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prizePlan, prizeTip, confettiBits, PRIZE_ICONS, PRIZE_SHOUTS } from "../static/js/logic/prizes.js";
+import { prizePlan, prizeTip, confettiBits, PRIZE_ICONS, PRIZE_COLORS, PRIZE_LABELS } from "../static/js/logic/prizes.js";
 
 const P = (kind, key, value = 1, extra = {}) => ({ kind, key, speaker_label: key, display_name: key, is_user: false, value, seconds: null, quote: null, ...extra });
 
@@ -48,6 +48,9 @@ test("confetti is a 36-piece burst within ~90px", () => {
   }
 });
 
-test("every live prize has a short shout for the moment it's won", () => {
-  for (const k of Object.keys(PRIZE_ICONS)) assert.match(PRIZE_SHOUTS[k], /!$/, k);
+test("every live prize has its own short label and a palette colour", () => {
+  for (const k of Object.keys(PRIZE_ICONS)) {
+    assert.ok(PRIZE_LABELS[k] && PRIZE_LABELS[k].length <= 15, k);
+    assert.match(PRIZE_COLORS[k], /^var\(--spk-\d\)$/, k);
+  }
 });
