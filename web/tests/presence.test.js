@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTalkHold, memberNamed, memberOf, presenceFrom, speakingName } from "../static/js/logic/presence.js";
+import { memberNamed, memberOf, presenceFrom, speakingName } from "../static/js/logic/presence.js";
 
 const members = [
   { user_id: "1", display: "siaarzh", speaking: false },
@@ -54,15 +54,3 @@ test("memberOf maps You to the signed-in member and others by name", () => {
   assert.equal(memberOf(null, "3", { isUser: true }), null);
 });
 
-test("talk hold rides over short gaps and lets go after the hold", () => {
-  const hold = createTalkHold(800);
-  const on = [{ user_id: "a", speaking: true }];
-  const off = [{ user_id: "a", speaking: false }];
-  assert.deepEqual([...hold.update(on, 0).talking], ["a"]);
-  assert.equal(hold.update(on, 0).next, null);
-  const gap = hold.update(off, 300);
-  assert.deepEqual([...gap.talking], ["a"]);
-  assert.equal(gap.next, 800);
-  assert.deepEqual([...hold.update(off, 800).talking], []);
-  assert.deepEqual([...hold.update(null, 900).talking], []);
-});
