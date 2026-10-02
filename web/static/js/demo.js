@@ -12,6 +12,7 @@
 import { ApiError } from "./api.js";
 import { snippet, toast } from "./dom.js";
 import { isBackchannel } from "./logic/transcript.js";
+import { pushTopic } from "./logic/topics.js";
 
 const MODES = ["unknown", "casual", "debate", "interview_candidate", "interview_interviewer", "meeting", "support"];
 const CHATTINESS = ["quiet", "normal", "chatty"];
@@ -73,7 +74,7 @@ export async function createDemoTransport(params) {
   let detectedTone = { tone: "straight", tone_confidence: 0 };
 
   const srv = {
-    utterances: [], plays: [], topic: null, calls: [],
+    utterances: [], plays: [], topic: null, topics: [], calls: [],
     goal: clone(fx.goal), settings: clone(fx.settings),
     capture: { state: "stopped", device_name: "" },
     wrap: null,
@@ -168,6 +169,7 @@ export async function createDemoTransport(params) {
       if (srv.plays.length > (stressN ? Infinity : 50)) srv.plays.shift();
     } else if (topic === "collab.topic") {
       srv.topic = d;
+      srv.topics = pushTopic(srv.topics, d).history;
     } else if (topic === "brain.call") {
       srv.calls.push(d);
       if (srv.calls.length > 5000) srv.calls.shift();
@@ -221,6 +223,7 @@ export async function createDemoTransport(params) {
     srv.utterances = [];
     srv.plays = [];
     srv.topic = null;
+    srv.topics = [];
     srv.calls = [];
     srv.wrap = null;
     srv.prizes = { prizes: [], changed: [], utterance_id: null };
@@ -452,7 +455,7 @@ export async function createDemoTransport(params) {
     const tail = (arr, n) => (stressN ? arr : arr.slice(-n));
     switch (url.pathname) {
       case "/api/state":
-        return { collab: clone(srv.goal), topic: clone(srv.topic), capture: clone(srv.capture), version: "demo" };
+        return { collab: clone(srv.goal), topic: clone(srv.topic), topics: clone(srv.topics), capture: clone(srv.capture), version: "demo" };
       case "/api/collab/topic":
         return srv.topic ? clone(srv.topic) : {};
       case "/api/collab/plays":

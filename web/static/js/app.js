@@ -119,6 +119,7 @@ async function fetchSnapshot(transport) {
   return {
     capture: state?.capture || null,
     topic: topic?.topic ? topic : state?.topic || null,
+    topics: Array.isArray(state?.topics) ? state.topics : undefined,
     utterances: Array.isArray(utts?.utterances) ? utts.utterances : [],
     plays: Array.isArray(plays?.plays) ? plays.plays : [],
     settings: settings && settings.fast ? settings : null,
