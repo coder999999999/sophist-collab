@@ -129,3 +129,15 @@ def test_lit_during_lists_bursts_in_the_chunk(monkeypatch: pytest.MonkeyPatch) -
     assert rpc.lit_during(104.0, 5.0) == ["Alice 5.00/6.00s", "Bob 0.70/0.70s"]
     # A burst still open at the window end is marked "+".
     assert rpc.lit_during(106.0, 2.0) == ["Bob 1.00/1.00+s"]
+
+
+def test_own_speaking_ignored_for_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bob talks 100-106 while we ("me") say "yeah" 102-104 into our mic.
+    # Loopback never carries our voice: still one speaker, and it's Bob.
+    rpc = _rpc([[100.0, 106.0, "bob"], [102.0, 104.0, "me"]], monkeypatch)
+    rpc.self_user_id = "me"
+    orch = _orch(rpc, [], EventBus())
+    assert orch._discord_single_speaker(_pcm(6.0), ended_at=106.0) is True
+    member = rpc.speaker_during(104.0, window_duration_seconds=2.0)
+    assert member is not None and member.user_id == "bob"
+    assert rpc.lit_during(106.0, 6.0) == ["Bob 6.00/6.00s"]
