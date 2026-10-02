@@ -1,28 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { prizePlan, prizeTip, confettiBits, PRIZE_ICONS, PRIZE_COLORS, PRIZE_LABELS } from "../static/js/logic/prizes.js";
+import { prizeTip, confettiBits, prizesByHolder, tagFor, crownHolder, PRIZE_COLORS, PRIZE_LABELS } from "../static/js/logic/prizes.js";
 
 const P = (kind, key, value = 1, extra = {}) => ({ kind, key, speaker_label: key, display_name: key, is_user: false, value, seconds: null, quote: null, ...extra });
 
-test("new prizes are placed; only server-flagged ones celebrate", () => {
-  const plan = prizePlan(new Map(), { prizes: [P("most_words", "sam", 600), P("icebreaker", "rio", 40)], changed: ["most_words"] });
-  assert.deepEqual(plan.place.map((x) => [x.prize.kind, x.celebrate]), [["most_words", true], ["icebreaker", false]]);
-  assert.deepEqual(plan.update, []);
-  assert.deepEqual(plan.drop, []);
+test("prizes group by holder in a fixed order; unknown kinds and keyless ones drop", () => {
+  const g = prizesByHolder({ prizes: [P("topic_starter", "sam"), P("most_words", "sam"), P("icebreaker", "rio"), P("last_word", "rio"), { kind: "most_words" }] });
+  assert.deepEqual([...g.keys()], ["sam", "rio"]);
+  assert.deepEqual(g.get("sam").map((p) => p.kind), ["most_words", "topic_starter"]);
+  assert.deepEqual(g.get("rio").map((p) => p.kind), ["icebreaker"]);
+  assert.equal(prizesByHolder(null).size, 0);
 });
 
-test("same holder updates in place; a new holder moves; gone prizes drop", () => {
-  const current = new Map([["most_words", "sam"], ["most_questions", "jo"], ["numbers", "alex"]]);
-  const plan = prizePlan(current, { prizes: [P("most_words", "sam", 900), P("most_questions", "rio", 6)], changed: ["most_questions"] });
-  assert.deepEqual(plan.update.map((p) => p.kind), ["most_words"]);
-  assert.deepEqual(plan.place.map((x) => [x.prize.kind, x.prize.key, x.celebrate]), [["most_questions", "rio", true]]);
-  assert.deepEqual(plan.drop, ["numbers"]);
+test("one prize shows its name; several read as a count unless one was just won", () => {
+  assert.deepEqual(tagFor([P("most_words", "sam")]), { text: "Most words", color: "var(--spk-0)" });
+  const two = [P("most_words", "sam"), P("topic_starter", "sam"), P("numbers", "sam")];
+  assert.deepEqual(tagFor(two), { text: "3 prizes", color: "var(--spk-5)" });
+  assert.equal(tagFor(two, "topic_starter").text, "Topic starter");
+  assert.equal(tagFor(two, "icebreaker").text, "3 prizes");
 });
 
-test("unknown kinds, missing keys and empty payloads are ignored", () => {
-  const plan = prizePlan(new Map(), { prizes: [P("last_word", "sam"), P("future", "sam"), { kind: "most_words" }] });
-  assert.deepEqual(plan, { place: [], update: [], drop: [] });
-  assert.deepEqual(prizePlan(new Map([["actually", "x"]]), null).drop, ["actually"]);
+test("the crown needs two prizes and a clear lead; a tie keeps the wearer", () => {
+  const g = (o) => new Map(Object.entries(o).map(([k, n]) => [k, Array.from({ length: n }, () => P("most_words", k))]));
+  assert.equal(crownHolder(g({ sam: 1, rio: 1 })), null);
+  assert.equal(crownHolder(g({ sam: 2, rio: 1 })), "sam");
+  assert.equal(crownHolder(g({ sam: 2, rio: 2 })), null);
+  assert.equal(crownHolder(g({ sam: 2, rio: 2 }), "rio"), "rio");
+  assert.equal(crownHolder(g({ sam: 3, rio: 2 }), "rio"), "sam");
 });
 
 test("hover text says why, and 'so far' for running counts", () => {
@@ -31,9 +35,9 @@ test("hover text says why, and 'so far' for running counts", () => {
   assert.equal(prizeTip(P("icebreaker", "rio", 40)), "Icebreaker · broke a 40-second silence");
 });
 
-test("every live kind has an icon; last word does not", () => {
-  for (const k of ["best_question", "most_words", "longest_turn", "topic_starter", "most_questions", "sparked_lookups", "icebreaker", "numbers", "actually"]) assert.ok(PRIZE_ICONS[k], k);
-  assert.equal(PRIZE_ICONS.last_word, undefined);
+test("every live kind has a label; last word does not", () => {
+  for (const k of ["best_question", "most_words", "longest_turn", "topic_starter", "most_questions", "sparked_lookups", "icebreaker", "numbers", "actually"]) assert.ok(PRIZE_LABELS[k], k);
+  assert.equal(PRIZE_LABELS.last_word, undefined);
 });
 
 test("confetti is a 36-piece burst within ~90px", () => {
@@ -48,8 +52,8 @@ test("confetti is a 36-piece burst within ~90px", () => {
   }
 });
 
-test("every live prize has its own short label and a palette colour", () => {
-  for (const k of Object.keys(PRIZE_ICONS)) {
+test("every live prize has a short label and a palette colour", () => {
+  for (const k of Object.keys(PRIZE_LABELS)) {
     assert.ok(PRIZE_LABELS[k] && PRIZE_LABELS[k].length <= 15, k);
     assert.match(PRIZE_COLORS[k], /^var\(--spk-\d\)$/, k);
   }

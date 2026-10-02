@@ -1011,56 +1011,69 @@ label.set-item-label { cursor: pointer; }
   .wrap-card { margin-left: 0; padding: 14px 16px 6px; }
 }
 
-/* ── Live prizes: coloured icons by names + confetti pop (prizes.js) ─── */
-/* Each prize has its own --prize colour (speaker palette, light + dark).
-   Icons sit on the time row inside the name column, so nothing hangs off
-   the line (the scroller and content-visibility would clip it). Labels and
-   reasons go in one fixed bubble that prizes.js keeps on screen. */
+/* ── Live prizes: word tags under names + the leader's crown (prizes.js) */
+/* One tag per holder on the time row, in that prize's colour (speaker
+   palette, light + dark); several prizes read "3 prizes" in gold. The
+   crown sits on the leader's avatar (or before the name without one).
+   Everything stays inside the line, so the scroller can't clip it; the
+   hover bubble is fixed and kept on screen by prizes.js. */
 
 .name-row { display: flex; justify-content: flex-end; max-width: 100%; min-width: 0; }
 .name-row .name { min-width: 0; }
-.beat-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 6px; min-width: 0; }
-.prizes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; margin: -3px 0; user-select: none; }
+.beat-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 3px 6px; min-width: 0; }
+/* Tags get their own line under the time, so every holder looks the same. */
+.prizes { display: flex; flex-wrap: wrap; justify-content: flex-end; flex-basis: 100%; gap: 3px; order: 2; user-select: none; }
 .prizes:empty { display: none; }
 .prize {
-  position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 999px; outline: none;
-  background: color-mix(in srgb, var(--prize) 22%, transparent); color: var(--prize);
-  cursor: default; animation: prize-in 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
+  position: relative; display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px;
+  font: 600 11.5px/1 var(--sans); white-space: nowrap; outline: none; cursor: default;
+  background: color-mix(in srgb, var(--prize) 20%, transparent); color: var(--prize);
+  animation: prize-in 350ms cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-.prize:focus-visible { box-shadow: 0 0 0 2px var(--prize); }
+.prize:focus-visible, .prize-crown:focus-visible { box-shadow: 0 0 0 2px var(--prize, var(--spk-5)); }
+.prize-crown {
+  position: relative; z-index: 1; flex: none; display: inline-flex; width: 18px; height: 18px;
+  /* Tucked onto the avatar's top-right corner, tilted like it's being worn. */
+  margin: 0 -4px 0 -14px; align-self: flex-start; transform: translate(0, -9px) rotate(18deg);
+  color: var(--spk-5); outline: none; cursor: default; border-radius: 3px;
+  filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg));
+  animation: crown-in 450ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.prize-crown .icon { display: inline-flex; }
+/* No avatar: the crown sits before the name instead. */
+.beat-av[hidden] + .prize-crown { margin: 0 5px 0 0; align-self: center; transform: none; }
 .prize-pop {
   position: fixed; left: 0; top: 0; z-index: 60; width: max-content; max-width: min(260px, calc(100vw - 16px));
-  padding: 5px 11px; border-radius: 999px; pointer-events: none;
-  font: 600 12.5px/1.35 var(--sans); color: var(--bg); background: var(--prize, var(--spk-5));
-  box-shadow: var(--shadow-pop); opacity: 0; transform: translateY(3px) scale(0.96);
-  transition: opacity 150ms ease, transform 200ms cubic-bezier(0.3, 1.4, 0.5, 1); visibility: hidden;
+  padding: 6px 10px; border-radius: 8px; pointer-events: none; white-space: pre-line;
+  font: 400 12.5px/1.45 var(--sans); color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); box-shadow: var(--shadow-pop);
+  opacity: 0; transform: translateY(3px) scale(0.97); visibility: hidden;
+  transition: opacity 150ms ease, transform 200ms cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 .prize-pop.show { opacity: 1; transform: none; visibility: visible; }
-.prize-pop.tip {
-  padding: 6px 10px; border-radius: 8px; font-weight: 400;
-  color: var(--text); background: var(--surface); border: 1px solid var(--border);
-}
-/* Just won: a big bounce, a ring and a confetti burst from the icon. */
-.prize.carried { animation: none; }
+/* Just won: a bounce and a confetti burst (and a ring for the crown). */
+.prize.carried, .prize-crown.carried { animation: none; }
 .prize.won { z-index: 5; animation: prize-won 950ms cubic-bezier(0.2, 0.9, 0.3, 1); }
-.prize.won::after {
-  content: ""; position: absolute; inset: 0; border-radius: 999px;
-  border: 2px solid var(--prize); pointer-events: none; animation: prize-ring 900ms ease-out forwards;
-}
+.prize-crown.won { z-index: 5; animation: crown-won 1100ms cubic-bezier(0.2, 0.9, 0.3, 1); }
 .prize-bit {
-  position: absolute; left: 8px; top: 6px; width: 6px; height: 9px; border-radius: 1.5px;
+  position: absolute; left: calc(50% - 3px); top: calc(50% - 4px); width: 6px; height: 9px; border-radius: 1.5px;
   pointer-events: none; animation: prize-pop 2400ms cubic-bezier(0.12, 0.55, 0.3, 1) forwards;
 }
 @keyframes prize-in { from { opacity: 0; transform: scale(0.4); } }
 @keyframes prize-won {
-  0% { opacity: 0; transform: scale(0); }
-  35% { opacity: 1; transform: scale(1.8) rotate(-8deg); }
-  55% { transform: scale(0.9) rotate(4deg); }
-  75% { transform: scale(1.1) rotate(-1deg); }
+  0% { opacity: 0; transform: scale(0.2); }
+  35% { opacity: 1; transform: scale(1.45) rotate(-4deg); }
+  55% { transform: scale(0.94) rotate(2deg); }
+  75% { transform: scale(1.06); }
   100% { transform: scale(1); }
 }
-@keyframes prize-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(3.2); } }
+@keyframes crown-in { from { opacity: 0; transform: translate(0, -20px) rotate(-30deg) scale(0.5); } }
+@keyframes crown-won {
+  0% { opacity: 0; transform: translate(0, -44px) rotate(-40deg) scale(2.2); }
+  45% { opacity: 1; transform: translate(0, -5px) rotate(24deg) scale(1.3); }
+  65% { transform: translate(0, -11px) rotate(12deg) scale(0.95); }
+  100% { transform: translate(0, -9px) rotate(18deg) scale(1); }
+}
 @keyframes prize-pop {
   70% { opacity: 1; }
   to { opacity: 0; transform: translate(var(--x), calc(var(--y) + 44px)) rotate(calc(var(--r) * 2)); }
@@ -1069,7 +1082,7 @@ label.set-item-label { cursor: pointer; }
 @media (max-width: 600px) {
   .name-row { justify-content: flex-start; }
   .beat-meta { justify-content: flex-start; flex-wrap: nowrap; }
-  .prizes { justify-content: flex-start; }
+  .prizes { order: 0; flex-basis: auto; justify-content: flex-start; }
 }
 
 /* ── Discord avatars by names in the transcript (beats.js) ─────────────── */
