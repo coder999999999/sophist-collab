@@ -38,6 +38,7 @@ async def test_silent_rounds_are_skipped() -> None:
     assert provider.calls == []
 
     await _feed(p, utt("u1", "Alice", LONG + " and more words to cross the threshold of twenty five"))
+    clock.advance(20)  # the first round of a session waits out the warm-up
     assert await p.fast.maybe_run() is not None
     assert len(provider.calls) == 1
     # Nothing new since → silence → no call, however long we wait.
@@ -54,7 +55,14 @@ async def test_cadence_words_turn_close_and_interval() -> None:
 
     await _feed(p, utt("u1", "Alice", "short line here"))
     assert not p.fast.should_run()
-    clock.advance(8.1)  # max_interval with any new text
+    clock.advance(8.1)  # max_interval is not enough for the first round
+    assert not p.fast.should_run()
+    clock.advance(12)  # warm-up over
+    assert p.fast.should_run()
+    await p.fast.run_round()
+
+    await _feed(p, utt("u1b", "Alice", "another short line"))
+    clock.advance(8.1)  # after the first round: max_interval with any new text
     assert p.fast.should_run()
     await p.fast.run_round()
 
@@ -533,6 +541,30 @@ async def test_topic_moves_only_on_beat_break_and_gap() -> None:
         ("Whether to ship the Atlas migration", False),
         ("Whether to ship the Atlas migration", False),
         ("Whether to staff the on call rotation", True),
+    ]
+
+
+async def test_first_topic_is_a_draft_for_the_settle_window() -> None:
+    provider = ScriptedProvider()
+    provider.replies = [
+        fast_reply(topic="Speaker B's view on switching models"),
+        fast_reply(topic="Speaker A's view on switching models"),  # same subject, still a draft
+        fast_reply(topic="Speaker A on switching models again"),  # after the window, no beat break
+    ]
+    clock = FakeClock()
+    p = make_pipeline(provider, clock=clock)
+    p.fast._cfg = p.fast._cfg.model_copy(update={"topic_settle_seconds": 60.0})
+    seen: list[tuple[str, bool]] = []
+    for i, gap in enumerate([15, 60, 0]):
+        await _feed(p, utt(f"u{i + 1}", "Alice", f"switching models {LONG}"))
+        r = await p.fast.run_round()
+        assert r is not None
+        seen.append((p.fast._topic or "", r.beat_break))
+        clock.advance(gap)
+    assert seen == [
+        ("Speaker B's view on switching models", False),
+        ("Speaker A's view on switching models", False),
+        ("Speaker A's view on switching models", False),
     ]
 
 

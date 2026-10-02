@@ -222,6 +222,7 @@ class FastLane:
         self._fired_terms: set[str] = set()
         self._gate_trace: dict[str, Any] = {}
         self._last_topic_at: float | None = None
+        self._first_topic_at: float | None = None
         self._last_text_at: float | None = None
 
     def set_sources(self, sources: Sequence[str]) -> None:
@@ -276,9 +277,15 @@ class FastLane:
     def should_run(self) -> bool:
         if self._pending_since is None or self._new_words == 0:
             return False
+        now = self._clock()
+        if self._last_round_at is None:
+            # First round of the session: wait for enough to go on.
+            return (
+                self._new_words >= self._cfg.warmup_words
+                or now - self._pending_since >= self._cfg.warmup_seconds
+            )
         if self._new_words >= self._cfg.min_new_words:
             return True
-        now = self._clock()
         if (
             self._turn_closed
             and self._new_words >= _TURN_MIN_WORDS
@@ -356,6 +363,9 @@ class FastLane:
 
         decision: GateDecision | None = None
         need_topic = True
+        # The first topic is a draft for a while: later rounds, with more
+        # of the call heard, may rewrite it without a beat break.
+        settling = self._first_topic_at is not None and now - self._first_topic_at < self._cfg.topic_settle_seconds
         gate_notes: list[str] = []
         if self._settings.gate_active():
             decision = await self._run_gate(
@@ -373,7 +383,11 @@ class FastLane:
                 mode = self._mode
             gcfg = self._gate_cfg
             gap_ok = self._last_topic_at is None or now - self._last_topic_at >= self._cfg.min_topic_gap_seconds
-            need_topic = self._topic is None or (decision.beat_break_score > gcfg.beat_break_threshold and gap_ok)
+            need_topic = (
+                self._topic is None
+                or settling
+                or (decision.beat_break_score > gcfg.beat_break_threshold and gap_ok)
+            )
             lookup = triggers_ok and bool(decision.lookups)
             refresh = self._last_text_at is None or now - self._last_text_at >= gcfg.refresh_seconds
             await self._publish_gate(
@@ -413,6 +427,11 @@ class FastLane:
                 gate_notes.append(f"PLAY: one {decision.play_kind} play responding to line {decision.play_line_id}.")
             if not need_topic:
                 gate_notes.append("TOPIC: unchanged; repeat CURRENT TOPIC and set beat_break false.")
+            elif settling:
+                gate_notes.append(
+                    "TOPIC: CURRENT TOPIC is a first draft from the opening seconds; "
+                    "write it again from all the lines so far and set beat_break false."
+                )
             elif self._topic is not None:
                 # Written from the whole buffer, the topic names the old
                 # subject that still fills it, and the change shows up 10-30
@@ -500,9 +519,12 @@ class FastLane:
             # writes what the gate asked for.
             if not need_topic:
                 parsed.topic = self._topic or ""
-            parsed.beat_break = need_topic
+            # Redrafting the opening topic is a correction, not a new beat.
+            parsed.beat_break = need_topic and not settling
             picked = {g.line_id for g in decision.lookups}
             parsed.triggers = [t for t in parsed.triggers if t.anchor_id in picked]
+        elif settling:
+            parsed.beat_break = False
         elif self._topic is not None and parsed.topic and parsed.topic != self._topic:
             # The topic line moves only on a beat break, and at most once per
             # min_topic_gap_seconds; otherwise every round rewords it.
@@ -535,16 +557,24 @@ class FastLane:
             parsed.open_question.split(": ", 1)[-1], lines, room_terms
         ):
             parsed.open_question = None
-        if parsed.topic and self._topic and parsed.topic != self._topic and same_subject(parsed.topic, self._topic):
+        if (
+            parsed.topic
+            and self._topic
+            and parsed.topic != self._topic
+            and not settling
+            and same_subject(parsed.topic, self._topic)
+        ):
             # A reworded line for the same subject ("NIL money" -> "NIL
             # earnings") is not a topic change: keep the line, no divider,
-            # and don't spend the topic gap on it.
+            # and don't spend the topic gap on it. A draft may be reworded.
             logger.info("brain.fast.topic_same_subject", old=self._topic[:80], new=parsed.topic[:80])
             parsed.topic = self._topic
             parsed.beat_break = False
         if parsed.topic:
             if parsed.topic != self._topic:
                 self._last_topic_at = now
+            if self._first_topic_at is None:
+                self._first_topic_at = now
             self._topic = parsed.topic
             await self._state.publish_topic(
                 {

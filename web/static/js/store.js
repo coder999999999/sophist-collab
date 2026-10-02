@@ -219,6 +219,8 @@ export function createStore() {
             if (d.dst_display) u.display_name = d.dst_display;
           }
           if (d.dst_label && d.dst_display) store.names.set(d.dst_label, d.dst_display);
+          // Recap text written before the merge says src's pseudonym.
+          for (const [pseudonym, label] of store.pseudonyms) if (label === d.src_label) store.pseudonyms.set(pseudonym, d.dst_label);
           for (const b of store.beats) {
             if (b.speaker === d.src_label) b.speaker = d.dst_label;
             if (b.label === d.src_label) b.label = d.dst_label;

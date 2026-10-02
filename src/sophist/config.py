@@ -229,6 +229,15 @@ class FastLaneConfig(LaneConfig):
     # of lines with a correct topic vs 59-63% at 30 s on a 33-minute real
     # call (scripts/jev_spike/topic_quality.py).
     min_topic_gap_seconds: float = Field(default=30.0, ge=0.0, le=600.0)
+    # Start of a session: the first round waits for this many words or this
+    # many seconds since the first line, whichever comes first. Eight
+    # seconds of a joined-mid-sentence call was too little to title it, and
+    # speaker names are least certain in the first seconds.
+    warmup_words: int = Field(default=40, ge=1, le=500)
+    warmup_seconds: float = Field(default=20.0, ge=0.0, le=300.0)
+    # The first topic line is a draft for this long: each round may rewrite
+    # it (no beat break, no divider) instead of waiting for the topic gap.
+    topic_settle_seconds: float = Field(default=60.0, ge=0.0, le=600.0)
 
 
 class DeepLaneConfig(LaneConfig):
@@ -499,6 +508,15 @@ class DiscordConfig(BaseModel):
     # overlap multiple lit-up users. 0.5 s catches accidental triggers
     # while still admitting short legitimate utterances like "yeah", "right".
     blip_filter_seconds: float = Field(default=0.5, ge=0.0, le=3.0)
+    # A Discord name goes on a line only if that person was lit up for at
+    # least min(attribution_min_overlap_seconds, attribution_min_coverage x
+    # the line's length). Discord only reports changes, so someone already
+    # talking when Sophist connects has no SPEAKING_START yet; without this
+    # a 0.6 s mic blip from someone else "won" their whole 10 s line.
+    # Below the bar the line falls back to voice matching ("Speaker A"),
+    # which is renamed once Discord does recognise that voice.
+    attribution_min_coverage: float = Field(default=0.3, ge=0.0, le=1.0)
+    attribution_min_overlap_seconds: float = Field(default=1.5, ge=0.0, le=10.0)
     # OAuth2 scopes to request during AUTHORIZE.
     #
     # PER DISCORD'S DOCS, `rpc.voice.read` (the scope that actually gives

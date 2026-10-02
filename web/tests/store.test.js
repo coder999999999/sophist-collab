@@ -36,6 +36,16 @@ test("card titles resolve pseudonyms from the play's own speaker map", () => {
   assert.equal(store.resolveText(store.plays.get("p1").title), "Ask Alice about the rollback");
 });
 
+test("a voice Discord names late takes the name in lines and recap", () => {
+  const store = createStore();
+  store.reset({ initial: true, utterances: [utt("u1", "Speaker_A", "Speaker_A", "already talking when we connected")], plays: [] });
+  store.apply("collab.topic", { topic: "Speaker A's view on switching models", speakers: { "Speaker A": "Speaker_A" } });
+  store.apply("speaker.merged", { src_label: "Speaker_A", dst_label: "Discord_7", dst_display: "Sy" });
+  assert.equal(store.resolveText(store.topic.topic), "Sy's view on switching models");
+  assert.equal(store.speakerName(store.uttById.get("u1")), "Sy");
+  assert.equal(store.uttById.get("u1").speaker_label, "Discord_7");
+});
+
 test("a late Discord rename updates names already resolved", () => {
   const store = createStore();
   store.reset({ initial: true, utterances: [utt("u1", "Discord_1", "Discord user …0001", "hello there everyone")], plays: [] });

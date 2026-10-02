@@ -622,7 +622,9 @@ class ComboReplay:
             # Let the final interval round fire on the trailing text. If a call
             # is still in flight at the horizon, text that arrived during it
             # is still pending: wait for it and give that text its round too.
-            wait = self.cfg.brain.fast.max_interval_seconds + TICK_SECONDS
+            # (A session too short for the warm-up gets its first round then.)
+            fast_cfg = self.cfg.brain.fast
+            wait = max(fast_cfg.max_interval_seconds, fast_cfg.warmup_seconds) + TICK_SECONDS
             horizon = (utterances[-1].t - t0 if utterances else 0.0) + wait
             while True:
                 await self._advance_to(horizon)

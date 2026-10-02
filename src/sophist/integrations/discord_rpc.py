@@ -727,6 +727,16 @@ class DiscordRPCClient:
             overlap_per_user.keys(),
             key=lambda u: (overlap_per_user[u], u),
         )
+        # The winner has to actually cover the line. A short blip "wins"
+        # when the real speaker has no entry yet (already talking when we
+        # connected): better no name than the wrong one.
+        required = min(
+            self.config.attribution_min_overlap_seconds,
+            self.config.attribution_min_coverage * duration,
+        )
+        if overlap_per_user[winner_uid] < required:
+            self._note_miss("low_coverage")
+            return None
         member = self.members.get(winner_uid)
         if member is None:
             # Discord says this user is talking but we never saw their voice

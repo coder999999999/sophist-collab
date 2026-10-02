@@ -115,6 +115,33 @@ class BrainState:
                     speaker_label=line.speaker_label,
                 )
 
+    def merge_speaker(self, src_label: str, dst_label: str, dst_display: str = "") -> None:
+        """`speaker.merged`: lines said by `src_label` were `dst_label`
+        all along. The brain then sees one speaker, under dst's pseudonym
+        (or src's, if dst has none yet), and the speaker map points that
+        pseudonym at dst. The raw utterances (the UI's reconnect state)
+        take dst's label and name."""
+        if not src_label or not dst_label or src_label == dst_label:
+            return
+        for u in self.utterances:
+            if u.get("speaker_label") == src_label:
+                u["speaker_label"] = dst_label
+                if dst_display:
+                    u["display_name"] = dst_display
+        src_pseudonym = self._pseudonyms.pop(src_label, None)
+        if src_pseudonym is not None and dst_label not in self._pseudonyms:
+            self._pseudonyms[dst_label] = src_pseudonym
+        for i, line in enumerate(self.lines):
+            if line.speaker_label == src_label:
+                self.lines[i] = BufferedLine(
+                    id=line.id,
+                    speaker=self._anon_speaker(dst_label, line.speaker, line.is_user),
+                    text=line.text,
+                    ts=line.ts,
+                    is_user=line.is_user,
+                    speaker_label=dst_label,
+                )
+
     def line(self, utterance_id: str | None) -> BufferedLine | None:
         if not utterance_id:
             return None

@@ -14,6 +14,7 @@ from .capture.vad import VadChunk, VadSegmenter
 from .diarization.base import SpeakerSegment
 from .diarization.factory import uses_stable_labels
 from .diarization.speaker_registry import USER_LABEL
+from .diarization.unnamed_voices import UnnamedVoices
 from .event_bus import Topics
 from .integrations.discord_rpc import discord_speaker_label
 from .transcription.partials import PartialGate, PartialStreamer
@@ -60,6 +61,8 @@ class CaptureOrchestrator:
         self._sortformer_labels: set[str] = set()
         self._sortformer_cap_warned = False
         self._last_stable_label: str | None = None
+        # Fallback labels Discord couldn't name yet (see unnamed_voices.py).
+        self._unnamed = UnnamedVoices()
         # True from stop() until the next start(): a stream ending then is
         # expected; ending any other time means the audio source died.
         self._stopping = False
@@ -89,6 +92,7 @@ class CaptureOrchestrator:
             ctx.speaker_registry.rename(
                 USER_LABEL, ctx.config.capture.mic_display_name
             )
+        self._unnamed.clear()
 
         # Start the sidekick brain (fast-lane loop). It reads
         # TRANSCRIPT_UTTERANCE from the bus.
@@ -390,21 +394,86 @@ class CaptureOrchestrator:
         """Label a short (bypass) chunk with the stable-label diarizer: the
         speaker with the most frames wins; no frames means the most recent
         speaker. None only if nobody has been labelled yet."""
+        raw = await self._dominant_raw_label(chunk_bytes)
+        if raw is None:
+            return self._last_stable_label
+        return await self._stable_label(raw)
+
+    async def _dominant_raw_label(self, chunk_bytes: bytes) -> str | None:
+        """The stable-label diarizer's label with the most frames in the
+        chunk, or None (no frames, or the diarizer failed)."""
         ctx = self._ctx
         assert ctx.diarizer is not None
         try:
             diar = await ctx.diarizer.diarize(chunk_bytes)
         except Exception:
             logger.exception("orchestrator.bypass_diarize_error")
-            return self._last_stable_label
+            return None
         totals: dict[str, float] = {}
         for seg in diar.segments:
             totals[seg.speaker_label] = totals.get(seg.speaker_label, 0.0) + (
                 seg.end_seconds - seg.start_seconds
             )
         if not totals:
-            return self._last_stable_label
-        return await self._stable_label(max(totals, key=lambda k: totals[k]))
+            return None
+        return max(totals, key=lambda k: totals[k])
+
+    # ── Late names: lines Discord couldn't name when they were said ───────
+
+    async def _track_name(
+        self,
+        stable_label: str,
+        discord_display: str | None,
+        audio: np.ndarray,
+        raw_label: str | None = None,
+    ) -> None:
+        """After a loopback line goes out while Discord is on: remember a
+        line Discord couldn't name, or, when it named this one, check
+        whether it's the same voice as an unnamed one and rename those
+        earlier lines (`speaker.merged`). `raw_label` is the stable-label
+        diarizer's label for this audio when the caller has it."""
+        ctx = self._ctx
+        rpc = ctx.discord_rpc
+        if rpc is None or not rpc.is_active():
+            return
+        if discord_display is None:
+            self._unnamed.note(stable_label)
+            return
+        pending = self._unnamed.pending()
+        if not pending:
+            return
+        voice = await self._voice_label(audio, raw_label)
+        if voice is None or voice not in pending:
+            return
+        assert ctx.speaker_registry is not None
+        ctx.speaker_registry.alias(voice, stable_label, discord_display)
+        self._unnamed.named(voice)
+        await ctx.bus.publish(
+            Topics.SPEAKER_MERGED,
+            {"src_label": voice, "dst_label": stable_label, "dst_display": discord_display},
+        )
+
+    async def _voice_label(self, audio: np.ndarray, raw_label: str | None) -> str | None:
+        """The fallback label this audio's voice goes by, or None when we
+        can't tell with the same confidence the fallback itself needs."""
+        ctx = self._ctx
+        registry = ctx.speaker_registry
+        assert registry is not None
+        if uses_stable_labels(ctx.config.diarization):
+            if raw_label is None:
+                raw_label = await self._dominant_raw_label(audio.tobytes())
+            return registry.canonical(raw_label) if raw_label is not None else None
+        if ctx.embedder is None or len(audio) / 16000.0 < registry.short_segment_seconds:
+            return None
+        try:
+            embedding = await ctx.embedder.embed(audio, 16000)
+        except Exception:
+            logger.exception("orchestrator.late_name_embed_error")
+            return None
+        if embedding is None:
+            return None
+        label, similarity = registry.closest(embedding)
+        return label if similarity >= registry.threshold else None
 
     async def _guarded_analyze(self, utterance: Utterance) -> None:
         """Run analysis on one utterance with error isolation.
@@ -482,6 +551,7 @@ class CaptureOrchestrator:
             # for the chunks where Discord legitimately doesn't know.
             stable_label: str | None = None
             display_override: str | None = None
+            discord_display: str | None = None  # set only when Discord named it
             embedding = None  # only computed if we need the registry
 
             if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
@@ -496,6 +566,7 @@ class CaptureOrchestrator:
                 if discord_member is not None:
                     stable_label = discord_speaker_label(discord_member.user_id)
                     display_override = discord_member.display
+                    discord_display = discord_member.display
                 elif ctx.discord_rpc.mode == "on":
                     stable_label = "Discord_unknown"
                     display_override = "(Discord — unknown speaker)"
@@ -513,7 +584,10 @@ class CaptureOrchestrator:
                 except Exception:
                     logger.exception("orchestrator.embed_error")
                     embedding = None
-                stable_label = ctx.speaker_registry.resolve_segment(seg, embedding)
+                # canonical: a voice since named by Discord keeps that name.
+                stable_label = ctx.speaker_registry.canonical(
+                    ctx.speaker_registry.resolve_segment(seg, embedding)
+                )
 
             t_trans = time.monotonic()
             try:
@@ -558,6 +632,12 @@ class CaptureOrchestrator:
                     "is_user": utterance.speaker_label == USER_LABEL,
                 },
             )
+            await self._track_name(
+                stable_label,
+                discord_display,
+                seg_audio,
+                seg.speaker_label if stable_labels else None,
+            )
 
             # Route the utterance to the turn aggregator. The aggregator
             # buffers same-speaker chunks and fires analysis on the whole
@@ -601,6 +681,7 @@ class CaptureOrchestrator:
         # through it too), embedding registry only as fallback.
         stable_label: str | None = None
         display_override: str | None = None
+        discord_display: str | None = None  # set only when Discord named it
 
         if ctx.discord_rpc is not None and ctx.discord_rpc.is_active():
             discord_member = ctx.discord_rpc.speaker_during(
@@ -610,6 +691,7 @@ class CaptureOrchestrator:
             if discord_member is not None:
                 stable_label = discord_speaker_label(discord_member.user_id)
                 display_override = discord_member.display
+                discord_display = discord_member.display
             elif ctx.discord_rpc.mode == "on":
                 stable_label = "Discord_unknown"
                 display_override = "(Discord — unknown speaker)"
@@ -638,8 +720,8 @@ class CaptureOrchestrator:
                 start_seconds=0.0,
                 end_seconds=duration_s,
             )
-            stable_label = ctx.speaker_registry.resolve_segment(
-                seg, embedding, noisy=True
+            stable_label = ctx.speaker_registry.canonical(
+                ctx.speaker_registry.resolve_segment(seg, embedding, noisy=True)
             )
 
         t_trans = time.monotonic()
@@ -677,6 +759,7 @@ class CaptureOrchestrator:
                 "is_user": utterance.source == "mic" or utterance.speaker_label == USER_LABEL,
             },
         )
+        await self._track_name(stable_label, discord_display, audio)
 
         # Route through the turn aggregator (same path as the full-chunk
         # flow) so bypass utterances get folded into the same turn as

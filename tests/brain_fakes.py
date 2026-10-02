@@ -91,7 +91,8 @@ class FakeClock:
 def make_config(**collab: Any) -> Config:
     return Config(
         brain=BrainConfig(
-            fast=FastLaneConfig(model="fast-model"),
+            # No draft period: tests pin the steady-state topic rules.
+            fast=FastLaneConfig(model="fast-model", topic_settle_seconds=0.0),
             deep=DeepLaneConfig(model="deep-model"),
         ),
         collab=CollabConfig(**collab),
