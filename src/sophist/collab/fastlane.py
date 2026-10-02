@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -73,7 +73,7 @@ FAST_SYSTEM = """You listen to a live conversation and help the user keep up. Re
 Voice for anything the user could say (play): you are a quick, warm friend leaning over to whisper, not a facilitator. Match the room: write every play in the TONE given below (it is either what you detected last round or what the user pinned); if people are joking and telling stories, be light and funny; if they are arguing, be sharp; save the serious register for when the room is serious. Plain spoken words, no corporate or HR phrasing. Never assign work, ask who owns something, or push for a decision unless someone in the call already raised it.
 Use what you know. When someone names a show, game, product, company, place or public figure, assume you know it and bring that knowledge: a question should be the one an insider would ask, never "what is X" or "what's that about". Use ROOM NOTES and ALREADY LOOKED UP the same way. What must stay verbatim from the transcript is narrower: quotes, ids, and anything you attribute to a speaker.
 
-topic: one short sentence naming what is being discussed right now, built only from words in the transcript or their known spelling from ROOM NAMES (shape: "Whether to <decision> <thing they named>" or "<Person>'s view on <thing they named>"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
+topic: one short sentence naming what is being discussed right now, built only from words in the transcript or their known spelling from ROOM NAMES (shape: "Whether to <decision> <thing they named>" or "<speaker label>'s view on <thing they named>", with the label written in full exactly as in the transcript: "Speaker D's view on ...", never "D's view"). Be concrete: names, numbers, decisions. Never a mode name, never "the speakers are talking".
 mode: the register. casual = hanging out: banter, stories, plans made loosely, nobody arguing a claim (the default for friends talking, even when they touch on work). debate = people disagree and argue claims, however loosely. interview_candidate = the user is answering interview questions. interview_interviewer = the user is asking them. meeting = someone is visibly running one: an agenda, going round the room, explicit action items or tickets; friends who drift into planning are still casual. support = a customer or account issue. unknown = too little to tell.
 mode_confidence: 0 to 1.
 tone: how the room is talking right now, from the NEW lines: straight = plain and earnest; playful = joking, teasing, riffing; dry = deadpan or sarcastic; sharp = pointed, arguing, blunt. Read it from how people speak, not from the subject (a joke about a deploy is playful).
@@ -518,6 +518,12 @@ class FastLane:
             self._fired_terms.update(t.lower() for g in decision.lookups for t in g.terms)
 
         latest = lines[-1]
+        # The UI maps "Speaker D" to a real name; a bare "D's" it can't.
+        labels = {l.speaker for l in lines}
+        parsed.topic = restore_speaker_labels(parsed.topic, labels)
+        parsed.gist = [restore_speaker_labels(g, labels) for g in parsed.gist]
+        if parsed.open_question:
+            parsed.open_question = restore_speaker_labels(parsed.open_question, labels)
         if parsed.topic and not topic_grounded(parsed.topic, lines, room_terms):
             # Small local models echo examples or invent a subject. A topic
             # that shares no content word with the transcript is fabricated.
@@ -723,6 +729,21 @@ _TOPIC_STOPWORDS = frozenset(
     "more most other over should some talking that their them then there these they this those "
     "speaker through view what when where whether which while with would your".split()
 )
+
+
+def restore_speaker_labels(text: str, labels: Iterable[str]) -> str:
+    """Put back a pseudonym the model shortened: "D's view" -> "Speaker D's
+    view" when "Speaker D" is in the buffer. Only possessives and a leading
+    "D:" are touched, so "Plan B" or "the C compiler" stay."""
+    letters = {lab[len("Speaker ") :] for lab in labels if lab.startswith("Speaker ")}
+    if not text or not letters:
+        return text
+
+    def fix(m: re.Match[str]) -> str:
+        return f"Speaker {m.group(1)}{m.group(2)}" if m.group(1) in letters else m.group(0)
+
+    text = re.sub(r"^([A-Z]{1,2})(:)", fix, text)
+    return re.sub(r"(?<!Speaker )\b([A-Z]{1,2})('s\b|’s\b)", fix, text)
 
 
 def topic_grounded(topic: str, lines: Sequence[Any], room_terms: Sequence[str] = ()) -> bool:
