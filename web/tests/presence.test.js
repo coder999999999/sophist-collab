@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { presenceFrom, speakingName } from "../static/js/logic/presence.js";
+import { memberNamed, presenceFrom, speakingName } from "../static/js/logic/presence.js";
 
 const members = [
   { user_id: "1", display: "siaarzh", speaking: false },
@@ -36,4 +36,13 @@ test("discord members carry their avatar; recent speakers have none", () => {
   assert.deepEqual(r.people.map((p) => p.avatar), ["https://cdn.discordapp.com/a.png", null]);
   const n = presenceFrom({ members: null, recent: [{ name: "A" }] });
   assert.equal(n.people[0].avatar, null);
+});
+
+test("memberNamed finds the member behind a transcript name", () => {
+  assert.equal(memberNamed(members, "PabloGFX").user_id, "2");
+  assert.equal(memberNamed(members, "quiet1").user_id, "4");
+  assert.equal(memberNamed(members, "pablogfx").user_id, "2");
+  assert.equal(memberNamed(members, "Speaker 3"), null);
+  assert.equal(memberNamed(null, "PabloGFX"), null);
+  assert.equal(memberNamed(members, ""), null);
 });
