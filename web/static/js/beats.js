@@ -145,7 +145,8 @@ export function initConversation(ctx) {
     const time = h("time", { class: "beat-time", datetime: first?.timestamp || "", text: fmtClock(first?.timestamp) });
     const prizes = h("span", { class: "prizes" }); // live prize icons (prizes.js)
     const who = h("div", { class: "beat-who", "aria-hidden": "true" },
-      h("span", { class: "name-row" }, prizes, av, nameEl), time, h("span", { class: "beat-status", text: "talking" }));
+      h("span", { class: "name-row" }, av, nameEl),
+      h("span", { class: "beat-meta" }, prizes, time, h("span", { class: "beat-status", text: "talking" })));
     const sr = h("span", { class: "sr-only", text: `${name}: ` });
     const text = h("p", { class: "beat-text", tabindex: "0", "aria-describedby": "beat-hint" });
     const plays = h("div", { class: "beat-plays" });
