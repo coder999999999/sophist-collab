@@ -237,6 +237,8 @@ export function initSettings(ctx) {
     el.retention.addEventListener("change", () => putPrivacy({ retention_days: Number(el.retention.value) }));
     el.sessionsInfo = h("p", { class: "set-hint" });
     el.privacyStatus = h("span", { class: "set-status", role: "status" });
+    el.retentionField = field("Keep transcripts for", el.retention, { forId: "set-retention", hint: RETENTION_HINT, status: el.privacyStatus });
+    el.retentionHint = el.retentionField.querySelector(".set-hint");
     const openFolder = h("button", { class: "btn btn-quiet", type: "button" }, "Open folder");
     openFolder.addEventListener("click", async () => {
       try {
@@ -256,7 +258,7 @@ export function initSettings(ctx) {
     el.privacyMissing = h("p", { class: "set-hint", hidden: true, text: "This Sophist backend can't change privacy settings yet (GET /api/privacy is missing). Edit recording: in config.yaml, and use sophist forget." });
     el.privacyBody = h("div", { class: "set-panel-body" },
       h("div", { class: "set-items" }, rec.item),
-      field("Keep transcripts for", el.retention, { forId: "set-retention", hint: "Older ones are deleted when Sophist starts and when a call starts.", status: el.privacyStatus }),
+      el.retentionField,
       h("div", { class: "set-field-block" },
         h("span", { class: "set-label", text: "Saved transcripts" }),
         el.sessionsInfo,
@@ -542,6 +544,7 @@ export function initSettings(ctx) {
 
   // ── Privacy ───────────────────────────────────────────────────────────────
 
+  const RETENTION_HINT = "Older ones are deleted when Sophist starts and when a call starts.";
   const RETENTION = [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "1 year"], [0, "Until I delete them"]];
 
   async function loadPrivacy() {
@@ -558,7 +561,13 @@ export function initSettings(ctx) {
     const opts = RETENTION.some(([d]) => d === r.retention_days) ? RETENTION : [...RETENTION, [r.retention_days, `${r.retention_days} days`]];
     el.retention.replaceChildren(...opts.map(([d, label]) => h("option", { value: String(d) }, label)));
     el.retention.value = String(r.retention_days);
+    // Saving off with nothing saved: the choice does nothing, so grey it out.
+    // Saved transcripts are still pruned by it, so it stays live while any exist.
     el.retention.disabled = !r.recording_enabled && r.sessions.count === 0;
+    el.retentionField.classList.toggle("is-off", el.retention.disabled);
+    el.retentionHint.textContent = r.recording_enabled ? RETENTION_HINT
+      : r.sessions.count ? "Saving is off. Saved ones are still deleted once they're older than this."
+      : "Saving is off, so nothing is kept.";
     const s = r.sessions;
     el.sessionsInfo.replaceChildren(
       s.count

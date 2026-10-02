@@ -697,6 +697,8 @@ label.set-item-label { cursor: pointer; }
 }
 .settings-dlg .set-number { width: 96px; }
 .set-field-block code { font-size: 11px; overflow-wrap: anywhere; }
+.set-field-block.is-off .set-label { color: var(--dim); }
+.settings-dlg select:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-danger { color: var(--danger); }
 .btn-danger:hover:not(:disabled) { border-color: var(--danger); }
 .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: var(--bg); }
